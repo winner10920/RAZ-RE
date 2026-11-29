@@ -23,7 +23,7 @@
 
 #define LP4086_ISET_PIN GPIOB,GPIO_PIN_0
 #define LP4086_CHRG_PIN GPIOB,GPIO_PIN_1
-#define LV_CUTOFF_FEEDBACK GPIOB,GPIO_PIN_2
+#define BATT_V_DIV GPIOB,GPIO_PIN_2
 #define LCD_SCLK_PIN GPIOB,GPIO_PIN_3
 #define LCD_FLASH_PWR_EN_PIN GPIOB,GPIO_PIN_4
 #define LCD_MOSI_PIN GPIOB,GPIO_PIN_5
@@ -64,7 +64,13 @@ enum StatusValues {
 };
 
 
- uint8_t mainran = 0;
+/* Set from debugger to switch modes:
+ *   1 = mainScreen() (live ADC/status display)
+ *   2 = flashScreen()
+ *   3 = LCD_animation()
+ */
+volatile uint8_t mainran = 1;
+
 
 /* Global UTC timestamp - updated from RTC */
 uint32_t current_utc = 0;
@@ -108,7 +114,7 @@ GPIOA
 GPIOB
 0	            OUTPUT  PP,LOW      LP4086_ISET
 1               INPUT   PULLUP      LP4086_CHRG (PULLED LOW ACTIVE) ext1 interupt
-2			    INPUT   PULLUP      LV_CUTOFF_FEEDBACK
+2			    ANALOG  HSR         BATT_V_DIV
 3               OUTPUT  PP,LOW      SPI1_SCLK, LCD_SPI_SCLK
 4               OUTPUT  OD,LOW      LCD_FLASH_PWR_EN 
 5			    OUTPUT  PP,LOW      SPI1_MOSI, LCD_SPI_MOSI
@@ -409,97 +415,69 @@ void rtcSetFromUTC(uint32_t utcTimestamp) {
 }
 */
 
-void setup(void){
+void setup(void)
+{
+    GPIO_InitType gpio_cfg;
 
     RCC_EnableAPB2PeriphClk(RCC_APB2_PERIPH_GPIOA | RCC_APB2_PERIPH_GPIOB | RCC_APB2_PERIPH_GPIOC, ENABLE);
-    RCC_ConfigAdcHclk(RCC_ADCHCLK_DIV6);
-	RCC_EnableAHBPeriphClk(RCC_AHBPCLKEN_ADCEN, ENABLE);
 
-	/* Initialize voltage monitoring on analog inputs */
-	VoltageMonitor_Init();
-    
+    /* Spare / boot-pause inputs */
+    GPIO_Init(FSLP_PIN, GPIO_MODE_INPUT);
+    GPIO_Init(VPSW_PIN, GPIO_MODE_INPUT);
 
-	
+    /* Conditional hardwired pause when VPSW is LOW */
+    while (GPIO_ReadInputDataBit(VPSW_PIN) == RESET) {
+        Delay(100);
+    }
 
-{ // gpio init
+    /* Outputs */
+    GPIO_Init(LCD_FLASH_PWR_EN_PIN, GPIO_MODE_OUTPUT_OD); /* Open-drain active-low rail enable */
+    GPIO_Off(LCD_FLASH_PWR_EN_PIN);
 
-	//spare
-	GPIO_Init(FSLP_PIN, GPIO_MODE_INPUT);
-	GPIO_Init(VPSW_PIN, GPIO_MODE_INPUT);
-
-    // Conditional Hardwired Pause when VPSW is LOW
-    if (GPIO_ReadInputDataBit(VPSW_PIN) == RESET) {
-		while (GPIO_ReadInputDataBit(VPSW_PIN) == RESET) {
-			// Wait here until VPSW goes HIGH
-			Delay(100);  // Small delay to avoid busy-waiting
-		}
-	}
-
-
-	// outputs
-
-	GPIO_Init(LCD_FLASH_PWR_EN_PIN, GPIO_MODE_OUTPUT_PP);
-	GPIO_Off(LCD_FLASH_PWR_EN_PIN);
-
-	GPIO_Init(lV_CUTOFF_EN, GPIO_MODE_OUTPUT_PP);
-	GPIO_On( lV_CUTOFF_EN);
+    GPIO_Init(lV_CUTOFF_EN, GPIO_MODE_OUTPUT_PP);
+    GPIO_On(lV_CUTOFF_EN);
 
     GPIO_Init(TV1_PIN, GPIO_MODE_OUTPUT_PP);
-	GPIO_Off(TV1_PIN);
+    GPIO_Off(TV1_PIN);
 
-	GPIO_Init(TV2_PIN, GPIO_MODE_OUTPUT_PP);
-	GPIO_Off(TV2_PIN);
+    GPIO_Init(TV2_PIN, GPIO_MODE_OUTPUT_PP);
+    GPIO_Off(TV2_PIN);
 
+    GPIO_Init(LP4086_ISET_PIN, GPIO_MODE_OUTPUT_PP);
+    GPIO_Off(LP4086_ISET_PIN); /* LOW = charging enabled */
 
-	GPIO_Init(LP4086_ISET_PIN, GPIO_MODE_OUTPUT_PP);
-	GPIO_Off(LP4086_ISET_PIN);
-    // leave above on to enable charging
+    GPIO_Init(GPIO_PA4, GPIO_MODE_OUTPUT_PP);
+    GPIO_Off(GPIO_PA4);
 
-
-	// inputs
-
-	GPIO_Init(BUTTON_PIN, GPIO_MODE_INPUT);
+    /* Digital inputs (pull-up) */
+    GPIO_Init(BUTTON_PIN, GPIO_MODE_INPUT);
     GPIO_Init(LP4086_CHRG_PIN, GPIO_MODE_INPUT);
-	GPIO_Init(MIC_PIN, GPIO_MODE_INPUT);
-    GPIO_Init(LV_CUTOFF_FEEDBACK, GPIO_MODE_INPUT);
 
-    // ANALOG
+    /* MIC_PIN (PA3) is active-high -> must use pull-down, not pull-up */
+    GPIO_InitStruct(&gpio_cfg);
+    gpio_cfg.Pin       = GPIO_PIN_3;
+    gpio_cfg.GPIO_Mode = GPIO_MODE_INPUT;
+    gpio_cfg.GPIO_Pull = GPIO_PULL_DOWN;
+    GPIO_InitPeripheral(GPIOA, &gpio_cfg);
 
-	GPIO_Init(TV1_VOLTAGE_SENSE_PIN, GPIO_MODE_ANALOG);
-	GPIO_Init(TV2_VOLTAGE_SENSE_PIN, GPIO_MODE_ANALOG);
+    /* Initialize ADC, calibration, VREFINT, temp sensor, and PA0/PA1/PA2/PB2 analog pins */
+    VoltageMonitor_Init();
 
+    /* Initialize and configure RTC */
+    // rtcSetup();
+    // rtcGetUTC();
 
+    dma_init();
+    LCD_flash_dma_init();
+    LCD_init();
 
-    // Not connected?
-	GPIO_Init(GPIO_PA4, GPIO_MODE_OUTPUT_PP);
-	GPIO_Off(GPIO_PA4);
+    /* Initialize PWM for LCD backlight (PA6) - 500Hz, 50% initial duty */
+    PWM_Init(20000);
+    PWM_SetDutyCycle(50);
 
-	//spare
-	GPIO_Init(FSLP_PIN, GPIO_MODE_INPUT);
-	GPIO_Init(VPSW_PIN, GPIO_MODE_INPUT);
-
-}
-	/* Initialize and configure RTC */
-	//rtcSetup();
-	//rtcGetUTC();
-	dma_init();
-	LCD_flash_dma_init();
-	LCD_init();
-	/* Initialize PWM for LCD backlight (PA6) - 500Hz, 85% duty cycle */
-	PWM_Init(20000);
-    PWM_SetDutyCycle(50);  /* Set initial brightness */
-
-	sFLASH_Init();
-
-
-
-	/* Initialize button timing system */
-	Button_Init();
-
-	SleepWake_Init(10);
-
-	
-
+    sFLASH_Init();
+    Button_Init();
+    SleepWake_Init(10);
 }
 
 /**
@@ -507,181 +485,130 @@ void setup(void){
  * Handles button input, sleep/wake logic, voltage monitoring, and LCD display updates.
  * Supports short/long/very long button press detection and ultra-low power sleep mode.
  */
-void mainScreen(void){
-/* Variables for button debouncing and activity tracking */
-	static uint8_t button_prev_state = 0;
-	static uint32_t activity_timer = 0;
-	static bool use_ultra_low_power = false;  /* Enable ultra-low power mode */
-	bool debugSleep = DEBUG_SLEEP;
-	
-    bool micInput = false;
-	bool lvInput = false;	
-	bool isCharging = false;
-	bool buttonPressed = false;
+void mainScreen(void)
+{
+    static bool use_ultra_low_power = false;
+    bool debugSleep = DEBUG_SLEEP;
 
-	displayPhoto(0x0A000, 0x0BE0);
+    displayPhoto(0x0A000, 0x0BE0);
     displayFullPhotoChunked(0x0);
-	Delay(5000);
-	LCD_fill_screen(COLOR_BLACK);
-	displayPhoto(0x0E740, 0x0BE0);
+    Delay(5000);
+    LCD_fill_screen(COLOR_BLACK);
+    displayPhoto(0x0E740, 0x0BE0);
 
+    if (debugSleep) {
+        SleepWake_SetDebugMode(true);
+    }
 
-	if (debugSleep)
-	{
-		 SleepWake_SetDebugMode(true);
-	}
-	
-	
+    while (mainran == 1) {
+        Button_Update();
 
-	while(mainran == 1){
+        uint8_t button_cur_state = GPIO_ReadInputDataBit(BUTTON_PIN);
 
-	/* Update button state machine */
-	Button_Update();
-	
-	// /* Check button for wake-up or activity */
-	 	uint8_t button_cur_state = GPIO_ReadInputDataBit(BUTTON_PIN);
-		if (button_cur_state && !button_prev_state)
-			button_prev_state = button_cur_state;
+        ButtonState_t button_action = Button_GetLastAction();
+        if (button_action != BUTTON_STATE_NONE) {
+            switch (button_action) {
+            case BUTTON_STATE_SHORT_PRESS:
+                break;
+            case BUTTON_STATE_LONG_PRESS:
+                break;
+            case BUTTON_STATE_VERY_LONG_PRESS:
+                break;
+            default:
+                break;
+            }
+            Button_ClearAction();
+        }
 
-		buttonPressed = !button_cur_state;
-		
-		/* Check for button press types */
-		ButtonState_t button_action = Button_GetLastAction();
-		if (button_action != BUTTON_STATE_NONE)
-		{
-			switch (button_action)
-			{
-				case BUTTON_STATE_SHORT_PRESS:
-					/* Handle short press - example: toggle something */
-					// Your code here
-					break;
-					
-				case BUTTON_STATE_LONG_PRESS:
-					/* Handle long press - example: enter menu */
-					// Your code here
-					break;
-					
-				case BUTTON_STATE_VERY_LONG_PRESS:
-					/* Handle very long press - example: factory reset */
-					// Your code here
-					break;
-					
-				default:
-					break;
-			}
-			
-			/* Clear the action after handling */
-			Button_ClearAction();
-		}
-		
-		{																	// sleep-wake logic
+        /* Sleep-wake logic */
+        if (SleepWake_IsWakeInterruptTriggered()) {
+            if (SleepWake_IsSleeping()) {
+                SleepWake_WakeUp();
+                if (Button_IsPressed()) {
+                    Button_SetPressedOnWakeup();
+                }
+            }
+            SleepWake_ResetTimer();
+            SleepWake_ClearWakeInterrupt();
+        }
 
-		/* Check for external interrupt wake-up (button or mic) */
-		if (SleepWake_IsWakeInterruptTriggered())
-		{
-			if (SleepWake_IsSleeping()){									// Wake up from sleep via interrupt 
-				SleepWake_WakeUp();
-				
-				/* Check if button is still pressed after wakeup */
-				if (Button_IsPressed())
-				{
-					Button_SetPressedOnWakeup();
-				}
-			}                                                               // end is sleeping
-			/* Reset inactivity timer on interrupt wake */
-			SleepWake_ResetTimer();
-			/* Clear the interrupt flag */
-			SleepWake_ClearWakeInterrupt();
-			
-		}
+        if (SleepWake_CheckTimeout()) {
+            if (use_ultra_low_power) {
+                while (1) {
+                    SleepWake_EnterUltraLowPower();
+                    if (SleepWake_HandleUltraLowPowerWake()) {
+                        displayFullPhotoChunked(0x0);
+                        Delay(1000);
+                        LCD_fill_screen(COLOR_BLACK);
+                        break;
+                    }
+                }
+            } else {
+                SleepWake_GoToSleep();
+            }
+        }
 
-									
-		if (SleepWake_CheckTimeout()){										// Check if timeout for sleep has expired 
-			if (use_ultra_low_power){										// Enter ultra-low power mode
-				while (1){
-				
-					SleepWake_EnterUltraLowPower();
-					if (SleepWake_HandleUltraLowPowerWake()){				// Handle wake from ultra-low power 
-						/* Stay awake - restore display and continue main loop */
-						displayFullPhotoChunked(0x0);
-						Delay(1000);
-						LCD_fill_screen(COLOR_BLACK);
-						break;  /* Exit ultra-low power loop */
-					}														// end handle wake
-				}															// end ultra-low power loop
-			}else{
-				/* Go to normal sleep */
-				SleepWake_GoToSleep();
-				}
-			}																// end check sleep timeout
+        /* Sample live battery, VDD, coil senses, PA0, and internal temperature */
+        VoltageMonitor_UpdateReadings();
 
-		}																	//end sleep-wake logic
+        /* Read digital inputs */
+        uint32_t press_duration = Button_GetPressDuration();
+        bool micInput   = (GPIO_ReadInputDataBit(MIC_PIN) == SET);
+        bool isCharging = (GPIO_ReadInputDataBit(LP4086_CHRG_PIN) == RESET); /* Active LOW */
+        bool battOk     = (g_voltage_readings.batt_mv >= 3400U);
 
-		uint32_t press_duration = Button_GetPressDuration();
-		
-		VoltageMonitor_UpdateReadings();									// Update voltage readings periodically
-																			// Read inputs
-        micInput = GPIO_ReadInputDataBit(MIC_PIN);
-	    lvInput = GPIO_ReadInputDataBit(LV_CUTOFF_FEEDBACK);
-		isCharging = GPIO_ReadInputDataBit(LP4086_CHRG_PIN);
-		
-		LCD_draw_string(0, 120, micInput ? "MIC IN" : "NO MIC", COLOR_YELLOW, COLOR_BLACK, 2);
-		LCD_draw_string(0, 140, lvInput ? "LV IN" : "NO LV", COLOR_YELLOW, COLOR_BLACK, 2);
-		LCD_draw_string(70, 140, "CHRG" , isCharging ? COLOR_RED : COLOR_GREEN, COLOR_BLACK, 2);
-		LCD_FillRect(126, 0, 2, 160, button_cur_state ? COLOR_BLACK : COLOR_BLUE); // clear voltage area
+        /* Status bar (bottom) and right-edge button indicator */
+        LCD_draw_string(0,  120, micInput   ? "MIC IN" : "NO MIC", COLOR_YELLOW, COLOR_BLACK, 2);
+        LCD_draw_string(0,  140, battOk     ? "BAT OK" : "BAT LO", battOk ? COLOR_GREEN : COLOR_RED, COLOR_BLACK, 2);
+        LCD_draw_string(70, 140, "CHRG",    isCharging ? COLOR_GREEN : COLOR_RED, COLOR_BLACK, 2);
+        LCD_FillRect(126, 0, 2, 160, button_cur_state ? COLOR_BLACK : COLOR_BLUE);
 
-		//SleepWake_GetTimeRemaining
-		// draw voltage values at x=0, and y =0, y=20, y=40 etc...
-		char voltage_str[20];
-		uint16_t tv1_voltage = g_voltage_readings.pa1_tv1_sense ;
-		uint16_t tv2_voltage = g_voltage_readings.pa2_tv2_sense ;
-		uint16_t pa0_voltage = g_voltage_readings.pa0_analog ;
-		uint16_t temp_celsius = g_voltage_readings.temp_sensor ;
-		uint16_t pb2_voltage = g_voltage_readings.pb2_analog ;
-		uint16_t ch3_voltage = g_voltage_readings.ch3_unused ;
-		
-		snprintf(voltage_str, sizeof(voltage_str), "TV1: %.4i mV", tv1_voltage);
-		LCD_draw_string(0, 0, voltage_str, COLOR_CYAN, COLOR_BLACK, 1);
-		snprintf(voltage_str, sizeof(voltage_str), "TV2: %.4i mV", tv2_voltage);
-		LCD_draw_string(0, 10, voltage_str, COLOR_CYAN, COLOR_BLACK, 1);
-		snprintf(voltage_str, sizeof(voltage_str), "PA0: %.4i mV", pa0_voltage);
-		LCD_draw_string(0, 20, voltage_str, COLOR_CYAN, COLOR_BLACK, 1);
-		snprintf(voltage_str, sizeof(voltage_str), "TMP: %.4i mC", temp_celsius);
-		LCD_draw_string(0, 30, voltage_str, COLOR_CYAN, COLOR_BLACK, 1);
-		snprintf(voltage_str, sizeof(voltage_str), "PB2: %.4i mV", pb2_voltage);
-		LCD_draw_string(0, 40, voltage_str, COLOR_CYAN, COLOR_BLACK, 1);
-		snprintf(voltage_str, sizeof(voltage_str), "CH3: %.4i mV", ch3_voltage);
-		LCD_draw_string(0, 500, voltage_str, COLOR_CYAN, COLOR_BLACK, 1);
-		displayPhoto(0x0E740, 0x0BE0);
-		
-		char screen_type_str[20];
-		snprintf(screen_type_str, sizeof(screen_type_str), "Scrn id: %s-%s", spi_rx_data_04, spi_rx_data_d3);
-		LCD_draw_string(0, 50, screen_type_str, COLOR_YELLOW, COLOR_BLACK, 1);
+        /* Live analog & telemetry readout (y = 0..69, <= 15 chars per line) */
+        char line_str[24];
 
+        snprintf(line_str, sizeof(line_str), "BAT:%4umV %3u%%",
+                 (unsigned int)g_voltage_readings.batt_mv,
+                 (unsigned int)g_voltage_readings.batt_percent);
+        LCD_draw_string(0, 0, line_str, COLOR_GREEN, COLOR_BLACK, 1);
 
+        snprintf(line_str, sizeof(line_str), "VDD:%4u PA0:%4u",
+                 (unsigned int)g_voltage_readings.vdd_mv,
+                 (unsigned int)g_voltage_readings.pa0_mv);
+        LCD_draw_string(0, 10, line_str, COLOR_CYAN, COLOR_BLACK, 1);
 
+        snprintf(line_str, sizeof(line_str), "TV1:%4u TV2:%4u",
+                 (unsigned int)g_voltage_readings.pa1_tv1_mv,
+                 (unsigned int)g_voltage_readings.pa2_tv2_mv);
+        LCD_draw_string(0, 20, line_str, COLOR_CYAN, COLOR_BLACK, 1);
 
-		char timeRemainingStr[8];
-		uint32_t timeRemaining = SleepWake_GetTimeRemaining();
-		snprintf(timeRemainingStr, sizeof(timeRemainingStr), "%.2u", timeRemaining);
-		LCD_draw_string(80, 120, timeRemainingStr, COLOR_YELLOW, COLOR_BLACK, 2);
+        int16_t t_raw   = g_voltage_readings.temp_c_x100;
+        int16_t t_whole = t_raw / 100;
+        int16_t t_frac  = (t_raw < 0 ? -t_raw : t_raw) % 100;
+        snprintf(line_str, sizeof(line_str), "TMP:%3d.%02d C   ",
+                 (int)t_whole, (int)t_frac);
+        LCD_draw_string(0, 30, line_str, COLOR_CYAN, COLOR_BLACK, 1);
 
-		/* Display button timing info */
-		char button_str[20];
-		snprintf(button_str, sizeof(button_str), "BTN: %u ms", (unsigned int)press_duration);
-		LCD_draw_string(0, 60, button_str, COLOR_CYAN, COLOR_BLACK, 1);
-		
-		if (Button_WasPressedOnWakeup())
-		{
-			LCD_draw_string(0, 70, "HELD@WAKE", COLOR_RED, COLOR_BLACK, 1);
-		}
+        snprintf(line_str, sizeof(line_str), "ID:%s-%s",
+                 spi_rx_data_04, spi_rx_data_d3);
+        LCD_draw_string(0, 40, line_str, COLOR_YELLOW, COLOR_BLACK, 1);
 
-		
+        snprintf(line_str, sizeof(line_str), "BTN:%5u ms",
+                 (unsigned int)press_duration);
+        LCD_draw_string(0, 50, line_str, COLOR_CYAN, COLOR_BLACK, 1);
 
+        LCD_draw_string(0, 60,
+                        Button_WasPressedOnWakeup() ? "HELD@WAKE" : "         ",
+                        COLOR_RED, COLOR_BLACK, 1);
 
-		Delay(200);  /* 100ms delay in main loop */
+        displayPhoto(0x0E740, 0x0BE0);
 
-	}
+        char timeRemainingStr[8];
+        uint32_t timeRemaining = SleepWake_GetTimeRemaining();
+        snprintf(timeRemainingStr, sizeof(timeRemainingStr), "%02u", (unsigned int)timeRemaining);
+        LCD_draw_string(80, 120, timeRemainingStr, COLOR_YELLOW, COLOR_BLACK, 2);
+
+        Delay(200);
+    }
 }
 
 /**
@@ -842,44 +769,29 @@ if (SFDP_IsSupported())
  */
 int main(void)
 {
-	mainran = 3;
-	setup();
+    setup();
 
-	while(1){
-		Delay(100);
-		FlashID = sFLASH_ReadID();
-		if(FlashID_error == true) break;
-		if(FlashID != 0) break; else FlashID_error = true;
-		}
+    while (1) {
+        Delay(100);
+        FlashID = sFLASH_ReadID();
+        if (FlashID_error == true) break;
+        if (FlashID != 0) break;
+        else FlashID_error = true;
+    }
 
-	if( mainran == 0){
-		mainran = 1;
-		mainScreen();
-		}
-
-	while(mainran == 3) {
-		{
-		uint32_t anim_addr = 0x124710;
-		LCD_Window lcdAnimWindow = {0, 0, 128 - 1, 160 - 1};
-		LCD_animation(lcdAnimWindow, 52, anim_addr);
-		}
-		
-		//Delay(1000);
-		}//end while mainran 1
-
-			
-
-	
-	while(mainran == 2 && !FlashID_error) {
-		flashScreen();
-		}//end while mainran 2
-
-	while(1)
-	{
-		/* Main infinite loop */
-	}
-
-} // end main
+    while (1) {
+        if (mainran == 0 || mainran == 1) {
+            mainran = 1;
+            mainScreen();
+        } else if (mainran == 2 && !FlashID_error) {
+            flashScreen();
+        } else if (mainran == 3) {
+            uint32_t anim_addr = 0x124710;
+            LCD_Window lcdAnimWindow = {0, 0, 128 - 1, 160 - 1};
+            LCD_animation(lcdAnimWindow, 52, anim_addr);
+        }
+    }
+}
 
 /**
  * @brief Simple delay function

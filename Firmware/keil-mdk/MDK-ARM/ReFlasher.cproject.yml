@@ -96,3 +96,4 @@ project:
         - file: ../src/sleep_wake.c
         - file: ../src/voltage_monitor.c
         - file: ../src/button.c
+        - file: ../src/adc.c

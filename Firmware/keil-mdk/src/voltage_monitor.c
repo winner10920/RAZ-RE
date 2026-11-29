@@ -1,151 +1,115 @@
 /**
  * @file voltage_monitor.c
- * @brief Voltage monitoring using ADC on N32G031K8
- * 
- * Uses the N32G031 standard peripheral driver for ADC
+ * @brief High-level voltage, battery, and temperature monitoring for N32G031K8
+ *
+ * Uses adc.c for low-level N32G031 ADC calibration, VREFINT-referenced
+ * battery measurement, and single-channel conversions.
  */
 
 #include "voltage_monitor.h"
+#include "adc.h"
 #include "n32g031.h"
 #include "n32g031_adc.h"
-#include "n32g031_rcc.h"
 #include "n32g031_gpio.h"
 
-/* ADC channel definitions */
-#define MONITOR_CHANNEL_PA0      0   /* PA0 - Analog input */
-#define MONITOR_CHANNEL_PA1      1   /* PA1 - TV1 voltage sense */
-#define MONITOR_CHANNEL_PA2      2   /* PA2 - TV2 voltage sense */
-#define MONITOR_CHANNEL_CH3      3   /* Unused */
-#define MONITOR_CHANNEL_CH4      10   /* Unused */
-#define MONITOR_CHANNEL_TEMP    12   /* Internal temperature sensor */
+/* N32G031 ADC channel definitions */
+#define MONITOR_CHANNEL_PA0     0U   /* PA0  - Spare analog input (not sampled in stock FW) */
+#define MONITOR_CHANNEL_PA1     1U   /* PA1  - TV1 / Coil 1 sense (1:1 divider) */
+#define MONITOR_CHANNEL_PA2     2U   /* PA2  - TV2 / Coil 2 sense (1:1 divider) */
+#define MONITOR_CHANNEL_BATT    10U  /* PB2  - Battery monitor (1:1 divider) */
+#define MONITOR_CHANNEL_TEMP    12U  /* Int  - Internal temperature sensor */
 
-/*
-ADC1: The primary Analog-to-Digital Converter.
-​Pin mapping:
-​Channel 1 (PA1): Battery Voltage Monitor. (Inferred from usage in FUN_08007908 checking threshold 500).
-​Channel 2 (PA2): Unknown Sensor (Joystick X?).
-​Channel 3 (PA3): Unknown Sensor (Joystick Y?).
-​Channel 4 (PA4): VREF / Temperature?*/
-/* Global volatile voltage readings */
+/* Direct SMPR register pointers for configuring CH0 and CH12 sample times */
+#define REG_ADC_SMPR2           (*(volatile uint32_t *)0x40012410UL)
+#define REG_ADC_SMPR3           (*(volatile uint32_t *)0x40012414UL)
+
+/* N32G031 datasheet typical internal temperature sensor parameters:
+ *   V25       = 1.30 V (1300 mV at 25 C)
+ *   Avg_Slope = 3.9 mV/C
+ */
+#define TEMP_V25_MV             1300L
+#define TEMP_SLOPE_X10          39L  /* 3.9 mV/C scaled by 10 */
+
 volatile VoltageReadings g_voltage_readings = {0};
 
 /**
- * @brief Initialize ADC for voltage measurements
+ * @brief Initialize ADC subsystem, PA0 analog pin, and internal temperature sensor
  */
 void VoltageMonitor_Init(void)
 {
-    GPIO_InitType gpio_init_struct;
-    ADC_InitType adc_init_struct;
+    GPIO_InitType gpio_init;
 
-    /* Enable GPIO clocks for analog input pins */
-    RCC_EnableAPB2PeriphClk(RCC_APB2_PERIPH_GPIOA, ENABLE);
-    RCC_EnableAPB2PeriphClk(RCC_APB2_PERIPH_GPIOC, ENABLE);
-    RCC_EnableAPB2PeriphClk(RCC_APB2_PERIPH_GPIOB, ENABLE);
+    /* Initialize ADC, clocks, calibration, VREFINT, and PA1/PA2/PB2 analog pins */
+    ADC_MeasureInit();
 
-    /* Configure PA0, PA1, PA2, PA4  as analog inputs */
-    GPIO_InitStruct(&gpio_init_struct);
-    gpio_init_struct.Pin = GPIO_PIN_0 | GPIO_PIN_1 | GPIO_PIN_2;
-    gpio_init_struct.GPIO_Mode = GPIO_MODE_ANALOG;
-    GPIO_InitPeripheral(GPIOA, &gpio_init_struct);
+    /* Additionally configure PA0 as analog input (GPIOA clock already enabled) */
+    GPIO_InitStruct(&gpio_init);
+    gpio_init.Pin = GPIO_PIN_0;
+    gpio_init.GPIO_Mode = GPIO_MODE_ANALOG;
+    GPIO_InitPeripheral(GPIOA, &gpio_init);
 
-    // GPIO_InitStruct(&gpio_init_struct);
-    // gpio_init_struct.Pin = GPIO_PIN_2;
-    // gpio_init_struct.GPIO_Mode = GPIO_MODE_ANALOG;
-    // GPIO_InitPeripheral(GPIOB, &gpio_init_struct);
+    /* Set long sample time (code 9) for CH0 (PA0) and CH12 (Internal Temp Sensor) */
+    REG_ADC_SMPR3 = (REG_ADC_SMPR3 & ~(0xFUL << 0))  | (9UL << 0);   /* CH0  */
+    REG_ADC_SMPR2 = (REG_ADC_SMPR2 & ~(0xFUL << 16)) | (9UL << 16);  /* CH12 */
 
-    GPIO_InitStruct(&gpio_init_struct);
-    gpio_init_struct.Pin = GPIO_PIN_13 | GPIO_PIN_14 | GPIO_PIN_15;
-    gpio_init_struct.GPIO_Mode = GPIO_MODE_ANALOG;
-    GPIO_InitPeripheral(GPIOC, &gpio_init_struct);
-
-    /* Enable ADC clock */
-    RCC_EnableAHBPeriphClk(RCC_AHBPCLKEN_ADCEN, ENABLE);
-
-    /* Configure ADC */
-    ADC_InitStruct(&adc_init_struct);
-    adc_init_struct.MultiChEn = DISABLE;          /* Single channel mode */
-    adc_init_struct.ContinueConvEn = DISABLE;     /* Single conversion mode */
-    adc_init_struct.ExtTrigSelect = ADC_EXT_TRIGCONV_NONE; /* Software trigger */
-    adc_init_struct.DatAlign = ADC_DAT_ALIGN_R;   /* Right aligned */
-    adc_init_struct.ChsNumber = 1;                /* 1 channel */
-
-    /* Initialize ADC */
-    ADC_Init(ADC, &adc_init_struct);
-
-    /* Enable ADC */
-    ADC_Enable(ADC, ENABLE);
-    
-    /* Enable temperature sensor (required before reading) */
+    /* Enable internal temperature sensor (must be set with ADC_CTRL2.ON = 1) */
     ADC_EnableTempSensor(ENABLE);
 }
 
 /**
- * @brief Read a single ADC channel with software trigger
- * @param channel ADC channel number
- * @return Raw 12-bit ADC value (0-4095)
+ * @brief Read a single raw 12-bit ADC channel
  */
 uint16_t VoltageMonitor_ReadChannel(uint8_t channel)
 {
-    uint32_t timeout = 1000000;
-
-    /* Configure the channel for conversion (rank 1, 240.5 cycle sampling) */
-    ADC_ConfigRegularChannel(ADC, channel, 1, ADC_SAMP_TIME_240CYCLES5);
-
-    /* Start ADC conversion with software trigger */
-    ADC_EnableSoftwareStartConv(ADC, ENABLE);
-
-    /* Wait for end of conversion (EOC flag) */
-    while ((ADC_GetFlagStatus(ADC, ADC_FLAG_ENDC) == RESET) && (timeout > 0))
-    {
-        timeout--;
-    }
-
-    /* Clear EOC flag */
-    ADC_ClearFlag(ADC, ADC_FLAG_ENDC);
-
-    /* Return converted value */
-    return ADC_GetDat(ADC);
+    return ADC_MeasureReadChannel(channel);
 }
 
 /**
- * @brief Read all configured analog channels and update measurements struct
- */
-void VoltageMonitor_UpdateReadings(void)
-{
-    
-
-    /* Read all 4 channels and update the struct */
-    g_voltage_readings.pa0_analog = VoltageMonitor_ConvertToMillivolts(VoltageMonitor_ReadChannel(MONITOR_CHANNEL_PA0));
-    
-    GPIO_On(TV1_PIN);  /* Power on voltage sense circuitry if needed */
-    VoltageMonitor_ReadChannel(MONITOR_CHANNEL_PA1);
-    VoltageMonitor_ReadChannel(MONITOR_CHANNEL_PA1);
-    g_voltage_readings.pa1_tv1_sense = 2* VoltageMonitor_ConvertToMillivolts(VoltageMonitor_ReadChannel(MONITOR_CHANNEL_PA1));
-    GPIO_Off(TV1_PIN); /* Power off to save energy */
-    
-    GPIO_On(TV2_PIN);  /* Power on voltage sense circuitry if needed */
-    VoltageMonitor_ReadChannel(MONITOR_CHANNEL_PA2);
-    VoltageMonitor_ReadChannel(MONITOR_CHANNEL_PA2);
-    g_voltage_readings.pa2_tv2_sense = 2*VoltageMonitor_ConvertToMillivolts(VoltageMonitor_ReadChannel(MONITOR_CHANNEL_PA2));
-    GPIO_Off(TV2_PIN); /* Power off to save energy */
-    
-    VoltageMonitor_ReadChannel(MONITOR_CHANNEL_TEMP);
-    g_voltage_readings.temp_sensor = ((1300-VoltageMonitor_ConvertToMillivolts(VoltageMonitor_ReadChannel(MONITOR_CHANNEL_TEMP)))/39)+2500; /* Convert to °C using typical formula */
-
-    g_voltage_readings.ch3_unused = VoltageMonitor_ConvertToMillivolts(VoltageMonitor_ReadChannel(MONITOR_CHANNEL_CH3)); /* Unused channel placeholder */
-    g_voltage_readings.pb2_analog = VoltageMonitor_ConvertToMillivolts(VoltageMonitor_ReadChannel(MONITOR_CHANNEL_CH4)); /* Unused channel placeholder */
-}
-
-/**
- * @brief Convert raw ADC value to voltage in millivolts
- * @param adc_value Raw 12-bit ADC value (0-4095)
- * @return Voltage in millivolts (0-3300mV for 3.3V reference)
+ * @brief Convert raw 12-bit ADC value to millivolts using live VDD
  */
 uint16_t VoltageMonitor_ConvertToMillivolts(uint16_t adc_value)
 {
-    /* Voltage = (ADC_value / 4095) * 3300mV */
-    /* Using fixed point math: (adc_value * 3300) / 4095 */
-    /* To avoid overflow with 16-bit: use uint32_t for intermediate calculation */
-    uint32_t mv = ((uint32_t)adc_value * 3300) / 4095;
-    return (uint16_t)mv;
+    return ADC_MeasureConvertToVoltage(adc_value);
+}
+
+/**
+ * @brief Sample all monitored channels and update g_voltage_readings
+ */
+void VoltageMonitor_UpdateReadings(void)
+{
+    uint16_t raw;
+    int32_t  temp_mv;
+
+    /* 1. Measure battery & internal 1.20 V VREFINT first so live VDD is current */
+    g_voltage_readings.batt_mv      = ADC_ReadBatteryMv();
+    g_voltage_readings.batt_percent = ADC_GetBatteryPercent(g_voltage_readings.batt_mv);
+    g_voltage_readings.vdd_mv       = g_adc_measurements.vdd_mv;
+
+    /* 2. Read spare analog pin PA0 */
+    g_voltage_readings.pa0_mv = VoltageMonitor_ConvertToMillivolts(
+        ADC_MeasureReadChannel(MONITOR_CHANNEL_PA0)
+    );
+
+    /* 3. Pulse TV1 (PA5) briefly and sample PA1 (1:1 divider -> x2) */
+    GPIO_On(TV1_PIN);
+    (void)ADC_MeasureReadChannel(MONITOR_CHANNEL_PA1); /* Dummy read to settle */
+    raw = ADC_MeasureReadChannel(MONITOR_CHANNEL_PA1);
+    GPIO_Off(TV1_PIN);
+    g_voltage_readings.pa1_tv1_mv = (uint16_t)(2U * VoltageMonitor_ConvertToMillivolts(raw));
+
+    /* 4. Pulse TV2 (PB8) briefly and sample PA2 (1:1 divider -> x2) */
+    GPIO_On(TV2_PIN);
+    (void)ADC_MeasureReadChannel(MONITOR_CHANNEL_PA2); /* Dummy read to settle */
+    raw = ADC_MeasureReadChannel(MONITOR_CHANNEL_PA2);
+    GPIO_Off(TV2_PIN);
+    g_voltage_readings.pa2_tv2_mv = (uint16_t)(2U * VoltageMonitor_ConvertToMillivolts(raw));
+
+    /* 5. Read internal temperature sensor (CH12) and convert to 0.01 C */
+    (void)ADC_MeasureReadChannel(MONITOR_CHANNEL_TEMP); /* Dummy read to settle */
+    temp_mv = (int32_t)VoltageMonitor_ConvertToMillivolts(
+        ADC_MeasureReadChannel(MONITOR_CHANNEL_TEMP)
+    );
+    g_voltage_readings.temp_c_x100 = (int16_t)(
+        ((TEMP_V25_MV - temp_mv) * 1000L) / TEMP_SLOPE_X10 + 2500L
+    );
 }

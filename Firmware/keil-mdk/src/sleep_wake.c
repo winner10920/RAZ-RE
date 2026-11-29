@@ -2,7 +2,6 @@
  * @file sleep_wake.c
  * @brief Sleep/Wake implementation for N32G031K8
  */
-
 #include "sleep_wake.h"
 #include "pwm.h"
 #include "n32g031_rcc.h"
