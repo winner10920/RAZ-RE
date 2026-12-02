@@ -6,7 +6,6 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "n32g031.h"
-
 #include "n32g031_dma.h"
 
 typedef void (*dma_callback_t)(void* ctx, uint32_t flags);
@@ -19,7 +18,24 @@ void dma_set_callback(DMA_ChannelType* channel, dma_callback_t cb, void* ctx);
 void dma_clear_callback(DMA_ChannelType* channel);
 
 /* ===== Basic Transfer Control ===== */
-/* Start a DMA transfer - convenience wrapper around DMA_Init + EnableChannel
+/* Configure a DMA channel without starting it (for fast repeated ping-pong reloads) */
+void dma_prepare_transfer(DMA_ChannelType* channel,
+                          uint32_t periph_addr,
+                          uint32_t mem_addr,
+                          uint16_t bufsize,
+                          uint32_t direction,
+                          uint32_t periph_inc,
+                          uint32_t mem_inc,
+                          uint32_t periph_size,
+                          uint32_t mem_size,
+                          uint32_t mode,
+                          uint32_t priority,
+                          uint32_t m2m);
+
+/* Fast reload of memory address + count, clear flags, and re-enable channel */
+void dma_reload_and_start(DMA_ChannelType* channel, uint32_t mem_addr, uint16_t count);
+
+/* Start a DMA transfer - convenience wrapper around dma_prepare_transfer + EnableChannel
  * direction: DMA_DIR_PERIPH_SRC or DMA_DIR_PERIPH_DST
  * periph_inc/mem_inc: DMA_PERIPH_INC_ENABLE/DMA_PERIPH_INC_DISABLE and DMA_MEM_INC_ENABLE/DMA_MEM_INC_DISABLE
  * periph_size / mem_size: DMA_PERIPH_DATA_SIZE_* / DMA_MemoryDataSize_*
@@ -61,23 +77,19 @@ typedef struct {
 
 /* Initialize double-buffered transfer. Call this once. */
 void dma_double_buffer_init(dma_double_buffer_t* db,
-                           DMA_ChannelType* channel,
-                           uint32_t periph_addr,
-                           uint32_t buf0, uint32_t buf1,
-                           uint16_t buf_size,
-                           uint32_t direction,
-                           uint32_t periph_size,
-                           uint32_t mem_size,
-                           uint32_t priority);
+                            DMA_ChannelType* channel,
+                            uint32_t periph_addr,
+                            uint32_t buf0, uint32_t buf1,
+                            uint16_t buf_size,
+                            uint32_t direction,
+                            uint32_t periph_size,
+                            uint32_t mem_size,
+                            uint32_t priority);
 
 /* Start double-buffered transfer. Uses circular mode. */
 void dma_double_buffer_start(dma_double_buffer_t* db, dma_callback_t cb, void* ctx);
 
 /* Get the inactive buffer (safe to write/read while transfer ongoing) */
 uint32_t dma_double_buffer_get_inactive(dma_double_buffer_t* db);
-
-// /* ===== IRQ Handler ===== */
-// /* IRQ handler helper; call from DMA_IRQ_HANDLER() in `src/n32g031_it.c`. */
-// void dma_irq_handler(void);
 
 #endif

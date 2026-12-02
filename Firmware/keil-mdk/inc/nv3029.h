@@ -1,5 +1,4 @@
-/* Minimal NV3029 driver header for 80x160 SPI display (renamed from ST7735)
- *
+/* Minimal NV3029 driver header for 128x160 SPI display (renamed from ST7735)
  */
 #ifndef __NV3029_H__
 #define __NV3029_H__
@@ -130,68 +129,45 @@ extern "C" {
 #define COLOR_GREENYELLOW   0xAFE5
 #define COLOR_PINK          0xF81F
 
-//POTENTIAL SCRRENS 
-//#define ILI9341_RDID4   0xD3
-//#define ST7796_RDID4   0xD3
-
-// Color macro RGB565
+/* Color macros RGB565 */
 #define NV3029_COLOR565(r,g,b)  (uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | (((b) & 0xF8) >> 3))
+#define RGB565(r, g, b)         ((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3))
 
-// Convert RGB888 to RGB565
-#define RGB565(r, g, b) ((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3))
+/* Pin configuration */
+#define NV3029_CS_GPIO_PORT     GPIOA
+#define NV3029_CS_PIN           GPIO_PIN_15
+#define NV3029_DC_GPIO_PORT     GPIOB
+#define NV3029_DC_PIN           GPIO_PIN_7
+#define NV3029_RST_GPIO_PORT    GPIOB
+#define NV3029_RST_PIN          GPIO_PIN_6
 
+#define NV3029_SCLK_GPIO_PORT   GPIOB
+#define NV3029_SCLK_PIN         GPIO_PIN_3
+#define NV3029_MOSI_GPIO_PORT   GPIOB
+#define NV3029_MOSI_PIN         GPIO_PIN_5
 
-
-// Pin configuration (can be changed if needed)
-#define NV3029_CS_GPIO_PORT GPIOA
-#define NV3029_CS_PIN       GPIO_PIN_15
-#define NV3029_DC_GPIO_PORT GPIOB
-#define NV3029_DC_PIN       GPIO_PIN_7
-#define NV3029_RST_GPIO_PORT GPIOB
-#define NV3029_RST_PIN      GPIO_PIN_6
-
-// Bit-banged SPI pins (do not change spi_flash hardware)
-// SCLK = PB3, MOSI = PB5 (as you indicated)
-#define NV3029_SCLK_GPIO_PORT GPIOB
-#define NV3029_SCLK_PIN       GPIO_PIN_3
-#define NV3029_MOSI_GPIO_PORT GPIOB
-#define NV3029_MOSI_PIN       GPIO_PIN_5
-
-// Hardware SPI to use for display (SPI1 on PB3/PB5)
+/* Hardware SPI to use for display (SPI1 on PB3/PB5) */
 #define NV3029_SPI              SPI1
 #define NV3029_SPI_CLK          RCC_APB2_PERIPH_SPI1
 #define NV3029_SPI_AF           GPIO_AF0_SPI1
 
-#define LCD_FLASH_PWR_EN_PIN GPIOB,GPIO_PIN_4
+#ifndef LCD_FLASH_PWR_EN_PIN
+#define LCD_FLASH_PWR_EN_PIN    GPIOB, GPIO_PIN_4
+#endif
 
+/* Display dimensions */
+#define NV3029_WIDTH            128
+#define NV3029_HEIGHT           160
 
-// // NV3029 commands (mapped from ST7735 compatible commands used by this panel)
-// #define NV3029_SWRESET 0x01
-// #define NV3029_SLPOUT  0x11
-// #define NV3029_DISPON  0x29
-// #define NV3029_CASET   0x2A
-// #define NV3029_RASET   0x2B
-// #define NV3029_RAMWR   0x2C
-// #define NV3029_MADCTL  0x36
-// #define NV3029_COLMOD  0x3A
-
-// Display dimensions for 
-#define NV3029_WIDTH  128
-#define NV3029_HEIGHT 160
-
-
-
-// Define the signal types based on the function calls
 typedef enum {
-        CMD_LOW  = 0, // Maps to lcd_cmd_LOW_SEND_FUN
-        DATA_HIGH = 1, // Maps to lcd_cmd_HIGH_SEND_FUN
-        DELAY_TIME = 2  // Maps to lcd_cmd_DELAY_SEND_FUN
+    CMD_LOW    = 0,
+    DATA_HIGH  = 1,
+    DELAY_TIME = 2
 } SignalType;
 
-// The structure to hold the transmission data
 typedef struct {
-        SignalType type;
-            uint8_t value;
+    SignalType type;
+    uint8_t value;
 } LcdPacket;
 
 typedef struct {
@@ -201,7 +177,9 @@ typedef struct {
     uint8_t y1;
 } LCD_Window;
 
+#ifndef BUFFER_SIZE
 #define BUFFER_SIZE 4096
+#endif
 
 extern void Delay(volatile uint32_t count);
 extern uint8_t buffer[BUFFER_SIZE];
@@ -209,8 +187,6 @@ extern void GPIO_Init(GPIO_Module* GPIOx, uint16_t Pin, uint32_t GpioMode);
 extern void GPIO_Off(GPIO_Module *GPIOx, uint16_t Pin);
 extern void GPIO_On(GPIO_Module *GPIOx, uint16_t Pin);
 
-void spi1_config(bool sixteen_bit);
-static void spi1_onewire_bitbang(uint8_t tx_byte, uint8_t low_or_high);
 void spi1_init_bitbang(void);
 void spi1_pin_init(void);
 void spi1_config(bool sixteen_bit);
@@ -218,17 +194,18 @@ void spi1_config(bool sixteen_bit);
 /* LCD control pin functions */
 void LCD_cs_low(void);
 void LCD_cs_high(void);
-void LCD_dc_cmd(void); 
+void LCD_dc_cmd(void);
 void LCD_dc_data(void);
 
 void LCD_init(void);
 void LCD_fill_screen(uint16_t color);
 void LCD_DrawPixel(uint8_t x, uint8_t y, uint16_t color);
 void LCD_FillRect(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t color);
-void LCD_SetWindow(uint8_t x0, uint8_t y0, uint8_t x1, uint8_t y1) ;
+void LCD_SetWindow(uint8_t x0, uint8_t y0, uint8_t x1, uint8_t y1);
 void LCD_draw_char(uint16_t x, uint16_t y, char c, uint16_t color, uint16_t bgcolor, uint8_t scale);
 void LCD_draw_string(uint16_t x, uint16_t y, const char* s, uint16_t color, uint16_t bgcolor, uint8_t scale);
 void LCD_animation(LCD_Window lcdAnimWindow, uint8_t frame_count, uint32_t anim_addr);
+
 /* DMA-based SPI transmit functions */
 bool SPI1_tx_dma_mode(const uint8_t* buff, uint16_t len, uint32_t timeout_ms, uint8_t mode);
 bool SPI1_tx_dma(const uint8_t* buff, uint16_t len, uint32_t timeout_ms);
@@ -246,13 +223,13 @@ void LCD_test_char(void);
 void LCD_Send_Sequence(const LcdPacket* packet_array, uint32_t length);
 void screen_Init(uint8_t screen_type);
 
-
+/* Stock-style 3-channel ping-pong DMA streamer: SPI2 Flash -> SRAM[2] -> SPI1 LCD (8-bit BE RGB565) */
+bool LCD_StreamFromFlash(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint32_t flash_addr);
 void displayPhoto(uint32_t addr, uint32_t byteCount);
 void displayFullPhotoChunked(uint32_t startAddr);
 
-/* Flash-to-LCD DMA streaming API */
+/* Flash-to-LCD DMA streaming & async flash API */
 void LCD_flash_dma_init(void);
-
 bool LCD_write_buffer_to_window(const uint16_t* data, uint32_t pixel_count, uint32_t wait_ms);
 void LCD_flash_read_async(uint32_t flash_addr, uint16_t byte_count, uint8_t* dest_buffer, uint32_t dest_size);
 bool LCD_is_flash_read_complete(void);
@@ -260,8 +237,7 @@ const uint8_t* LCD_get_flash_buffer(void);
 void LCD_flash_write_async(uint32_t flash_addr, uint32_t byte_count, const uint8_t* src_buffer);
 bool LCD_is_flash_write_complete(void);
 
-
-// Standard 5x8 font (ASCII 32-127), 5 bytes per character
+/* Standard 5x8 font (ASCII 32-127), 5 bytes per character */
 extern const uint8_t font5x8[][5];
 
 #ifdef __cplusplus
@@ -269,4 +245,3 @@ extern const uint8_t font5x8[][5];
 #endif
 
 #endif
-
