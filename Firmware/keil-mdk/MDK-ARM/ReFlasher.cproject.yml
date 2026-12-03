@@ -97,3 +97,4 @@ project:
         - file: ../src/voltage_monitor.c
         - file: ../src/button.c
         - file: ../src/adc.c
+        - file: ../src/iwdg.c
