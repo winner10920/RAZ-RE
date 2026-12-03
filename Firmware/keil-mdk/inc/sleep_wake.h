@@ -1,10 +1,10 @@
 /**
  * @file sleep_wake.h
- * @brief Sleep/Wake management for N32G031K8
- * 
- * Provides sleep mode control with timeout and button wake capability.
- * Automatically powers down non-essential peripherals on sleep and
- * restores them on wake.
+ * @brief Sleep/Wake, SWD presence detection, and ultra-low-power STOP management for N32G031K8
+ *
+ * Incorporates stock XD0011V5 zero-backfeed pin shutdown, EXTI23 LPTIM wake,
+ * 3-layer SWD programmer detection (DHCSR + PA13/PA14 pull probe + EXTI14 SWCLK wake),
+ * and millisecond-accurate inactivity tracking via Button_GetTicks().
  */
 
 #ifndef __SLEEP_WAKE_H__
@@ -17,26 +17,28 @@
 extern "C" {
 #endif
 
+/* Set to 1 to allow a rising edge on PA14 (SWCLK) to wake the MCU from STOP mode
+ * when a remote programmer/ESP32 bridge idles Hi-Z and starts an upload. */
+#define SLEEPWAKE_ALLOW_SWCLK_WAKE      1
 
+/* Set to 1 to keep USB-charging sessions (PB1 == LOW) in light sleep instead of STOP */
+#define SLEEPWAKE_PREVENT_STOP_ON_CHRG  0
 
 extern void setup(void);
 
-
 /**
- * @brief Initialize sleep/wake system
- * @param timeout_sec Timeout in seconds before device goes to sleep (0 = disabled)
- * @note Must be called after all peripheral initialization
+ * @brief Initialize sleep/wake system, EXTI wake pins, and LPTIM
+ * @param timeout_sec Inactivity timeout in seconds (0 = disabled)
  */
 void SleepWake_Init(uint32_t timeout_sec);
 
 /**
- * @brief Enable sleep/wake with a timeout
- * @param timeout_sec Timeout in seconds before sleep (0 = disable timeout)
+ * @brief Enable or update inactivity timeout (seconds; 0 disables)
  */
 void SleepWake_EnableTimeout(uint32_t timeout_sec);
 
 /**
- * @brief Disable sleep/wake timeout
+ * @brief Disable automatic inactivity timeout
  */
 void SleepWake_DisableTimeout(void);
 
@@ -46,54 +48,48 @@ void SleepWake_DisableTimeout(void);
 void SleepWake_ResetTimer(void);
 
 /**
- * @brief Put device to sleep immediately
- * Turns off backlight and non-essential peripherals
+ * @brief Enter light sleep (display & backlight off, SWD/RAM/peripherals alive)
  */
 void SleepWake_GoToSleep(void);
 
 /**
- * @brief Check if device should be sleeping (call periodically)
- * @return true if timeout expired and sleep should be triggered
+ * @brief Check whether inactivity timeout has expired
+ * @return true if timeout expired and device is currently awake
  */
 bool SleepWake_CheckTimeout(void);
 
 /**
- * @brief Get current sleep state
- * @return true if device is in sleep mode
+ * @brief Check if device is currently in any sleep mode
  */
 bool SleepWake_IsSleeping(void);
 
 /**
- * @brief Wake up from sleep (called by button interrupt or timeout logic)
- * Restores backlight and peripherals
+ * @brief Wake from light sleep and restore display/backlight
  */
 void SleepWake_WakeUp(void);
 
 /**
- * @brief Get remaining time before sleep (in seconds)
- * @return Seconds until sleep (0 if timeout disabled or already sleeping)
+ * @brief Get remaining seconds before inactivity timeout expires
  */
 uint32_t SleepWake_GetTimeRemaining(void);
 
 /**
- * @brief Initialize external interrupts for button and mic pins
- * Called automatically by SleepWake_Init()
+ * @brief Configure EXTI3 (MIC) and EXTI7 (BUTTON) with AFIO mapping
  */
 void SleepWake_InitExternalInterrupts(void);
 
 /**
- * @brief Enable external wake interrupts
+ * @brief Re-enable EXTI3 (MIC) and EXTI7 (BUTTON) preserving both-edge button trigger
  */
 void SleepWake_EnableExternalInterrupts(void);
 
 /**
- * @brief Disable external wake interrupts
+ * @brief Disable EXTI3 and EXTI7 interrupts
  */
 void SleepWake_DisableExternalInterrupts(void);
 
 /**
- * @brief Check if external interrupt triggered a wake event
- * @return true if BUTTON_PIN or MIC_PIN interrupt occurred
+ * @brief Check if button, mic, or SWCLK wake interrupt fired
  */
 bool SleepWake_IsWakeInterruptTriggered(void);
 
@@ -103,53 +99,54 @@ bool SleepWake_IsWakeInterruptTriggered(void);
 void SleepWake_ClearWakeInterrupt(void);
 
 /**
- * @brief Initialize LPTIM for periodic wake-up from ultra-low power mode
- * @param wake_interval_sec Interval in seconds for LPTIM wake (e.g., 30 seconds)
+ * @brief Initialize LPTIM + EXTI23 for periodic wake-up from STOP mode
+ * @param wake_interval_sec Interval in seconds (1..60s)
  */
 void SleepWake_InitLPTIM(uint32_t wake_interval_sec);
 
 /**
- * @brief Enter ultra-low power mode (STOP mode)
- * Disables LCD_FLASH_PWR_EN and lV_CUTOFF_EN, keeps LP4086_ISET low
- * Wakes on LPTIM timeout or external interrupt (button/mic)
+ * @brief Enter ultra-low power sleep:
+ *        - Cuts LCD/Flash rail (PB4 HIGH), drives all SPI/LCD pins LOW (zero backfeed),
+ *          and powers down ADC/timers.
+ *        - If SWD programmer is detected, stays in SWD-safe Light Sleep (__WFI) for
+ *          instant remote flashing.
+ *        - Otherwise enters true STOP mode with LPTIM + Button + Mic (+ SWCLK) wake.
  */
 void SleepWake_EnterUltraLowPower(void);
 
 /**
- * @brief Check if device was woken by LPTIM
- * @return true if LPTIM triggered the wake
+ * @brief Check if LPTIM triggered the most recent wake
  */
 bool SleepWake_IsLPTIMWake(void);
 
 /**
- * @brief Check if SWD/JLink is connected
- * @return true if debugger is connected
+ * @brief Detect if an SWD programmer/bridge is attached (active DHCSR or PA13/PA14 probe)
  */
 bool SleepWake_IsSWDConnected(void);
 
 /**
- * @brief Handle wake from ultra-low power mode
- * - Button/mic wake: Full power restoration
- * - LPTIM wake: Return to sleep immediately
- * @return true if should remain fully awake, false to return to ultra-low power
+ * @brief Check if the most recent wake was triggered by an SWCLK (PA14) edge
+ */
+bool SleepWake_IsSWDWake(void);
+
+/**
+ * @brief Decide whether to stay awake and restore peripherals, or loop back into sleep
+ * @return true if peripherals were restored and MCU should stay awake; false to re-sleep
  */
 bool SleepWake_HandleUltraLowPowerWake(void);
 
 /**
- * @brief Restore full power mode
- * Re-enables LCD_FLASH_PWR_EN and lV_CUTOFF_EN
+ * @brief Restore 48 MHz clocks, GPIOs, ADC, DMA, SPI Flash, LCD, PWM, and Button timer
  */
 void SleepWake_RestoreFullPower(void);
 
 /**
- * @brief Enable/disable debug mode
- * @param enable true to enable debug mode (full wake every minute)
+ * @brief Enable or disable debug mode (keeps SWD stop-domain hint active when connected)
  */
 void SleepWake_SetDebugMode(bool enable);
 
 /**
- * @brief Get current debug mode status
- * @return true if debug mode is enabled
+ * @brief Check if debug mode is enabled
  */
 bool SleepWake_IsDebugMode(void);
 

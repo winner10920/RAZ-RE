@@ -39,3 +39,9 @@
 1851	1983	1796158128509267904	/home/richfedor/RAZ-RE/Firmware/keil-mdk/MDK-ARM/out/ReFlasher/RAZ/ReFlasher.axf	21b6099b4fa67485
 2	34	1796158128707256292	CMakeFiles/database	727a85b82e9a21ff
 2	34	1796158128707256292	/home/richfedor/RAZ-RE/Firmware/keil-mdk/MDK-ARM/tmp/1/CMakeFiles/database	727a85b82e9a21ff
+3	1875	1796258677233219596	CMakeFiles/Group_USER.dir/home/richfedor/RAZ-RE/Firmware/keil-mdk/src/button.o	36db64758953ca60
+2	1941	1796258677232963212	CMakeFiles/Group_USER.dir/home/richfedor/RAZ-RE/Firmware/keil-mdk/src/sleep_wake.o	1e1dac3643c40d6d
+1	1986	1796258677231889374	CMakeFiles/Group_USER.dir/home/richfedor/RAZ-RE/Firmware/keil-mdk/src/main.o	612c0af9e55d62aa
+1986	2088	1796258679216545084	/home/richfedor/RAZ-RE/Firmware/keil-mdk/MDK-ARM/out/ReFlasher/RAZ/ReFlasher.axf	21b6099b4fa67485
+1	36	1796258679368518762	CMakeFiles/database	727a85b82e9a21ff
+1	36	1796258679368518762	/home/richfedor/RAZ-RE/Firmware/keil-mdk/MDK-ARM/tmp/1/CMakeFiles/database	727a85b82e9a21ff

@@ -1,40 +1,35 @@
+#define USE_GRAPHICAL_STATUS  0
+#define DEBUG_SLEEP           0   /* Keep 0 for battery STOP mode; SWD auto-detection stays active */
+#define USE_ULTRA_LOW_POWER   1   /* 1 = zero-backfeed STOP/SWD-light sleep, 0 = display-off light sleep */
+#define ENABLE_IWDG           0   /* Set to 1 for standalone 20s watchdog (auto-fed by LPTIM in STOP) */
+#define BUFFER_SIZE           4096
+#define MODEL                 XD0011
 
-#define USE_GRAPHICAL_STATUS 0
-#define DEBUG_SLEEP 1
-#define BUFFER_SIZE 4096
-#define MODEL XD0011
+/* Note: TV1_PIN (PA5) and TV2_PIN (PB8) are defined in voltage_monitor.h */
+#define TV1_VOLTAGE_SENSE_PIN GPIOA, GPIO_PIN_1
+#define TV2_VOLTAGE_SENSE_PIN GPIOA, GPIO_PIN_2
+#define MIC_PIN               GPIOA, GPIO_PIN_3
+#define GPIO_PA4              GPIOA, GPIO_PIN_4
+#define LCD_BACKLIGHT_PIN     GPIOA, GPIO_PIN_6
+#define BUTTON_PIN            GPIOA, GPIO_PIN_7
+#define FLASH_CS_PIN          GPIOA, GPIO_PIN_8
+#define FLASH_SCLK_PIN        GPIOA, GPIO_PIN_9
+#define FLASH_MISO_PIN        GPIOA, GPIO_PIN_10
+#define FLASH_MOSI_PIN        GPIOA, GPIO_PIN_11
+#define lV_CUTOFF_EN          GPIOA, GPIO_PIN_12
+#define LCD_SPI_CS_PIN        GPIOA, GPIO_PIN_15
 
+#define LP4086_ISET_PIN       GPIOB, GPIO_PIN_0
+#define LP4086_CHRG_PIN       GPIOB, GPIO_PIN_1
+#define BATT_V_DIV            GPIOB, GPIO_PIN_2
+#define LCD_SCLK_PIN          GPIOB, GPIO_PIN_3
+#define LCD_FLASH_PWR_EN_PIN  GPIOB, GPIO_PIN_4
+#define LCD_MOSI_PIN          GPIOB, GPIO_PIN_5
+#define LCD_RST_PIN           GPIOB, GPIO_PIN_6
+#define LCD_DC_PIN            GPIOB, GPIO_PIN_7
 
-
-
-#define TV1_VOLTAGE_SENSE_PIN GPIOA,GPIO_PIN_1
-#define TV2_VOLTAGE_SENSE_PIN GPIOA,GPIO_PIN_2
-#define MIC_PIN GPIOA,GPIO_PIN_3
-#define GPIO_PA4 GPIOA,GPIO_PIN_4
-#define TV1_PIN GPIOA,GPIO_PIN_5
-#define LCD_BACKLIGHT_PIN GPIOA,GPIO_PIN_6
-#define BUTTON_PIN GPIOA,GPIO_PIN_7
-#define FLASH_CS_PIN GPIOA,GPIO_PIN_8
-#define FLASH_SCLK_PIN GPIOA,GPIO_PIN_9
-#define FLASH_MISO_PIN GPIOA,GPIO_PIN_10
-#define FLASH_MOSI_PIN GPIOA,GPIO_PIN_11
-#define lV_CUTOFF_EN GPIOA,GPIO_PIN_12
-#define LCD_SPI_CS_PIN GPIOA,GPIO_PIN_15
-
-#define LP4086_ISET_PIN GPIOB,GPIO_PIN_0
-#define LP4086_CHRG_PIN GPIOB,GPIO_PIN_1
-#define BATT_V_DIV GPIOB,GPIO_PIN_2
-#define LCD_SCLK_PIN GPIOB,GPIO_PIN_3
-#define LCD_FLASH_PWR_EN_PIN GPIOB,GPIO_PIN_4
-#define LCD_MOSI_PIN GPIOB,GPIO_PIN_5
-#define LCD_RST_PIN GPIOB,GPIO_PIN_6
-#define LCD_DC_PIN GPIOB,GPIO_PIN_7
-#define TV2_PIN GPIOB,GPIO_PIN_8
-
-#define FSLP_PIN GPIOC,GPIO_PIN_14
-#define VPSW_PIN GPIOC,GPIO_PIN_15	
-
-
+#define FSLP_PIN              GPIOC, GPIO_PIN_14
+#define VPSW_PIN              GPIOC, GPIO_PIN_15
 
 #include "main.h"
 #include <stdint.h>
@@ -45,24 +40,24 @@
 #include "spi_flash.h"
 #include "dma.h"
 #include "pwm.h"
+#include "iwdg.h"
 #include "sleep_wake.h"
 #include "voltage_monitor.h"
 #include "button.h"
 #include "spi_flash_sfdp.h"
 
 enum StatusValues {
-	STATUS_IDLE = 0,
-	STATUS_READY = 1,
-	STATUS_STARTING = 2,
-	STATUS_LEVEL_RESET = 3,
-	STATUS_START_WRITE = 4,
-	STATUS_WRITE_DONE = 5,
-	STATUS_START_READ = 6,
-	STATUS_READ_DONE = 7,
-	STATUS_OPERATION_COMPLETE = 8,
+    STATUS_IDLE = 0,
+    STATUS_READY = 1,
+    STATUS_STARTING = 2,
+    STATUS_LEVEL_RESET = 3,
+    STATUS_START_WRITE = 4,
+    STATUS_WRITE_DONE = 5,
+    STATUS_START_READ = 6,
+    STATUS_READ_DONE = 7,
+    STATUS_OPERATION_COMPLETE = 8,
     STATUS_ERROR = 9
 };
-
 
 /* Set from debugger to switch modes:
  *   1 = mainScreen() (live ADC/status display)
@@ -70,7 +65,6 @@ enum StatusValues {
  *   3 = LCD_animation()
  */
 volatile uint8_t mainran = 1;
-
 
 /* Global UTC timestamp - updated from RTC */
 uint32_t current_utc = 0;
@@ -90,348 +84,171 @@ uint32_t status_register;
 SFDP_Params_t sfdp;
 
 /*
-GPIO
-
-PORT & PIN      MODE	SETTINGS	FUNCTION
-GPIOA    
-0 			    INPUT               A1 NC ?
-1 			    ANALOG  HSR         TV1_VOLTAGE_SENSE        
-2               ANALOG  HSR         TV2_VOLTAGE_SENSE
-3			    INPUT   PULLDOWN?   MIC ?
-4			    OUTPUT  PP,Low?     A4 NC ?
-5			    OUTPUT  PP,LOW      ELEMENT TV2
-6				OUTPUT  PP,LOW      LCD_BACKLIGHT
-7			    INPUT   PULLUP      BUTTON
-8               OUTPUT  PP,HIGH     FLASH_CS
-9               OUTPUT  PP,LOW      SPI2_SCLK, FLASH_SPI_SCLK
-10 			    OUTPUT  PP,LOW      SPI2_MISO, FLASH_SPI_MISO
-11 			    INPUT   PULLUP      SPI2_MOSI, FLASH_SPI_MOSI
-12              OUTPUT  PP,HIGH     Low Voltage Cutoff Enable
-13				INPUT   PULLUP      SWCLK
-14              INPUT   PULLDOWN    SWDIO
-15              OUTPUT  PP,HIGH     LCD_SPI_CS
-
-GPIOB
-0	            OUTPUT  PP,LOW      LP4086_ISET
-1               INPUT   PULLUP      LP4086_CHRG (PULLED LOW ACTIVE) ext1 interupt
-2			    ANALOG  HSR         BATT_V_DIV
-3               OUTPUT  PP,LOW      SPI1_SCLK, LCD_SPI_SCLK
-4               OUTPUT  OD,LOW      LCD_FLASH_PWR_EN 
-5			    OUTPUT  PP,LOW      SPI1_MOSI, LCD_SPI_MOSI
-6 			    OUTPUT  PP,HIGH     LCD_RST
-7  		        OUTPUT  PP,HIGH     LCD_DC
-8				OUTPUT  PP,LOW      ELEMENT TV1
-
-GPIOC
-13              ANALOG  HSR         UNKNOWN_ANALOG
-14 			    INPUT 			    FSLP    (FORCE SLEEP)  (PULL LOW TO TRIGER SLEEP)
-15              INPUT               VPSW    (SAME AS BUTTON)  (PULL LOW TO SWITCH )
-
-GPIOF
-0              ANALOG  HSR         UNKOWN_ANALOG
-1              ANALOG  HSR         UNKOWN_ANALOG
-2              ANALOG  HSR         UNKOWN_ANALOG
-6              ANALOG  HSR         UNKOWN_ANALOG
-7              ANALOG  HSR         UNKOWN_ANALOG
-*/
-
-/**
- * @brief Initialize all hardware peripherals and subsystems
- * Configures GPIOs, DMA, LCD, SPI flash, PWM backlight, voltage monitoring,
- * button timing, and sleep/wake system.
+ * Board GPIO Map (verified against stock XD0011V5 firmware)
+ *
+ * GPIOA
+ *  0  ANALOG / INPUT     Spare analog (PA0)
+ *  1  ANALOG (ADC CH1)   TV1_VOLTAGE_SENSE (Coil 1)
+ *  2  ANALOG (ADC CH2)   TV2_VOLTAGE_SENSE (Coil 2)
+ *  3  INPUT PULLDOWN     MIC (Puff sensor, active HIGH, EXTI3)
+ *  4  OUTPUT PP, LOW     Spare / NC
+ *  5  OUTPUT PP / TIM8   ELEMENT TV1 (Coil 1 MOSFET)
+ *  6  AF2 (TIM3_CH1)     LCD_BACKLIGHT (PWM2, active LOW)
+ *  7  INPUT PULLUP       BUTTON (active LOW, EXTI7)
+ *  8  OUTPUT PP, HIGH    FLASH_CS (active LOW)
+ *  9  AF0 (SPI2_SCK)     FLASH_SPI_SCLK
+ * 10  AF0 (SPI2_MISO)    FLASH_SPI_MISO
+ * 11  AF0 (SPI2_MOSI)    FLASH_SPI_MOSI
+ * 12  OUTPUT PP, HIGH    Low Voltage Cutoff Enable
+ * 13  AF0 PULLUP         SWDIO
+ * 14  AF0 PULLDOWN       SWCLK (EXTI14 wake in STOP mode)
+ * 15  OUTPUT PP, HIGH    LCD_SPI_CS (active LOW)
+ *
+ * GPIOB
+ *  0  OUTPUT PP, LOW     LP4086_ISET (LOW = charge enabled, HIGH = pause for OCV)
+ *  1  INPUT PULLUP       LP4086_CHRG (active LOW = charging, EXTI1)
+ *  2  ANALOG (ADC CH10)  BATT_V_DIV (1:1 battery divider)
+ *  3  AF0 (SPI1_SCK)     LCD_SPI_SCLK
+ *  4  OUTPUT OD, LOW     LCD_FLASH_PWR_EN (active LOW rail enable)
+ *  5  AF0 (SPI1_MOSI)    LCD_SPI_MOSI (half-duplex SDA during boot ID read)
+ *  6  OUTPUT PP, HIGH    LCD_RST (active LOW)
+ *  7  OUTPUT PP, HIGH    LCD_DC (LOW = cmd, HIGH = data)
+ *  8  OUTPUT PP / TIM1   ELEMENT TV2 (Coil 2 MOSFET)
+ *
+ * GPIOC
+ * 14  INPUT PULLUP       FSLP (Force Sleep, active LOW)
+ * 15  INPUT PULLUP       VPSW (Mode / Boot Pause switch, active LOW)
  */
+
+static void feed_wdg(void)
+{
+    if (IWDG_IsEnabled()) {
+        IWDG_Feed();
+    }
+}
+
 /**
  * @brief Initialize RTC peripheral
- * Checks if RTC is already initialized, configures clock source (LSE), and sets up RTC prescalers.
- * After initialization, reads current UTC time from RTC.
+ * Checks if RTC is already initialized, configures clock source (LSI), and sets up RTC prescalers.
  */
-void rtcSetup(void) {
-	RTC_InitType RTC_InitStructure;
-	RTC_TimeType RTC_TimeStructure;
-	RTC_DateType RTC_DateStructure;
-	uint32_t timeout = 0;
-	uint32_t rtcClockSource;
+void rtcSetup(void)
+{
+    RTC_InitType RTC_InitStructure;
+    RTC_TimeType RTC_TimeStructure;
+    RTC_DateType RTC_DateStructure;
+    uint32_t rtcClockSource;
 
-	/* Check if RTC clock is already configured (don't touch it if already running) */
-	/* Reference: N32G031 RCC driver - RCC_GetRTCClkSrc() reads RCC->LSCTRL bits [9:8] */
-	rtcClockSource = RCC_GetRTCClkSrc();
-	
-	/* CRITICAL: Shadow bypass MUST be enabled BEFORE RTC_ConfigCalendar() to avoid DMA interference */
-	/* Reference: n32g031_rtc.c line 663 - RTC_ConfigCalendar() internally calls RTC_WaitForSynchro() */
-	/* Reference: n32g031_rtc.c line 323 - RTC_WaitForSynchro() blocks up to 5.5 seconds with delay_ms() */
-	/* Reference: n32g031_rtc.c line 294 - delay_ms() is a tight busy-wait loop that blocks ALL interrupts/DMA */
-	/* Solution: Enable bypass shadow BEFORE any RTC register writes to skip sync waits entirely */
-	RTC_EnableBypassShadow(ENABLE);
-	
-	if (rtcClockSource == RCC_RTCCLK_SRC_NONE) {
-		/* RTC not initialized - configure it */
-		/* This only happens on first boot or after power loss */
-		
-		/* Temporarily enable PWR clock to access backup domain */
-		/* Reference: N32G031 datasheet - PWR peripheral on APB1 bus controls backup domain access */
-		/* IMPORTANT: Must disable this clock after init to avoid APB1/AHB bus arbitration conflicts with DMA */
-		RCC_EnableAPB1PeriphClk(RCC_APB1_PERIPH_PWR, ENABLE);
+    rtcClockSource = RCC_GetRTCClkSrc();
 
-		
-		/* Reference: N32G031 datasheet - LSI is less accurate but always available */
-		RCC_EnableLsi(ENABLE);
-		while (RCC_GetFlagStatus(RCC_LSCTRL_FLAG_LSIRD) == RESET);  /* Wait for LSI ready */
-		RCC_ConfigRtcClk(RCC_RTCCLK_SRC_LSI);
-			
-	
+    /* Enable shadow bypass BEFORE RTC_ConfigCalendar() to avoid blocking sync waits */
+    RTC_EnableBypassShadow(ENABLE);
 
-		/* Enable RTC clock */
-		/* Reference: N32G031 RCC driver - RCC_EnableRtcClk() sets LSCTRL bit 15 (RTC clock enable) */
-		RCC_EnableRtcClk(ENABLE);
+    if (rtcClockSource == RCC_RTCCLK_SRC_NONE) {
+        RCC_EnableAPB1PeriphClk(RCC_APB1_PERIPH_PWR, ENABLE);
 
-		/* Brief delay for RTC peripheral to stabilize after clock enable */
-		/* ~2ms delay at 48MHz (100000 iterations) - enough for hardware to settle */
-		for (volatile uint32_t i = 0; i < 100000; i++);
+        RCC_EnableLsi(ENABLE);
+        while (RCC_GetFlagStatus(RCC_LSCTRL_FLAG_LSIRD) == RESET);
+        RCC_ConfigRtcClk(RCC_RTCCLK_SRC_LSI);
+        RCC_EnableRtcClk(ENABLE);
 
-		/* Disable write protection to allow RTC register modifications */
-		/* Reference: n32g031_rtc.c - RTC registers are write-protected by default for safety */
-		/* Must write magic values 0xCA, 0x53 to RTC->WRP to unlock (done inside function) */
-		RTC_EnableWriteProtection(DISABLE);
+        for (volatile uint32_t i = 0; i < 100000; i++);
 
-		/* Enter initialization mode (required to write calendar/prescaler registers) */
-		/* Reference: n32g031_rtc.c line 241 - RTC_EnterInitMode() implementation */
-		/* WARNING: Contains unbounded while(RTC->SUBS <=3) loop at line 252! */
-		/* SUBS register must be >3 to ensure safe register access (hardware requirement) */
-		if (RTC_EnterInitMode() == ERROR) {
-			/* Failed to enter init mode - clean up and abort */
-			RCC_EnableAPB1PeriphClk(RCC_APB1_PERIPH_PWR, DISABLE);
-			return;
-		}
+        RTC_EnableWriteProtection(DISABLE);
 
-		/* Configure RTC prescaler to generate 1Hz tick from 32.768kHz LSE */
-		/* Reference: N32G031 RTC documentation - ck_spre(1Hz) = RTCCLK / ((AsynchPrediv + 1) * (SynchPrediv + 1)) */
-		/* Calculation: 32768 Hz / (128 * 256) = 32768 / 32768 = 1 Hz */
-		RTC_InitStructure.RTC_AsynchPrediv = 0x7F;  /* 127 + 1 = 128 */
-		RTC_InitStructure.RTC_SynchPrediv = 0xFF;   /* 255 + 1 = 256 */
-		RTC_InitStructure.RTC_HourFormat = RTC_24HOUR_FORMAT;
+        if (RTC_EnterInitMode() == ERROR) {
+            RCC_EnableAPB1PeriphClk(RCC_APB1_PERIPH_PWR, DISABLE);
+            return;
+        }
 
-		/* Set default date and time */
-		/* Default: 2026-01-01 00:00:00 (Wednesday) */
-		/* Reference: RTC stores year as 0-99 (last 2 digits), month 1-12, date 1-31, weekday 1-7 */
-		RTC_TimeStructure.Hours = 0;
-		RTC_TimeStructure.Minutes = 0;
-		RTC_TimeStructure.Seconds = 0;
-		RTC_TimeStructure.H12 = RTC_AM_H12;  /* Ignored in 24-hour format */
+        RTC_InitStructure.RTC_AsynchPrediv = 0x7F;
+        RTC_InitStructure.RTC_SynchPrediv  = 0xFF;
+        RTC_InitStructure.RTC_HourFormat   = RTC_24HOUR_FORMAT;
 
-		RTC_DateStructure.Year = 26;   /* 2026 (stored as 26 in RTC) */
-		RTC_DateStructure.Month = 1;   /* January */
-		RTC_DateStructure.Date = 1;    /* 1st */
-		RTC_DateStructure.WeekDay = 3; /* Wednesday (1=Monday, 7=Sunday) */
+        RTC_TimeStructure.Hours   = 0;
+        RTC_TimeStructure.Minutes = 0;
+        RTC_TimeStructure.Seconds = 0;
+        RTC_TimeStructure.H12     = RTC_AM_H12;
 
-		/* Configure calendar with date and time */
-		/* Reference: n32g031_rtc.c line 474 - RTC_ConfigCalendar() implementation */
-		/* CRITICAL ISSUE FOUND: This function calls RTC_ExitInitMode() at line 660 */
-		/* Then at line 663 it checks if shadow bypass is enabled (RTC_CTRL_BYPS bit) */
-		/* If bypass NOT enabled, it calls RTC_WaitForSynchro() which blocks 5.5 seconds! */
-		/* SOLUTION: Shadow bypass was enabled at line 163 BEFORE entering this block */
-		/* This ensures RTC_ConfigCalendar skips the sync wait at line 663-669 */
-		/* DISABLE parameter = no 1.1s pre-delay (RTC_Delay_Flag wait at line 623) */
-		RTC_ConfigCalendar(RTC_FORMAT_BIN, &RTC_InitStructure, &RTC_DateStructure, 
-		                   &RTC_TimeStructure, DISABLE);
+        RTC_DateStructure.Year    = 26;
+        RTC_DateStructure.Month   = 1;
+        RTC_DateStructure.Date    = 1;
+        RTC_DateStructure.WeekDay = 3;
 
-		/* NOTE: RTC_ConfigCalendar() already called RTC_ExitInitMode() internally at line 660 */
-		/* So calendar is now counting. No need to call RTC_ExitInitMode() again. */
+        RTC_ConfigCalendar(RTC_FORMAT_BIN, &RTC_InitStructure, &RTC_DateStructure,
+                           &RTC_TimeStructure, DISABLE);
 
-		/* Enable write protection to prevent accidental RTC register modifications */
-		/* Reference: n32g031_rtc.c - Write protection is a safety feature */
-		RTC_EnableWriteProtection(ENABLE);
-		
-		/* Disable PWR clock immediately after initialization complete */
-		/* Reference: dma.c line 12 - DMA is on AHB bus, PWR is on APB1 bus */
-		/* Having PWR clock enabled causes bus arbitration conflicts with DMA transfers */
-		/* This was the root cause of LCD DMA transfer failures! */
-		RCC_EnableAPB1PeriphClk(RCC_APB1_PERIPH_PWR, DISABLE);
-	}
+        RTC_EnableWriteProtection(ENABLE);
 
-	/* Shadow bypass remains enabled for all subsequent RTC reads */
-	/* This allows rtcGetUTC() to read RTC registers directly without sync delays */
-	/* Reference: n32g031_rtc.h - RTC_CTRL_BYPS bit bypasses shadow register synchronization */
+        /* Disable PWR clock immediately to avoid AHB/APB1 DMA arbitration conflicts */
+        RCC_EnableAPB1PeriphClk(RCC_APB1_PERIPH_PWR, DISABLE);
+    }
 
-	/* Initial time read (no sync wait needed with bypass enabled) */
-	/* Reference: n32g031_rtc.c - RTC_GetTime/GetDate touch registers to lock values atomically */
-	RTC_GetTime(RTC_FORMAT_BIN, &RTC_TimeStructure);
-	RTC_GetDate(RTC_FORMAT_BIN, &RTC_DateStructure);
-
-	/* Optionally log the current time (if you have UART or other logging) */
-	/* printf("RTC Initialized - Date: %02d/%02d/20%02d Time: %02d:%02d:%02d\n",
-	        RTC_DateStructure.Date, RTC_DateStructure.Month, RTC_DateStructure.Year,
-	        RTC_TimeStructure.Hours, RTC_TimeStructure.Minutes, RTC_TimeStructure.Seconds); */
-
-	/* Uncomment below function to set RTC from UTC timestamp */
-	// rtcSetFromUTC(1737936000);  /* Example: January 27, 2026 00:00:00 UTC */
+    RTC_GetTime(RTC_FORMAT_BIN, &RTC_TimeStructure);
+    RTC_GetDate(RTC_FORMAT_BIN, &RTC_DateStructure);
 }
 
 /**
  * @brief Get current UTC timestamp from RTC
- * Reads RTC registers and converts date/time to Unix timestamp.
- * Updates the global current_utc variable.
- * @return Current UTC timestamp (seconds since January 1, 1970 00:00:00 UTC)
  */
-uint32_t rtcGetUTC(void) {
-	RTC_TimeType RTC_TimeStructure;
-	RTC_DateType RTC_DateStructure;
-	uint32_t year, days = 0;
-	uint32_t i;
-	const uint32_t daysInMonth[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+uint32_t rtcGetUTC(void)
+{
+    RTC_TimeType RTC_TimeStructure;
+    RTC_DateType RTC_DateStructure;
+    uint32_t year, days = 0;
+    uint32_t i;
+    const uint32_t daysInMonth[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
 
-	/* Read current time and date from RTC */
-	RTC_GetTime(RTC_FORMAT_BIN, &RTC_TimeStructure);
-	RTC_GetDate(RTC_FORMAT_BIN, &RTC_DateStructure);
+    RTC_GetTime(RTC_FORMAT_BIN, &RTC_TimeStructure);
+    RTC_GetDate(RTC_FORMAT_BIN, &RTC_DateStructure);
 
-	/* Calculate full year (RTC stores only last 2 digits) */
-	year = 2000 + RTC_DateStructure.Year;
+    year = 2000 + RTC_DateStructure.Year;
 
-	/* Calculate days since Unix epoch (1970-01-01) */
-	/* Count leap years and regular years */
-	for (i = 1970; i < year; i++) {
-		if ((i % 4 == 0 && i % 100 != 0) || (i % 400 == 0)) {
-			days += 366;  /* Leap year */
-		} else {
-			days += 365;  /* Regular year */
-		}
-	}
+    for (i = 1970; i < year; i++) {
+        if ((i % 4 == 0 && i % 100 != 0) || (i % 400 == 0)) {
+            days += 366;
+        } else {
+            days += 365;
+        }
+    }
 
-	/* Add days for months in current year */
-	for (i = 1; i < RTC_DateStructure.Month; i++) {
-		days += daysInMonth[i - 1];
-		/* Add leap day if February and current year is leap year */
-		if (i == 2 && ((year % 4 == 0 && year % 100 != 0) || (year % 400 == 0))) {
-			days += 1;
-		}
-	}
+    for (i = 1; i < RTC_DateStructure.Month; i++) {
+        days += daysInMonth[i - 1];
+        if (i == 2 && ((year % 4 == 0 && year % 100 != 0) || (year % 400 == 0))) {
+            days += 1;
+        }
+    }
 
-	/* Add days in current month */
-	days += RTC_DateStructure.Date - 1;
+    days += RTC_DateStructure.Date - 1;
 
-	/* Convert to timestamp */
-	current_utc = (days * 86400) + 
-	              (RTC_TimeStructure.Hours * 3600) + 
-	              (RTC_TimeStructure.Minutes * 60) + 
-	              RTC_TimeStructure.Seconds;
+    current_utc = (days * 86400UL) +
+                  (RTC_TimeStructure.Hours * 3600UL) +
+                  (RTC_TimeStructure.Minutes * 60UL) +
+                  RTC_TimeStructure.Seconds;
 
-	return current_utc;
+    return current_utc;
 }
 
-/* 
- * @brief Set RTC time and date from Unix UTC timestamp
- * @param utcTimestamp Unix timestamp (seconds since January 1, 1970 00:00:00 UTC)
- * 
- * Example usage:
- *   rtcSetFromUTC(1737936000);  // Sets RTC to January 27, 2026 00:00:00 UTC
+/**
+ * @brief Initialize all hardware peripherals and subsystems
  */
-/*
-void rtcSetFromUTC(uint32_t utcTimestamp) {
-	RTC_TimeType RTC_TimeStructure;
-	RTC_DateType RTC_DateStructure;
-	uint32_t days, seconds;
-	uint32_t year = 1970, month = 1, date = 1;
-	uint32_t hours, minutes, secs;
-	const uint32_t daysInMonth[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-	uint32_t weekday;
-
-	// Calculate days and remaining seconds
-	days = utcTimestamp / 86400;
-	seconds = utcTimestamp % 86400;
-
-	// Calculate time components
-	hours = seconds / 3600;
-	minutes = (seconds % 3600) / 60;
-	secs = seconds % 60;
-
-	// Calculate date components
-	while (1) {
-		uint32_t daysInYear = 365;
-		if ((year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)) {
-			daysInYear = 366;  // Leap year
-		}
-
-		if (days >= daysInYear) {
-			days -= daysInYear;
-			year++;
-		} else {
-			break;
-		}
-	}
-
-	// Calculate month and date
-	for (month = 1; month <= 12; month++) {
-		uint32_t daysThisMonth = daysInMonth[month - 1];
-		if (month == 2 && ((year % 4 == 0 && year % 100 != 0) || (year % 400 == 0))) {
-			daysThisMonth = 29;  // February in leap year
-		}
-
-		if (days >= daysThisMonth) {
-			days -= daysThisMonth;
-		} else {
-			break;
-		}
-	}
-	date = days + 1;
-
-	// Calculate day of week (Zeller's congruence simplified)
-	// January 1, 1970 was Thursday (4)
-	weekday = ((utcTimestamp / 86400) + 4) % 7;
-	if (weekday == 0) weekday = 7;  // RTC uses 1=Monday...7=Sunday
-
-	// Disable write protection
-	RTC_EnableWriteProtection(DISABLE);
-	
-	// Enter initialization mode
-	if (RTC_EnterInitMode() == ERROR) {
-		RTC_EnableWriteProtection(ENABLE);
-		return;  // Failed to enter init mode
-	}
-
-	// Set time
-	RTC_TimeStructure.Hours = hours;
-	RTC_TimeStructure.Minutes = minutes;
-	RTC_TimeStructure.Seconds = secs;
-	RTC_TimeStructure.H12 = RTC_AM_H12;
-
-	// Set date (RTC year is 0-99, storing last 2 digits)
-	RTC_DateStructure.Year = year % 100;
-	RTC_DateStructure.Month = month;
-	RTC_DateStructure.Date = date;
-	RTC_DateStructure.WeekDay = weekday;
-	
-	// Configure calendar
-	RTC_InitType RTC_InitStructure;
-	RTC_InitStructure.RTC_AsynchPrediv = 0x7F;
-	RTC_InitStructure.RTC_SynchPrediv = 0xFF;
-	RTC_InitStructure.RTC_HourFormat = RTC_24HOUR_FORMAT;
-	RTC_ConfigCalendar(RTC_FORMAT_BIN, &RTC_InitStructure, &RTC_DateStructure, 
-	                   &RTC_TimeStructure, DISABLE);
-	
-	// Exit initialization mode
-	RTC_ExitInitMode();
-	
-	// Enable write protection
-	RTC_EnableWriteProtection(ENABLE);
-}
-*/
-
 void setup(void)
 {
     GPIO_InitType gpio_cfg;
 
-    RCC_EnableAPB2PeriphClk(RCC_APB2_PERIPH_GPIOA | RCC_APB2_PERIPH_GPIOB | RCC_APB2_PERIPH_GPIOC, ENABLE);
+    RCC_EnableAPB2PeriphClk(RCC_APB2_PERIPH_GPIOA | RCC_APB2_PERIPH_GPIOB |
+                            RCC_APB2_PERIPH_GPIOC | RCC_APB2_PERIPH_AFIO, ENABLE);
 
     /* Spare / boot-pause inputs */
     GPIO_Init(FSLP_PIN, GPIO_MODE_INPUT);
     GPIO_Init(VPSW_PIN, GPIO_MODE_INPUT);
 
-    /* Conditional hardwired pause when VPSW is LOW */
+    /* Conditional hardwired pause when VPSW is held LOW at boot */
     while (GPIO_ReadInputDataBit(VPSW_PIN) == RESET) {
         Delay(100);
     }
 
     /* Outputs */
-    GPIO_Init(LCD_FLASH_PWR_EN_PIN, GPIO_MODE_OUTPUT_OD); /* Open-drain active-low rail enable */
+    GPIO_Init(LCD_FLASH_PWR_EN_PIN, GPIO_MODE_OUTPUT_OD); /* Open-drain active-LOW rail enable */
     GPIO_Off(LCD_FLASH_PWR_EN_PIN);
 
     GPIO_Init(lV_CUTOFF_EN, GPIO_MODE_OUTPUT_PP);
@@ -453,7 +270,7 @@ void setup(void)
     GPIO_Init(BUTTON_PIN, GPIO_MODE_INPUT);
     GPIO_Init(LP4086_CHRG_PIN, GPIO_MODE_INPUT);
 
-    /* MIC_PIN (PA3) is active-high -> must use pull-down, not pull-up */
+    /* MIC_PIN (PA3) is active-high -> pull-down */
     GPIO_InitStruct(&gpio_cfg);
     gpio_cfg.Pin       = GPIO_PIN_3;
     gpio_cfg.GPIO_Mode = GPIO_MODE_INPUT;
@@ -463,56 +280,63 @@ void setup(void)
     /* Initialize ADC, calibration, VREFINT, temp sensor, and PA0/PA1/PA2/PB2 analog pins */
     VoltageMonitor_Init();
 
-    /* Initialize and configure RTC */
-    // rtcSetup();
-    // rtcGetUTC();
-
+    /* Initialize DMA, Flash, LCD, and 20kHz Backlight PWM (50% initial duty) */
     dma_init();
     LCD_flash_dma_init();
+    sFLASH_Init();
     LCD_init();
 
-    /* Initialize PWM for LCD backlight (PA6) - 500Hz, 50% initial duty */
     PWM_Init(20000);
     PWM_SetDutyCycle(50);
 
-    sFLASH_Init();
+    /* Button_Init() MUST run before SleepWake_Init() so TIM1 1ms ticks are running */
     Button_Init();
     SleepWake_Init(10);
 }
 
 /**
  * @brief Main application screen loop
- * Handles button input, sleep/wake logic, voltage monitoring, and LCD display updates.
- * Supports short/long/very long button press detection and ultra-low power sleep mode.
+ * Handles button input, multi-click, sleep/wake logic, live telemetry, and LCD updates.
  */
 void mainScreen(void)
 {
-    static bool use_ultra_low_power = false;
-    bool debugSleep = DEBUG_SLEEP;
+    static const bool use_ultra_low_power = (USE_ULTRA_LOW_POWER != 0);
+    static const char *last_action_label  = "NONE ";
+    static uint8_t     last_clicks        = 0U;
 
-    displayPhoto(0x0A000, 0x0BE0);
+    LCD_StreamFromFlash(80, 75, 40, 40, 0x0A000);
     displayFullPhotoChunked(0x0);
-    Delay(5000);
+    feed_wdg();
+    Delay(2000);
     LCD_fill_screen(COLOR_BLACK);
-    displayPhoto(0x0E740, 0x0BE0);
 
-    if (debugSleep) {
-        SleepWake_SetDebugMode(true);
-    }
+    SleepWake_SetDebugMode(DEBUG_SLEEP != 0);
+    SleepWake_ResetTimer();
 
     while (mainran == 1) {
+        feed_wdg();
         Button_Update();
 
         uint8_t button_cur_state = GPIO_ReadInputDataBit(BUTTON_PIN);
 
+        /* Keep device awake while button is actively held */
+        if (Button_IsPressed()) {
+            SleepWake_ResetTimer();
+        }
+
+        /* Handle debounced short / live long / live very-long presses */
         ButtonState_t button_action = Button_GetLastAction();
         if (button_action != BUTTON_STATE_NONE) {
+            SleepWake_ResetTimer();
             switch (button_action) {
             case BUTTON_STATE_SHORT_PRESS:
+                last_action_label = "SHORT";
                 break;
             case BUTTON_STATE_LONG_PRESS:
+                last_action_label = "LONG ";
                 break;
             case BUTTON_STATE_VERY_LONG_PRESS:
+                last_action_label = "VLONG";
                 break;
             default:
                 break;
@@ -520,7 +344,15 @@ void mainScreen(void)
             Button_ClearAction();
         }
 
-        /* Sleep-wake logic */
+        /* Handle finalized multi-click sequences (1..5 clicks) */
+        uint8_t clicks = Button_GetMultiClickCount();
+        if (clicks > 0U) {
+            last_clicks = clicks;
+            SleepWake_ResetTimer();
+            Button_ClearMultiClickCount();
+        }
+
+        /* Sleep-wake interrupt handling (for light-sleep mode) */
         if (SleepWake_IsWakeInterruptTriggered()) {
             if (SleepWake_IsSleeping()) {
                 SleepWake_WakeUp();
@@ -532,38 +364,61 @@ void mainScreen(void)
             SleepWake_ClearWakeInterrupt();
         }
 
+        /* Inactivity timeout -> enter ultra-low-power STOP (or SWD-safe light sleep) */
         if (SleepWake_CheckTimeout()) {
             if (use_ultra_low_power) {
                 while (1) {
                     SleepWake_EnterUltraLowPower();
-                    if (SleepWake_HandleUltraLowPowerWake()) {
-                        displayFullPhotoChunked(0x0);
-                        Delay(1000);
-                        LCD_fill_screen(COLOR_BLACK);
+
+                    /* Allow debugger to switch modes (e.g. mainran = 2) cleanly out of sleep */
+                    if (mainran != 1) {
+                        SleepWake_RestoreFullPower();
                         break;
                     }
+
+                    if (SleepWake_HandleUltraLowPowerWake()) {
+                        if (Button_IsPressed()) {
+                            Button_SetPressedOnWakeup();
+                        }
+                        displayFullPhotoChunked(0x0);
+                        feed_wdg();
+                        Delay(1000);
+                        LCD_fill_screen(COLOR_BLACK);
+                        SleepWake_ResetTimer();
+                        break;
+                    }
+                }
+                if (mainran != 1) {
+                    break;
                 }
             } else {
                 SleepWake_GoToSleep();
             }
         }
 
+        /* If sitting in light sleep, idle CPU instead of wasting power redrawing LCD */
+        if (SleepWake_IsSleeping()) {
+            __WFI();
+            continue;
+        }
+
         /* Sample live battery, VDD, coil senses, PA0, and internal temperature */
         VoltageMonitor_UpdateReadings();
 
-        /* Read digital inputs */
+        /* Read live inputs & status */
         uint32_t press_duration = Button_GetPressDuration();
         bool micInput   = (GPIO_ReadInputDataBit(MIC_PIN) == SET);
         bool isCharging = (GPIO_ReadInputDataBit(LP4086_CHRG_PIN) == RESET); /* Active LOW */
         bool battOk     = (g_voltage_readings.batt_mv >= 3400U);
+        bool swdConn    = SleepWake_IsSWDConnected();
 
-        /* Status bar (bottom) and right-edge button indicator */
-        LCD_draw_string(0,  120, micInput   ? "MIC IN" : "NO MIC", COLOR_YELLOW, COLOR_BLACK, 2);
-        LCD_draw_string(0,  140, battOk     ? "BAT OK" : "BAT LO", battOk ? COLOR_GREEN : COLOR_RED, COLOR_BLACK, 2);
-        LCD_draw_string(70, 140, "CHRG",    isCharging ? COLOR_GREEN : COLOR_RED, COLOR_BLACK, 2);
+        /* Bottom status bar (y = 120..155) and right-edge button bar (x = 126..127) */
+        LCD_draw_string(0,  120, micInput ? "MIC IN" : "NO MIC", COLOR_YELLOW, COLOR_BLACK, 2);
+        LCD_draw_string(0,  140, battOk   ? "BAT OK" : "BAT LO", battOk ? COLOR_GREEN : COLOR_RED, COLOR_BLACK, 2);
+        LCD_draw_string(70, 140, "CHRG",  isCharging ? COLOR_GREEN : COLOR_RED, COLOR_BLACK, 2);
         LCD_FillRect(126, 0, 2, 160, button_cur_state ? COLOR_BLACK : COLOR_BLUE);
 
-        /* Live analog & telemetry readout (y = 0..69, <= 15 chars per line) */
+        /* Top telemetry block (y = 0..69, <= 16 chars per line, no icon overlap) */
         char line_str[24];
 
         snprintf(line_str, sizeof(line_str), "BAT:%4umV %3u%%",
@@ -588,8 +443,9 @@ void mainScreen(void)
                  (int)t_whole, (int)t_frac);
         LCD_draw_string(0, 30, line_str, COLOR_CYAN, COLOR_BLACK, 1);
 
-        snprintf(line_str, sizeof(line_str), "ID:%s-%s",
-                 spi_rx_data_04, spi_rx_data_d3);
+        snprintf(line_str, sizeof(line_str), "ID:%02X%02X%02X-%02X%02X%02X",
+                 (unsigned int)spi_rx_data_04[0], (unsigned int)spi_rx_data_04[1], (unsigned int)spi_rx_data_04[2],
+                 (unsigned int)spi_rx_data_d3[0], (unsigned int)spi_rx_data_d3[1], (unsigned int)spi_rx_data_d3[2]);
         LCD_draw_string(0, 40, line_str, COLOR_YELLOW, COLOR_BLACK, 1);
 
         snprintf(line_str, sizeof(line_str), "BTN:%5u ms",
@@ -600,186 +456,202 @@ void mainScreen(void)
                         Button_WasPressedOnWakeup() ? "HELD@WAKE" : "         ",
                         COLOR_RED, COLOR_BLACK, 1);
 
-        displayPhoto(0x0E740, 0x0BE0);
+        /* Middle-left status (x = 0..77, y = 70..109) + Middle-right 40x40 icon (x = 80..119, y = 75..114) */
+        LCD_draw_string(0, 75, swdConn ? "SWD:ON " : "SWD:OFF",
+                        swdConn ? COLOR_GREEN : COLOR_DARKGREY, COLOR_BLACK, 1);
 
+        snprintf(line_str, sizeof(line_str), "ACT:%s", last_action_label);
+        LCD_draw_string(0, 87, line_str, COLOR_WHITE, COLOR_BLACK, 1);
+
+        snprintf(line_str, sizeof(line_str), "CLK:%u   ", (unsigned int)last_clicks);
+        LCD_draw_string(0, 99, line_str, COLOR_WHITE, COLOR_BLACK, 1);
+
+        LCD_StreamFromFlash(80, 75, 40, 40, 0x0E740);
+
+        /* Sleep countdown (seconds) */
         char timeRemainingStr[8];
         uint32_t timeRemaining = SleepWake_GetTimeRemaining();
         snprintf(timeRemainingStr, sizeof(timeRemainingStr), "%02u", (unsigned int)timeRemaining);
         LCD_draw_string(80, 120, timeRemainingStr, COLOR_YELLOW, COLOR_BLACK, 2);
 
-        Delay(200);
+        Delay(50);
     }
 }
 
 /**
  * @brief Flash memory programming and verification screen
  * Handles bulk erase, page-by-page write, and page-by-page read operations.
- * Displays progress on LCD if USE_GRAPHICAL_STATUS is enabled.
  */
-void flashScreen(void){
-
-		// Check if SFDP is supported
-if (SFDP_IsSupported())
+void flashScreen(void)
 {
-    // Read and parse SFDP
-    if (SFDP_ReadAndParse(&sfdp))
-    {
-        // Get flash size
-        uint32_t size_mb = SFDP_GetDensityMegabits(&sfdp);
-        
-        // Get optimal parameters
-        uint16_t page_size = SFDP_GetPageSize(&sfdp);
-        uint32_t sector_size = SFDP_GetSectorSize(&sfdp);
-        uint8_t erase_cmd = SFDP_GetSectorEraseOpcode(&sfdp);
-        
-        // Check capabilities
-        if (SFDP_SupportsFastRead(&sfdp))
-        {
-            // Enable fast read mode
+    if (SFDP_IsSupported()) {
+        if (SFDP_ReadAndParse(&sfdp)) {
+            uint32_t size_mb     = SFDP_GetDensityMegabits(&sfdp);
+            uint16_t page_size   = SFDP_GetPageSize(&sfdp);
+            uint32_t sector_size = SFDP_GetSectorSize(&sfdp);
+            uint8_t  erase_cmd   = SFDP_GetSectorEraseOpcode(&sfdp);
+            (void)size_mb; (void)page_size; (void)sector_size; (void)erase_cmd;
+
+            if (SFDP_SupportsFastRead(&sfdp)) {
+                /* Fast read supported */
+            }
         }
     }
-}
-	
-		status[0] = 1;
-	bool use_graphical_status = USE_GRAPHICAL_STATUS;
-	/* Original flash check loop */
-	// Check Flash ID
-	if(FlashID == sFLASH_W25Q128_ID || FlashID == sFLASH_M25P64_ID || FlashID == sFLASH_GD25Q80_ID || FlashID == sFLASH_PD32S_ID || FlashID == sFlash_unk_ID){     
-		
-		// Wait for continue flag
-		while(continue_flag[0] == 0);
-		continue_flag[0] = 0;
-		
-		status[0] = STATUS_READY;
-		continue_flag[0] = 0;
-		status[0] = STATUS_READY;
-		
-		// If level reset flag is set, execute the level reset
-		if(lvl_reset_flag[0] == 1){
-			lvl_buffer[4] = 0xBB;
-			sFLASH_EraseSector(0xf8000);
-			sFLASH_WriteBuffer(lvl_buffer, 0xf8000, 5);
-			status[0] = STATUS_LEVEL_RESET;
-			
-		}
 
-		sFLASH_ReadBuffer(lvl_buffer_read, 0xf8000, 5);
-		
-		volatile int tmp_page = -1;
-		
-		// If the write flag is set, initialize write
-		if(write_flag[0] == 1){
-			write_flag[0] = 0;
-			sFLASH_EraseBulk();
-			Delay(10);
+    status[0] = STATUS_READY;
+    bool use_graphical_status = (USE_GRAPHICAL_STATUS != 0);
 
-			status[0] = STATUS_WRITE_DONE;
-			if(use_graphical_status){
-				LCD_fill_screen(COLOR_BLACK);
-				LCD_draw_string(0, 0, "Writing- ", COLOR_WHITE, COLOR_BLACK, 2);
-				LCD_draw_string(0, 20, "Block#: ", COLOR_WHITE, COLOR_BLACK, 2);
-				Delay(10);
-			}
+    if (FlashID == sFLASH_W25Q128_ID || FlashID == sFLASH_M25P64_ID ||
+        FlashID == sFLASH_GD25Q80_ID || FlashID == sFLASH_PD32S_ID  ||
+        FlashID == sFlash_unk_ID)
+    {
+        /* Wait for host/debugger continue flag */
+        while (continue_flag[0] == 0 && mainran == 2) {
+            feed_wdg();
+        }
+        if (mainran != 2) {
+            return;
+        }
+        continue_flag[0] = 0;
+        status[0]        = STATUS_READY;
 
-			for(uint32_t i=0; i<256; i++){
-				while(status[0] == 5) ;
-				uint32_t addr = i * BUFFER_SIZE;
-				LCD_flash_write_async(addr, BUFFER_SIZE, buffer);
-				
-				if(use_graphical_status){
-					
-					char block_str[10];
-					snprintf(block_str, sizeof(block_str), "%u", i);
-					LCD_draw_string(72, 20, block_str, COLOR_WHITE, COLOR_BLACK, 2);
-				}
-				while(!LCD_is_flash_write_complete());
+        /* Execute level reset if requested */
+        if (lvl_reset_flag[0] == 1) {
+            lvl_buffer[4] = 0xBB;
+            sFLASH_EraseSector(0xF8000);
+            sFLASH_WriteBuffer(lvl_buffer, 0xF8000, 5);
+            status[0] = STATUS_LEVEL_RESET;
+        }
 
-				//sFLASH_WriteBuffer(buffer, addr, BUFFER_SIZE);
-				status[0] = STATUS_WRITE_DONE;
-			}
-			
-		}else{ //Reaxing Flash page by page
-			if(use_graphical_status){	
-				LCD_fill_screen(COLOR_BLACK);
-				LCD_draw_string(0, 0, "Reading- ", COLOR_WHITE, COLOR_BLACK, 2);
-				LCD_draw_string(0, 20, "Block#: ", COLOR_WHITE, COLOR_BLACK, 2);
-				Delay(10);
-			}
+        sFLASH_ReadBuffer(lvl_buffer_read, 0xF8000, 5);
 
-			while(status[0] != STATUS_OPERATION_COMPLETE){
-				if(tmp_page != page[0]){
-					status[0] = STATUS_START_READ;
-					tmp_page = page[0];
-					uint32_t addr = page[0] * BUFFER_SIZE;
-					if(use_graphical_status){	
-						char block_str[10];
-						snprintf(block_str, sizeof(block_str), "%d", page[0]);
-						LCD_draw_string(72, 20, block_str, COLOR_WHITE, COLOR_BLACK, 2);
-					}
+        volatile int tmp_page = -1;
 
-					LCD_flash_read_async(addr, BUFFER_SIZE, buffer, BUFFER_SIZE);
-					/* Wait for DMA read to complete */
-					while(!LCD_is_flash_read_complete());
-		
-					//sFLASH_ReadBuffer(buffer, addr, BUFFER_SIZE);
-					status[0] = STATUS_READ_DONE;
-				}
-			}
-		}
-		if(use_graphical_status){	
-			LCD_fill_screen(COLOR_BLACK);
-			LCD_draw_string(0, 0, "Done !", COLOR_WHITE, COLOR_BLACK, 2);
-		}
-		status[0] = STATUS_OPERATION_COMPLETE; //operation complete
-	}else{
-		// If there is an error reading the Flash ID, pulse the light 3 times for 1 second delay
-		PWM_SetDutyCycle(50); 
-		Delay(1000);
-		PWM_SetDutyCycle(0); 
-		Delay(1000);
-		PWM_SetDutyCycle(50); 
-		Delay(1000);
-		PWM_SetDutyCycle(0); 
-		Delay(1000);
-		PWM_SetDutyCycle(50); 
-		Delay(1000);
-		PWM_SetDutyCycle(0); 
-		Delay(1000);
-		PWM_SetDutyCycle(50); 
-	    FlashID_error = true;
-        status[0] = STATUS_ERROR;
-		//while(1)
-		mainran = 1;
-	}
+        if (write_flag[0] == 1) {
+            write_flag[0] = 0;
 
-	/* Infinite loop after flash operations */
-	while (1)
-	{
-		/* Wait indefinitely */
-	}
-	
+            /* Bulk erase can take many seconds; extend IWDG if enabled */
+            IWDG_EnterCriticalSection(26000);
+            sFLASH_EraseBulk();
+            IWDG_ExitCriticalSection();
+            Delay(10);
 
+            status[0] = STATUS_WRITE_DONE;
+            if (use_graphical_status) {
+                LCD_fill_screen(COLOR_BLACK);
+                LCD_draw_string(0, 0,  "Writing- ", COLOR_WHITE, COLOR_BLACK, 2);
+                LCD_draw_string(0, 20, "Block#: ",  COLOR_WHITE, COLOR_BLACK, 2);
+                Delay(10);
+            }
 
+            for (uint32_t i = 0; i < 256; i++) {
+                while (status[0] == STATUS_WRITE_DONE && mainran == 2) {
+                    feed_wdg();
+                }
+                if (mainran != 2) {
+                    return;
+                }
+
+                uint32_t addr = i * BUFFER_SIZE;
+                LCD_flash_write_async(addr, BUFFER_SIZE, buffer);
+
+                if (use_graphical_status) {
+                    char block_str[10];
+                    snprintf(block_str, sizeof(block_str), "%u", (unsigned int)i);
+                    LCD_draw_string(72, 20, block_str, COLOR_WHITE, COLOR_BLACK, 2);
+                }
+
+                while (!LCD_is_flash_write_complete()) {
+                    feed_wdg();
+                }
+
+                status[0] = STATUS_WRITE_DONE;
+            }
+        } else {
+            /* Reading Flash block by block */
+            if (use_graphical_status) {
+                LCD_fill_screen(COLOR_BLACK);
+                LCD_draw_string(0, 0,  "Reading- ", COLOR_WHITE, COLOR_BLACK, 2);
+                LCD_draw_string(0, 20, "Block#: ",  COLOR_WHITE, COLOR_BLACK, 2);
+                Delay(10);
+            }
+
+            while (status[0] != STATUS_OPERATION_COMPLETE && mainran == 2) {
+                feed_wdg();
+                if (tmp_page != page[0]) {
+                    status[0] = STATUS_START_READ;
+                    tmp_page  = page[0];
+                    uint32_t addr = (uint32_t)page[0] * BUFFER_SIZE;
+
+                    if (use_graphical_status) {
+                        char block_str[10];
+                        snprintf(block_str, sizeof(block_str), "%d", page[0]);
+                        LCD_draw_string(72, 20, block_str, COLOR_WHITE, COLOR_BLACK, 2);
+                    }
+
+                    LCD_flash_read_async(addr, BUFFER_SIZE, buffer, BUFFER_SIZE);
+                    while (!LCD_is_flash_read_complete()) {
+                        feed_wdg();
+                    }
+
+                    status[0] = STATUS_READ_DONE;
+                }
+            }
+        }
+
+        if (use_graphical_status) {
+            LCD_fill_screen(COLOR_BLACK);
+            LCD_draw_string(0, 0, "Done !", COLOR_WHITE, COLOR_BLACK, 2);
+        }
+        status[0] = STATUS_OPERATION_COMPLETE;
+    } else {
+        /* Error reading Flash ID: pulse backlight 3 times, then fall back to mainScreen() */
+        for (uint8_t k = 0; k < 3; k++) {
+            PWM_SetDutyCycle(50);
+            Delay(1000);
+            feed_wdg();
+            PWM_SetDutyCycle(0);
+            Delay(1000);
+            feed_wdg();
+        }
+        PWM_SetDutyCycle(50);
+        FlashID_error = true;
+        status[0]     = STATUS_ERROR;
+        mainran       = 1;
+    }
+
+    /* Stay in flashScreen until debugger changes mainran */
+    while (mainran == 2) {
+        feed_wdg();
+    }
 }
 
 /**
  * @brief Main program entry point
- * Initializes hardware, verifies flash ID, and enters mainScreen() loop.
- * @return Never returns (infinite loop)
  */
 int main(void)
 {
     setup();
 
-    while (1) {
+    /* Verify SPI flash JEDEC ID (retry up to 3 times) */
+    FlashID_error = true;
+    for (uint8_t tries = 0; tries < 3; tries++) {
         Delay(100);
         FlashID = sFLASH_ReadID();
-        if (FlashID_error == true) break;
-        if (FlashID != 0) break;
-        else FlashID_error = true;
+        if (FlashID != 0 && FlashID != 0xFFFFFFUL) {
+            FlashID_error = false;
+            break;
+        }
     }
 
+#if ENABLE_IWDG
+    /* 20s timeout matches 10s LPTIM periodic STOP-mode wake in sleep_wake.c */
+    IWDG_Init(20000);
+#endif
+
     while (1) {
+        feed_wdg();
+
         if (mainran == 0 || mainran == 1) {
             mainran = 1;
             mainScreen();
@@ -794,96 +666,53 @@ int main(void)
 }
 
 /**
- * @brief Simple delay function
- * @param count Delay count (actual delay is count * 0x500 iterations)
- * Not precise - for accurate timing use hardware timers
+ * @brief Simple busy-wait delay function
  */
 void Delay(volatile uint32_t count)
 {
-	volatile uint32_t t_delay = count * 0x500;
-	for (; t_delay >0; t_delay--);
+    volatile uint32_t t_delay = count * 0x500;
+    for (; t_delay > 0; t_delay--);
 }
 
-/**
- * @brief Turn off a GPIO pin (set to LOW)
- * @param GPIOx GPIO port (GPIOA, GPIOB, etc.)
- * @param Pin GPIO pin number
- */
-void GPIO_Off(GPIO_Module *GPIOx, uint16_t Pin) {  GPIO_ResetBits(GPIOx, Pin); }
+void GPIO_Off(GPIO_Module *GPIOx, uint16_t Pin) { GPIO_ResetBits(GPIOx, Pin); }
+void GPIO_On(GPIO_Module *GPIOx, uint16_t Pin)  { GPIO_SetBits(GPIOx, Pin); }
 
 /**
- * @brief Turn on a GPIO pin (set to HIGH)
- * @param GPIOx GPIO port (GPIOA, GPIOB, etc.)
- * @param Pin GPIO pin number
+ * @brief Initialize a GPIO pin with specified mode (inputs default to pull-up)
  */
-void GPIO_On(GPIO_Module* GPIOx, uint16_t Pin) { GPIO_SetBits(GPIOx, Pin); }
-
-/**
- * @brief Initialize a GPIO pin with specified mode
- * Enables the GPIO clock and configures the pin. Input pins are set with pull-up by default.
- * @param GPIOx GPIO port (GPIOA, GPIOB, GPIOC, or GPIOF)
- * @param Pin GPIO pin number (GPIO_PIN_0 through GPIO_PIN_15)
- * @param GpioMode GPIO mode (GPIO_MODE_INPUT, GPIO_MODE_OUTPUT_PP, GPIO_MODE_ANALOG, etc.)
- */
-void GPIO_Init(GPIO_Module* GPIOx, uint16_t Pin, uint32_t GpioMode) {
+void GPIO_Init(GPIO_Module *GPIOx, uint16_t Pin, uint32_t GpioMode)
+{
     GPIO_InitType GPIO_InitStructure;
 
-    /* Check the parameters */
     assert_param(IS_GPIO_ALL_PERIPH(GPIOx));
 
-    /* Enable the GPIO Clock */
-    if (GPIOx == GPIOA)
-    {
+    if (GPIOx == GPIOA) {
         RCC_EnableAPB2PeriphClk(RCC_APB2_PERIPH_GPIOA, ENABLE);
-    }
-    else if (GPIOx == GPIOB)
-    {
+    } else if (GPIOx == GPIOB) {
         RCC_EnableAPB2PeriphClk(RCC_APB2_PERIPH_GPIOB, ENABLE);
-    }
-    else if (GPIOx == GPIOC)
-    {
+    } else if (GPIOx == GPIOC) {
         RCC_EnableAPB2PeriphClk(RCC_APB2_PERIPH_GPIOC, ENABLE);
-    }
-    else if (GPIOx == GPIOF)
-    {
+    } else if (GPIOx == GPIOF) {
         RCC_EnableAPB2PeriphClk(RCC_APB2_PERIPH_GPIOF, ENABLE);
-    }
-    else
-    {
+    } else {
         return;
     }
 
-    /* Configure the GPIO pin */
-    if (Pin <= GPIO_PIN_ALL)
-    {
+    if (Pin <= GPIO_PIN_ALL) {
         GPIO_InitStruct(&GPIO_InitStructure);
-        GPIO_InitStructure.Pin = Pin;
+        GPIO_InitStructure.Pin       = Pin;
         GPIO_InitStructure.GPIO_Mode = GpioMode;
-		if(GpioMode == GPIO_MODE_INPUT){
-			GPIO_InitStructure.GPIO_Pull = GPIO_PULL_UP;
-		}
+        if (GpioMode == GPIO_MODE_INPUT) {
+            GPIO_InitStructure.GPIO_Pull = GPIO_PULL_UP;
+        }
         GPIO_InitPeripheral(GPIOx, &GPIO_InitStructure);
     }
 }
 
-
-/**
- * @brief Assert failed handler
- * Called when an assertion fails in debug builds (USE_FULL_ASSERT defined).
- * Enters an infinite loop to halt execution for debugging.
- * @param expr The expression that failed
- * @param file The source file name where assertion failed
- * @param line The line number where assertion failed
- */
 #ifdef USE_FULL_ASSERT
-void assert_failed(const uint8_t* expr, const uint8_t* file, uint32_t line)
+void assert_failed(const uint8_t *expr, const uint8_t *file, uint32_t line)
 {
-    while (1)
-    {
-    }
+    (void)expr; (void)file; (void)line;
+    while (1) {}
 }
-#endif // USE_FULL_ASSERT
-
-/**
- * @}
- */
+#endif

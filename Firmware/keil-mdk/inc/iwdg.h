@@ -9,6 +9,13 @@
 #include <stdint.h>
 #include "n32g031.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Set to 1 to automatically freeze IWDG when CPU is halted by SWD/J-Link */
+#define IWDG_FREEZE_ON_DEBUG  1
+
 /* IWDG Key Values */
 #define IWDG_KEY_RELOAD    0xAAAA  /* Reload counter */
 #define IWDG_KEY_ENABLE    0xCCCC  /* Enable IWDG */
@@ -33,93 +40,78 @@ typedef enum {
 #define IWDG_TIMEOUT_2S      2000
 #define IWDG_TIMEOUT_5S      5000
 #define IWDG_TIMEOUT_10S     10000
+#define IWDG_TIMEOUT_MAX     26000
 
 /**
- * @brief Initialize IWDG with specified timeout in milliseconds
- * @param timeout_ms Desired timeout in milliseconds (100ms to 26000ms)
- * @note LSI clock assumed to be 40kHz (typical). Actual may vary 30-60kHz.
- * @note Once started, IWDG cannot be stopped except by MCU reset
+ * @brief Initialize IWDG with specified timeout in milliseconds (10..26000ms)
+ * @note LSI assumed 40kHz (actual 30-60kHz). Once started, only MCU reset stops IWDG.
  */
 void IWDG_Init(uint32_t timeout_ms);
 
 /**
- * @brief Initialize IWDG with custom prescaler and reload values
- * @param prescaler IWDG prescaler divider (use IWDG_PRESCALER_x enum)
- * @param reload Reload value (0 to 4095)
- * @note Timeout = (prescaler_value / LSI_freq) * reload
- * @note Once started, IWDG cannot be stopped except by MCU reset
+ * @brief Initialize IWDG with custom prescaler and reload values (reload 1..4095)
  */
 void IWDG_InitCustom(IWDG_Prescaler_Type prescaler, uint16_t reload);
 
 /**
- * @brief Feed/refresh the watchdog timer (reset counter)
- * @note Must be called periodically before timeout expires
+ * @brief Feed/refresh the watchdog timer
  */
 void IWDG_Feed(void);
 
 /**
- * @brief Force an immediate MCU reset via watchdog
- * @note This function does not return - MCU will reset
+ * @brief Force an immediate MCU reset via watchdog (~100us)
  */
 void IWDG_ForceReset(void);
 
 /**
- * @brief Check if last reset was caused by IWDG
- * @return 1 if reset was caused by IWDG, 0 otherwise
+ * @brief Check if last reset was caused by IWDG (clears reset flags if true)
  */
 uint8_t IWDG_WasResetCausedByWatchdog(void);
 
 /**
  * @brief Calculate optimal prescaler and reload for desired timeout
- * @param timeout_ms Desired timeout in milliseconds
- * @param prescaler Pointer to store calculated prescaler
- * @param reload Pointer to store calculated reload value
- * @return Actual timeout in milliseconds that will be achieved
+ * @return Actual achieved timeout in milliseconds (at nominal 40kHz LSI)
  */
 uint32_t IWDG_CalculateTimings(uint32_t timeout_ms, IWDG_Prescaler_Type *prescaler, uint16_t *reload);
 
 /**
- * @brief Check if IWDG is currently enabled
- * @return 1 if IWDG is running, 0 if not started
- * @note IWDG cannot be disabled once enabled - only MCU reset can stop it
+ * @brief Check if IWDG is currently running
  */
 uint8_t IWDG_IsEnabled(void);
 
 /**
- * @brief Extend watchdog timeout temporarily for critical sections
- * @param extended_timeout_ms New timeout in milliseconds (must be longer than current)
- * @note Feed watchdog before calling this to maximize available time
- * @note Original timeout is NOT restored - you must call IWDG_Init again if needed
- * @warning This reconfigures the watchdog - only use before long operations
+ * @brief Configure whether IWDG freezes when Cortex-M0 is halted over SWD
+ * @param enable 1 to freeze IWDG on debug halt (recommended), 0 to keep ticking
+ */
+void IWDG_FreezeOnDebug(uint8_t enable);
+
+/**
+ * @brief Reconfigure running watchdog timeout in milliseconds
  */
 void IWDG_ExtendTimeout(uint32_t extended_timeout_ms);
 
 /**
- * @brief Enter critical section - feed watchdog and prepare for longer operation
- * @param critical_section_duration_ms Expected duration of critical section
- * @note This feeds the watchdog and extends timeout if needed
- * @note Call IWDG_ExitCriticalSection() when done
+ * @brief Feed watchdog and temporarily extend timeout if critical section exceeds current timeout
  */
 void IWDG_EnterCriticalSection(uint32_t critical_section_duration_ms);
 
 /**
- * @brief Exit critical section - feed watchdog immediately
- * @note Call this after completing the critical section started with IWDG_EnterCriticalSection
+ * @brief Feed watchdog and restore previous timeout if extended by IWDG_EnterCriticalSection()
  */
 void IWDG_ExitCriticalSection(void);
 
 /**
- * @brief Suspend watchdog functionality (conditional initialization helper)
- * @note This does NOT disable hardware watchdog - it only prevents initialization
- * @note Call IWDG_Resume() to allow initialization again
- * @note If IWDG is already running, this has no effect
+ * @brief Prevent subsequent IWDG_Init() calls (no effect if already running)
  */
 void IWDG_Suspend(void);
 
 /**
- * @brief Resume watchdog functionality (allow initialization)
- * @note This allows IWDG_Init() to be called again
+ * @brief Re-allow subsequent IWDG_Init() calls
  */
 void IWDG_Resume(void);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __IWDG_H__ */
