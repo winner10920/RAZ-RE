@@ -107,6 +107,10 @@ void SerialRPC_TermPrintLine(const char *line);
  */
 bool SerialRPC_OnPwmCommand(uint8_t ch, uint32_t freq_hz, uint8_t duty_pct);
 
+void SerialRPC_Suspend(void);
+void SerialRPC_Resume(void);
+
+
 #ifdef __cplusplus
 }
 #endif

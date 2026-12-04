@@ -73,6 +73,12 @@ static uint8_t  s_term_count    = 0U;   /* Number of populated rows (0..TERM_ROW
 static uint16_t s_term_fg       = COLOR_GREEN;
 static uint16_t s_term_bg       = COLOR_BLACK;
 
+
+static uint32_t s_baudrate = 115200UL;
+static bool s_was_active_before_sleep = false;
+
+
+
 /* Weak hook for MOSFET PWM RPC command (override in your PWM driver) */
 __attribute__((weak))
 bool SerialRPC_OnPwmCommand(uint8_t ch, uint32_t freq_hz, uint8_t duty_pct)
@@ -133,6 +139,7 @@ void SerialRPC_Init(uint32_t baudrate)
 {
     GPIO_InitType  gpio_init;
     USART_InitType usart_init;
+    s_baudrate = baudrate;
 
     if (baudrate == 0UL)
     {
@@ -638,4 +645,30 @@ bool SerialRPC_Poll(void)
     }
 
     return got_data;
+}
+void SerialRPC_Suspend(void)
+{
+    s_was_active_before_sleep = s_usart_active;
+    if (!s_usart_active)
+    {
+        return;
+    }
+
+    SerialRPC_WaitTxDone();
+    USART_EnableDMA(SRPC_USART, SRPC_DMA_REQ_RX | SRPC_DMA_REQ_TX, DISABLE);
+    DMA_EnableChannel(SRPC_DMA_RX_CH, DISABLE);
+    DMA_EnableChannel(SRPC_DMA_TX_CH, DISABLE);
+    USART_Enable(SRPC_USART, DISABLE);
+    USART_DeInit(SRPC_USART);
+    RCC_EnableAPB2PeriphClk(RCC_APB2_PERIPH_USART1, DISABLE);
+    s_usart_active = false;
+}
+
+void SerialRPC_Resume(void)
+{
+    if (s_was_active_before_sleep && !s_swd_locked)
+    {
+        s_was_active_before_sleep = false;
+        SerialRPC_Init(s_baudrate);
+    }
 }

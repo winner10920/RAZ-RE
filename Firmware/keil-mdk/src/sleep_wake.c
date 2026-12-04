@@ -1,18 +1,27 @@
 /**
  * @file sleep_wake.c
- * @brief Robust Sleep/Wake, zero-backfeed STOP mode, IWDG LPTIM keep-alive,
- *        and SWD presence detection for N32G031K8
+ * @brief Ultra-low-power zero-backfeed STOP mode, conditional LPTIM IWDG keep-alive,
+ *        USART1 suspend/resume, and SWD presence detection for N32G031K8 (XD0011)
+ *
+ * Key power optimizations:
+ *  - Suspends USART1 + DMA_CH1/CH2 before probing PA13/PA14 so battery units enter true STOP
+ *  - Drives all SPI1/SPI2/LCD/analog/MOSFET pins LOW *before* cutting PB4 rail & PA12 (Q5)
+ *  - Gates off TIM1/3/6/8, DMA, ADC, SPI1/2, and USART1 clocks before STOP
+ *  - Sets PA13/PA14 to INPUT + NO_PULL in STOP (eliminates ~65-100 uA bleed into 5.1k CC1/CC2)
+ *  - Only enables LSI + LPTIM when IWDG is active, and feeds IWDG at 8 MHz HSI without
+ *    relocking the 48 MHz PLL
  */
 
 #include "sleep_wake.h"
 #include "iwdg.h"
 #include "pwm.h"
+#include "mosfet_pwm.h"
+#include "serial_rpc.h"
 #include "dma.h"
 #include "nv3029.h"
 #include "button.h"
 #include "voltage_monitor.h"
 #include "spi_flash.h"
-#include "mosfet_pwm.h"
 #include "n32g031.h"
 #include "n32g031_rcc.h"
 #include "n32g031_gpio.h"
@@ -23,10 +32,9 @@
 #include "n32g031_adc.h"
 #include "n32g031_tim.h"
 #include "core_cm0.h"
-#include "serial_rpc.h"
 
 /* Default LPTIM periodic wake interval during STOP mode (seconds).
- * Keep at roughly half your IWDG timeout (e.g. 10s LPTIM with IWDG_Init(20000)). */
+ * Only used when IWDG is enabled; keep at ~half your IWDG timeout (e.g. 10s for 20s IWDG). */
 #define SLEEPWAKE_DEFAULT_LPTIM_SEC 10U
 
 /* Board GPIO definitions */
@@ -43,8 +51,8 @@
 #define SW_SWCLK_EXTI       EXTI_LINE14  /* PA14 */
 #define SW_LPTIM_EXTI       EXTI_LINE23  /* LPTIM wake */
 
-#define SW_LV_CUTOFF_PORT   GPIOA
-#define SW_LV_CUTOFF_PIN    GPIO_PIN_12
+#define SW_BATT_DIV_PORT    GPIOA
+#define SW_BATT_DIV_PIN     GPIO_PIN_12  /* Q5 (H311) high-side switch for PB2 battery divider */
 #define SW_CHRG_PORT        GPIOB
 #define SW_CHRG_PIN         GPIO_PIN_1
 #define SW_ISET_PORT        GPIOB
@@ -87,10 +95,8 @@ static uint32_t g_last_activity_ms    = 0U;
 static uint32_t g_lptim_wake_interval = SLEEPWAKE_DEFAULT_LPTIM_SEC;
 static bool     g_debug_mode          = false;
 
-/* Saved peripheral states */
+/* Saved backlight brightness (MOSFET PWM outputs always wake safely at 0% OFF) */
 static uint8_t g_saved_backlight_brightness = 50U;
-static bool    g_saved_tv1_state            = false;
-static bool    g_saved_tv2_state            = false;
 
 /**
  * @brief Feed IWDG if it has been enabled
@@ -166,10 +172,11 @@ static void sleep_set_swclk_wake(bool enable)
 }
 
 /**
- * @brief Stock-style zero-backfeed shutdown of LCD, Flash, SPI1/2, ADC, and board GPIOs
+ * @brief Zero-backfeed shutdown of LCD, Flash, USART1, timers, SPI1/2, ADC, and board GPIOs
  *
- * Drives all SPI/LCD control pins LOW BEFORE/AS PB4 cuts the 3.3V LCD+Flash rail
- * so zero current backfeeds through IC ESD clamp diodes.
+ * Drives all SPI/LCD/analog/spare pins LOW *before* cutting PB4 (LCD+Flash rail) and
+ * PA12 (Q5 battery divider switch) so zero current backfeeds through IC ESD clamp diodes.
+ * Leaves PA13/PA14 as INPUT + NO_PULL to avoid bleeding ~65-100 uA through onboard 5.1k CC resistors.
  */
 static void sleep_power_down_board(void)
 {
@@ -185,19 +192,23 @@ static void sleep_power_down_board(void)
     Delay(10);
     LCD_cs_high();
 
-    /* 2. Save user-restorable states */
+    /* 2. Save user-restorable backlight level */
     g_saved_backlight_brightness = PWM_GetDutyCycle();
-    g_saved_tv1_state = (GPIO_ReadOutputDataBit(GPIOA, GPIO_PIN_5) != RESET);
-    g_saved_tv2_state = (GPIO_ReadOutputDataBit(GPIOB, GPIO_PIN_8) != RESET);
 
-    /* 3. Disable backlight PWM and coil outputs */
-    MosfetPWM_AllOff(); TIM_Enable(TIM8, DISABLE); TIM_Enable(TIM1, DISABLE);
+    /* 3. Suspend USART1/DMA, shut down backlight & MOSFET PWMs, and gate timer/DMA clocks */
+    SerialRPC_Suspend();
     PWM_SetDutyCycle(0);
-    TIM_Enable(TIM3, DISABLE);
-    GPIO_ResetBits(GPIOA, GPIO_PIN_5);  /* TV1 OFF */
-    GPIO_ResetBits(GPIOB, GPIO_PIN_8);  /* TV2 OFF */
+    MosfetPWM_AllOff();
 
-    /* 4. Shut down ADC, VREFINT, Temp Sensor, and ADC clock via SDK calls (saves ~1-2 mA) */
+    TIM_Enable(TIM1, DISABLE);
+    TIM_Enable(TIM3, DISABLE);
+    TIM_Enable(TIM6, DISABLE);
+    TIM_Enable(TIM8, DISABLE);
+    RCC_EnableAPB1PeriphClk(RCC_APB1_PERIPH_TIM3 | RCC_APB1_PERIPH_TIM6, DISABLE);
+    RCC_EnableAPB2PeriphClk(RCC_APB2_PERIPH_TIM1 | RCC_APB2_PERIPH_TIM8, DISABLE);
+    RCC_EnableAHBPeriphClk(RCC_AHB_PERIPH_DMA, DISABLE);
+
+    /* 4. Shut down ADC, VREFINT, Temp Sensor, and ADC clock (saves ~1-2 mA) */
     ADC_EnableTempSensor(DISABLE);
     ADC_EnableVrefint(DISABLE);
     ADC_Enable(ADC, DISABLE);
@@ -213,21 +224,8 @@ static void sleep_power_down_board(void)
     SPI_I2S_DeInit(sFLASH_SPI);
     RCC_EnableAPB2PeriphClk(sFLASH_SPI_CLK, DISABLE);
 
-    /* 6. Cut LCD + Flash power rail (PB4 HIGH) and disable LV cutoff (PA12 LOW) */
+    /* 6. Drive ALL SPI1/SPI2/LCD/analog/MOSFET/spare pins LOW FIRST (zero backfeed transient) */
     GPIO_InitStruct(&gpio_init);
-    gpio_init.GPIO_Mode = GPIO_MODE_OUTPUT_OD;
-    gpio_init.GPIO_Pull = GPIO_NO_PULL;
-    gpio_init.Pin       = GPIO_PIN_4;
-    GPIO_InitPeripheral(GPIOB, &gpio_init);
-    GPIO_SetBits(LCD_FLASH_PWR_EN_PIN); /* PB4 HIGH/Hi-Z -> rail OFF */
-
-    gpio_init.GPIO_Mode = GPIO_MODE_OUTPUT_PP;
-    gpio_init.Pin       = SW_LV_CUTOFF_PIN;
-    GPIO_InitPeripheral(SW_LV_CUTOFF_PORT, &gpio_init);
-    GPIO_ResetBits(SW_LV_CUTOFF_PORT, SW_LV_CUTOFF_PIN); /* PA12 LOW */
-
-    /* 7. Drive ALL SPI1/SPI2/LCD/analog/spare pins LOW to eliminate backfeed & leakage
-     *    (Mirrors stock board_enter_low_power_pins) */
     gpio_init.GPIO_Mode = GPIO_MODE_OUTPUT_PP;
     gpio_init.GPIO_Pull = GPIO_NO_PULL;
 
@@ -243,21 +241,35 @@ static void sleep_power_down_board(void)
     GPIO_InitPeripheral(GPIOB, &gpio_init);
     GPIO_ResetBits(GPIOB, gpio_init.Pin);
 
-    /* PA6 (LCD Backlight) -> Open-Drain HIGH (matches stock board_enter_low_power_pins) */
+    /* PA6 (LCD Backlight) -> Open-Drain HIGH (active-LOW off, zero leakage) */
     gpio_init.GPIO_Mode = GPIO_MODE_OUTPUT_OD;
     gpio_init.GPIO_Pull = GPIO_NO_PULL;
     gpio_init.Pin       = SW_BL_PIN;
     GPIO_InitPeripheral(SW_BL_PORT, &gpio_init);
     GPIO_SetBits(SW_BL_PORT, SW_BL_PIN);
 
-    /* PC14, PC15 -> LOW to avoid floating input leakage */
+    /* PC14, PC15 -> LOW to prevent floating input leakage */
     gpio_init.GPIO_Mode = GPIO_MODE_OUTPUT_PP;
     gpio_init.GPIO_Pull = GPIO_NO_PULL;
     gpio_init.Pin       = GPIO_PIN_14 | GPIO_PIN_15;
     GPIO_InitPeripheral(GPIOC, &gpio_init);
     GPIO_ResetBits(GPIOC, GPIO_PIN_14 | GPIO_PIN_15);
 
-    /* 8. Ensure wake inputs have clean pulls: PA7 pull-up, PA3 pull-down, PB1 pull-up */
+    /* 7. THEN cut LCD+Flash rail (PB4 HIGH/Hi-Z) and Q5 battery divider switch (PA12 LOW) */
+    gpio_init.GPIO_Mode = GPIO_MODE_OUTPUT_OD;
+    gpio_init.GPIO_Pull = GPIO_NO_PULL;
+    gpio_init.Pin       = GPIO_PIN_4;
+    GPIO_InitPeripheral(GPIOB, &gpio_init);
+    GPIO_SetBits(LCD_FLASH_PWR_EN_PIN); /* PB4 Hi-Z -> rail OFF */
+
+    gpio_init.GPIO_Mode = GPIO_MODE_OUTPUT_PP;
+    gpio_init.GPIO_Pull = GPIO_NO_PULL;
+    gpio_init.Pin       = SW_BATT_DIV_PIN;
+    GPIO_InitPeripheral(SW_BATT_DIV_PORT, &gpio_init);
+    GPIO_ResetBits(SW_BATT_DIV_PORT, SW_BATT_DIV_PIN); /* PA12 LOW -> Q5 OFF */
+
+    /* 8. Configure wake inputs (PA7 PU, PA3 PD, PB1 PU) and PA13/PA14 NO_PULL
+     *    (onboard 5.1k CC1/CC2 pulldowns hold PA13/PA14 cleanly at 0V when unplugged) */
     gpio_init.GPIO_Mode = GPIO_MODE_INPUT;
     gpio_init.Pin       = SW_BUTTON_PIN;
     gpio_init.GPIO_Pull = GPIO_PULL_UP;
@@ -271,8 +283,9 @@ static void sleep_power_down_board(void)
     gpio_init.GPIO_Pull = GPIO_PULL_UP;
     GPIO_InitPeripheral(SW_CHRG_PORT, &gpio_init);
 
-    /* Keep PA13 (SWDIO) & PA14 (SWCLK) cleanly in AF0 for SWD detection & wake */
-    sleep_config_swd_pins_af0();
+    gpio_init.Pin       = SW_SWDIO_PIN | SW_SWCLK_PIN;
+    gpio_init.GPIO_Pull = GPIO_NO_PULL;
+    GPIO_InitPeripheral(GPIOA, &gpio_init);
 }
 
 /**
@@ -290,7 +303,12 @@ void SleepWake_Init(uint32_t timeout_sec)
     g_saved_backlight_brightness = 50U;
 
     SleepWake_InitExternalInterrupts();
-    SleepWake_InitLPTIM(g_lptim_wake_interval);
+
+    /* Only spin up LSI + LPTIM if IWDG is active; saves idle power and prevents 10s wakes */
+    if (IWDG_IsEnabled())
+    {
+        SleepWake_InitLPTIM(g_lptim_wake_interval);
+    }
 }
 
 /**
@@ -320,7 +338,7 @@ void SleepWake_InitExternalInterrupts(void)
     exti_init.EXTI_LineCmd = ENABLE;
     EXTI_InitPeripheral(&exti_init);
 
-    /* Make sure SWCLK EXTI14 is disabled during normal run mode */
+    /* Keep SWCLK EXTI14 disabled during normal run mode */
     sleep_set_swclk_wake(false);
 
     NVIC_SetPriority(EXTI2_3_IRQn, 2);
@@ -421,7 +439,7 @@ bool SleepWake_IsSleeping(void)
 }
 
 /**
- * @brief Light sleep (screen & backlight off, SWD/RAM/peripherals remain active)
+ * @brief Light sleep (screen, backlight, and MOSFETs off; SWD/UART/RAM stay active)
  */
 void SleepWake_GoToSleep(void)
 {
@@ -431,13 +449,9 @@ void SleepWake_GoToSleep(void)
     }
 
     g_saved_backlight_brightness = PWM_GetDutyCycle();
-    g_saved_tv1_state = (GPIO_ReadOutputDataBit(GPIOA, GPIO_PIN_5) != RESET);
-    g_saved_tv2_state = (GPIO_ReadOutputDataBit(GPIOB, GPIO_PIN_8) != RESET);
 
     PWM_SetDutyCycle(0);
     MosfetPWM_AllOff();
-    //GPIO_ResetBits(GPIOA, GPIO_PIN_5);
-    //GPIO_ResetBits(GPIOB, GPIO_PIN_8);
 
     LCD_cs_low();
     LCD_SendCommand_DMA(LCD_CMD_DISPOFF);
@@ -447,7 +461,7 @@ void SleepWake_GoToSleep(void)
 }
 
 /**
- * @brief Wake from light sleep
+ * @brief Wake from light sleep (or delegates to full restore if in ultra-low-power mode)
  */
 void SleepWake_WakeUp(void)
 {
@@ -467,12 +481,6 @@ void SleepWake_WakeUp(void)
     LCD_cs_high();
 
     PWM_SetDutyCycle(g_saved_backlight_brightness);
-
-    if (g_saved_tv1_state) GPIO_SetBits(GPIOA, GPIO_PIN_5);
-    else                   GPIO_ResetBits(GPIOA, GPIO_PIN_5);
-
-    if (g_saved_tv2_state) GPIO_SetBits(GPIOB, GPIO_PIN_8);
-    else                   GPIO_ResetBits(GPIOB, GPIO_PIN_8);
 
     g_is_sleeping      = false;
     g_last_activity_ms = Button_GetTicks();
@@ -614,23 +622,24 @@ bool SleepWake_IsSWDWake(void)
 }
 
 /**
- * @brief Detect whether a programmer / SWD bridge is attached
+ * @brief Detect whether an active SWD debugger or powered host (driving PA13/PA14 HIGH) is attached
  */
 bool SleepWake_IsSWDConnected(void)
 {
-    // Inside SleepWake_IsSWDConnected():
-    if (SerialRPC_IsActive()) {
-    return true; /* Keep in rail-off light sleep while UART link is active, or return false if you want STOP */
-    }
-
     /* Layer 1: Active debug session attached (clears on battery power-cycle) */
     if ((SW_DHCSR_VAL & SW_DHCSR_DEBUGEN) != 0UL)
     {
         return true;
     }
 
+    /* Do not perturb PA13/PA14 pulls while USART1 is actively transferring */
+    if (SerialRPC_IsActive())
+    {
+        return false;
+    }
+
     /* Layer 2: PA13 (SWDIO/CC1) & PA14 (SWCLK/CC2) have onboard 5.1k Rd pulldowns.
-     * Briefly release internal pulls via GPIOA->PUPD so external circuitry sets level. */
+     * Release internal pulls briefly; unplugged reads LOW/LOW, powered host/bridge reads HIGH. */
     uint32_t primask    = __get_PRIMASK();
     __disable_irq();
 
@@ -648,10 +657,14 @@ bool SleepWake_IsSWDConnected(void)
 }
 
 /**
- * @brief Enter ultra-low power sleep (or SWD-safe Light Sleep if programmer is connected)
+ * @brief Enter ultra-low-power STOP mode (or Rail-Off Light Sleep if debugger/host is attached)
+ *
+ * When IWDG is enabled, LPTIM wakes periodically inside an HSI-only STOP loop so the watchdog
+ * is fed at 8 MHz without wasting power relocking the 48 MHz PLL.
  */
 void SleepWake_EnterUltraLowPower(void)
 {
+    /* First entry: suspend USART1, power down LCD/Flash/ADC/SPI/PWM, and set zero-backfeed pins */
     if (!g_is_ultra_low_power)
     {
         sleep_power_down_board();
@@ -659,16 +672,19 @@ void SleepWake_EnterUltraLowPower(void)
         g_is_sleeping        = true;
     }
 
-    if (!g_lptim_initialized)
+    /* Lazily initialize LPTIM only if IWDG was enabled after SleepWake_Init() */
+    if (IWDG_IsEnabled() && !g_lptim_initialized)
     {
         SleepWake_InitLPTIM(g_lptim_wake_interval);
     }
 
+    /* Clear stale flags and pending interrupts before sleeping */
     g_wake_interrupt_triggered = false;
     g_lptim_wake_triggered     = false;
     g_swd_wake_triggered       = false;
     EXTI_ClrITPendBit(SW_BUTTON_EXTI | SW_MIC_EXTI | SW_SWCLK_EXTI | SW_LPTIM_EXTI);
 
+    /* Probe physical PA13/PA14 (now that USART1 is suspended) and optional charger pin */
     bool block_deep_stop = SleepWake_IsSWDConnected();
 #if SLEEPWAKE_PREVENT_STOP_ON_CHRG
     if (GPIO_ReadInputDataBit(SW_CHRG_PORT, SW_CHRG_PIN) == RESET)
@@ -679,6 +695,12 @@ void SleepWake_EnterUltraLowPower(void)
 
     if (block_deep_stop)
     {
+        /* ==================================================================
+         * RAIL-OFF LIGHT SLEEP (Debugger / Powered Host Attached):
+         * LCD, Flash rail, Backlight, ADC, Q5 divider, and MOSFETs stay OFF,
+         * while AF0 SWD + HCLK remain live for instant remote reflashing.
+         * ================================================================== */
+        sleep_config_swd_pins_af0();
         sleep_set_swclk_wake(false);
         sleep_feed_watchdog();
         SCB->SCR &= ~SCB_SCR_SLEEPDEEP_Msk;
@@ -688,7 +710,11 @@ void SleepWake_EnterUltraLowPower(void)
         return;
     }
 
-    TIM_Enable(TIM6, DISABLE);
+    /* ======================================================================
+     * TRUE ULTRA-LOW-POWER STOP MODE (Standalone Battery):
+     * PA13/PA14 remain INPUT + NO_PULL (0 uA pull-up bleed into 5.1k Rd).
+     * Wakes on Button (EXTI7), Mic (EXTI3), SWCLK pulse (EXTI14), or LPTIM.
+     * ====================================================================== */
     sleep_set_swclk_wake(true);
 
     RCC_EnableAPB1PeriphClk(RCC_APB1_PERIPH_PWR, ENABLE);
@@ -702,22 +728,38 @@ void SleepWake_EnterUltraLowPower(void)
         SW_DBG_CTRL &= ~(1UL << 1);  /* DBG_CTRL.STOP = 0 (lowest current) */
     }
 
-    sleep_feed_watchdog();
+    while (1)
+    {
+        g_lptim_wake_triggered = false;
+        EXTI_ClrITPendBit(SW_BUTTON_EXTI | SW_MIC_EXTI | SW_SWCLK_EXTI | SW_LPTIM_EXTI);
+        sleep_feed_watchdog();
 
-    PWR_EnterSTOPMode(PWR_PDEntry_WFI);
+        PWR_EnterSTOPMode(PWR_PDEntry_WFI);
 
-    /* ===== EXECUTION RESUMES HERE AFTER STOP WAKE ===== */
-    sleep_feed_watchdog();
+        /* ===== EXECUTION RESUMES HERE ON 8 MHz HSI ===== */
+        sleep_feed_watchdog();
+
+        /* Exit STOP loop on a real user/host wake; otherwise re-enter STOP after LPTIM WDG kick */
+        if (g_wake_interrupt_triggered || g_swd_wake_triggered ||
+            ((SW_DHCSR_VAL & SW_DHCSR_DEBUGEN) != 0UL))
+        {
+            break;
+        }
+    }
+
     sleep_set_swclk_wake(false);
 
-    /* Disable PWR clock immediately so it never conflicts with LCD DMA */
+    /* Disable PWR clock immediately so it never conflicts with LCD DMA (AHB/APB1) */
     RCC_EnableAPB1PeriphClk(RCC_APB1_PERIPH_PWR, DISABLE);
+    SCB->SCR &= ~SCB_SCR_SLEEPDEEP_Msk;
 
+    /* Restore 48 MHz PLL from 8 MHz HSI */
     SleepWake_RestoreSystemClock();
 }
 
 /**
  * @brief Handle wake from ultra-low power mode
+ * @return true if restored to full run mode; false to loop back into sleep
  */
 bool SleepWake_HandleUltraLowPowerWake(void)
 {
@@ -726,7 +768,9 @@ bool SleepWake_HandleUltraLowPowerWake(void)
         return true;
     }
 
-    if (g_wake_interrupt_triggered || g_swd_wake_triggered)
+    /* Button, Mic, SWCLK pulse, or active debugger attach -> restore full power */
+    if (g_wake_interrupt_triggered || g_swd_wake_triggered ||
+        ((SW_DHCSR_VAL & SW_DHCSR_DEBUGEN) != 0UL))
     {
         bool swd_wake = g_swd_wake_triggered;
         sleep_feed_watchdog();
@@ -742,16 +786,11 @@ bool SleepWake_HandleUltraLowPowerWake(void)
         return true;
     }
 
+    /* Periodic LPTIM wake (from Rail-Off Light Sleep): feed IWDG and re-sleep */
     if (g_lptim_wake_triggered)
     {
         g_lptim_wake_triggered = false;
         sleep_feed_watchdog();
-
-        if ((SW_DHCSR_VAL & SW_DHCSR_DEBUGEN) != 0UL)
-        {
-            SleepWake_RestoreFullPower();
-            return true;
-        }
         return false;
     }
 
@@ -772,36 +811,33 @@ void SleepWake_RestoreFullPower(void)
 
     sleep_feed_watchdog();
 
-    /* 1. Re-enable GPIO clocks & SWD pins */
+    /* 1. Re-enable GPIO/AFIO/DMA clocks & restore SWD pins to AF0 */
     RCC_EnableAPB2PeriphClk(RCC_APB2_PERIPH_GPIOA | RCC_APB2_PERIPH_GPIOB |
                             RCC_APB2_PERIPH_GPIOC | RCC_APB2_PERIPH_AFIO, ENABLE);
+    RCC_EnableAHBPeriphClk(RCC_AHB_PERIPH_DMA, ENABLE);
     sleep_config_swd_pins_af0();
 
-    /* 2. Restore power rails (PB4 LOW = LCD+Flash ON, PA12 HIGH = LV cutoff ON) */
+    /* 2. Restore power rails (PB4 LOW = LCD+Flash ON, PA12 HIGH = Q5 battery divider ON) */
     GPIO_InitStruct(&gpio_init);
     gpio_init.GPIO_Mode = GPIO_MODE_OUTPUT_OD;
     gpio_init.GPIO_Pull = GPIO_NO_PULL;
     gpio_init.Pin       = GPIO_PIN_4;
     GPIO_InitPeripheral(GPIOB, &gpio_init);
-    GPIO_ResetBits(LCD_FLASH_PWR_EN_PIN);
+    GPIO_ResetBits(LCD_FLASH_PWR_EN_PIN); /* PB4 LOW -> rail ON */
 
     gpio_init.GPIO_Mode = GPIO_MODE_OUTPUT_PP;
-    gpio_init.Pin       = SW_LV_CUTOFF_PIN;
-    GPIO_InitPeripheral(SW_LV_CUTOFF_PORT, &gpio_init);
-    GPIO_SetBits(SW_LV_CUTOFF_PORT, SW_LV_CUTOFF_PIN);
+    gpio_init.Pin       = SW_BATT_DIV_PIN;
+    GPIO_InitPeripheral(SW_BATT_DIV_PORT, &gpio_init);
+    GPIO_SetBits(SW_BATT_DIV_PORT, SW_BATT_DIV_PIN); /* PA12 HIGH -> Q5 ON */
 
-    /* 3. Restore coil outputs, ISET, and spare inputs */
-    gpio_init.Pin = GPIO_PIN_4 | GPIO_PIN_5;
+    /* 3. Restore digital outputs (PA4 LOW, PB0 ISET LOW = charging enabled) and inputs */
+    gpio_init.Pin = GPIO_PIN_4;
     GPIO_InitPeripheral(GPIOA, &gpio_init);
     GPIO_ResetBits(GPIOA, GPIO_PIN_4);
-    if (g_saved_tv1_state) GPIO_SetBits(GPIOA, GPIO_PIN_5);
-    else                   GPIO_ResetBits(GPIOA, GPIO_PIN_5);
 
-    gpio_init.Pin = GPIO_PIN_0 | GPIO_PIN_8;
-    GPIO_InitPeripheral(GPIOB, &gpio_init);
-    GPIO_ResetBits(GPIOB, GPIO_PIN_0);
-    if (g_saved_tv2_state) GPIO_SetBits(GPIOB, GPIO_PIN_8);
-    else                   GPIO_ResetBits(GPIOB, GPIO_PIN_8);
+    gpio_init.Pin = SW_ISET_PIN;
+    GPIO_InitPeripheral(SW_ISET_PORT, &gpio_init);
+    GPIO_ResetBits(SW_ISET_PORT, SW_ISET_PIN);
 
     gpio_init.GPIO_Mode = GPIO_MODE_INPUT;
     gpio_init.GPIO_Pull = GPIO_PULL_UP;
@@ -815,14 +851,16 @@ void SleepWake_RestoreFullPower(void)
     GPIO_InitPeripheral(SW_CHRG_PORT, &gpio_init);
 
     gpio_init.Pin       = SW_MIC_PIN;
+    GPIO_InitPeripheral(SW_MIC_PORT, &gpio_init);
+    /* Re-apply pull-down explicitly for active-HIGH MIC */
     gpio_init.GPIO_Pull = GPIO_PULL_DOWN;
     GPIO_InitPeripheral(SW_MIC_PORT, &gpio_init);
 
-    /* Allow LCD + Flash power rail to stabilize before SPI/LCD init */
+    /* Allow LCD + Flash power rail and Q5 divider to stabilize before peripheral init */
     Delay(20);
     sleep_feed_watchdog();
 
-    /* 4. Reinitialize ADC, DMA, SPI2 Flash, SPI1 LCD, PWM Backlight, Button TIM1, and EXTI */
+    /* 4. Reinitialize ADC, DMA, SPI2 Flash, SPI1 LCD, Backlight PWM, MOSFET PWM, TIM6, EXTI */
     VoltageMonitor_Init();
     dma_init();
     LCD_flash_dma_init();
@@ -831,10 +869,13 @@ void SleepWake_RestoreFullPower(void)
     sleep_feed_watchdog();
 
     PWM_Init(20000);
-    MosfetPWM_Init();
     PWM_SetDutyCycle(g_saved_backlight_brightness);
+    MosfetPWM_Init();
     Button_Init();
     SleepWake_InitExternalInterrupts();
+
+    /* 5. Resume USART1 DMA if it was active before sleep */
+    SerialRPC_Resume();
 
     g_is_ultra_low_power = false;
     g_is_sleeping        = false;
