@@ -7,6 +7,8 @@ set(CONTEXT ReFlasher+RAZ)
 set(TARGET ${CONTEXT})
 set(OUT_DIR "${SOLUTION_ROOT}/out/ReFlasher/RAZ")
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(BIN_FILE "ReFlasher.bin")
+set(HEX_FILE "ReFlasher.hex")
 set(LD_SCRIPT "${SOLUTION_ROOT}/ReFlasher_RAZ.sct")
 set(LD_SCRIPT_PP ${LD_SCRIPT})
 
@@ -135,3 +137,9 @@ target_link_options(${CONTEXT} PUBLIC
   "SHELL:--info summarysizes"
 )
 set_target_properties(${CONTEXT} PROPERTIES LINK_DEPENDS ${LD_SCRIPT})
+
+# Bin Conversion
+ add_custom_command(TARGET ${CONTEXT} POST_BUILD COMMAND ${CMAKE_OBJCOPY} ${ELF2BIN})
+
+# Hex Conversion
+ add_custom_command(TARGET ${CONTEXT} POST_BUILD COMMAND ${CMAKE_OBJCOPY} ${ELF2HEX})

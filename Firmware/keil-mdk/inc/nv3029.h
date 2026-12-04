@@ -178,7 +178,7 @@ typedef struct {
 } LCD_Window;
 
 #ifndef BUFFER_SIZE
-#define BUFFER_SIZE 4096
+#define BUFFER_SIZE 1024
 #endif
 
 extern void Delay(volatile uint32_t count);

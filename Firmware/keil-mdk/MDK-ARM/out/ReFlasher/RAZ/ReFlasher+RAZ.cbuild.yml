@@ -97,8 +97,12 @@ build:
     outdir: .
     rtedir: ../../../RTE
   output:
+    - type: bin
+      file: ReFlasher.bin
     - type: elf
       file: ReFlasher.axf
+    - type: hex
+      file: ReFlasher.hex
   linker:
     script: ../../../ReFlasher_RAZ.sct
   groups:
@@ -135,6 +139,8 @@ build:
           category: sourceC
         - file: ../../../../firmware/n32g031_std_periph_driver/src/n32g031_rtc.c
           category: sourceC
+        - file: ../../../../firmware/n32g031_std_periph_driver/src/n32g031_usart.c
+          category: sourceC
     - group: USER
       files:
         - file: ../../../../src/main.c
@@ -142,8 +148,6 @@ build:
         - file: ../../../../src/n32g031_it.c
           category: sourceC
         - file: ../../../../src/spi_flash.c
-          category: sourceC
-        - file: ../../../../src/spi_flash_sfdp.c
           category: sourceC
         - file: ../../../../src/nv3029.c
           category: sourceC
@@ -160,6 +164,10 @@ build:
         - file: ../../../../src/adc.c
           category: sourceC
         - file: ../../../../src/iwdg.c
+          category: sourceC
+        - file: ../../../../src/serial_rpc.c
+          category: sourceC
+        - file: ../../../../src/mosfet_pwm.c
           category: sourceC
   licenses:
     - license: <unknown>

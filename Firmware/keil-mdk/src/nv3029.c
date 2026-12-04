@@ -798,10 +798,14 @@ void LCD_draw_char(uint16_t x, uint16_t y, char c, uint16_t color, uint16_t bgco
                 uint8_t line = glyph[col];
                 pixel_color = (line & (1U << row)) ? color : bgcolor;
             }
-            SPI1_tx_dma_fill(&pixel_color, 1, 100);
+            while (SPI_I2S_GetStatus(NV3029_SPI, SPI_I2S_TE_FLAG) == RESET) {}
+            SPI_I2S_TransmitData(NV3029_SPI, pixel_color);
         }
     }
+
+    while (SPI_I2S_GetStatus(NV3029_SPI, SPI_I2S_BUSY_FLAG) == SET) {}
 }
+
 
 void LCD_draw_string(uint16_t x, uint16_t y, const char* s, uint16_t color, uint16_t bgcolor, uint8_t scale)
 {

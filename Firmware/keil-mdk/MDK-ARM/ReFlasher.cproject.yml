@@ -1,4 +1,9 @@
 project:
+  output:
+    type:
+      - elf
+      - bin
+      - hex
   packs:
     - pack: NSING::N32G031_DFP@1.0.5
   setups:
@@ -84,12 +89,12 @@ project:
         - file: ../firmware/n32g031_std_periph_driver/src/n32g031_lptim.c
         - file: ../firmware/n32g031_std_periph_driver/src/n32g031_pwr.c
         - file: ../firmware/n32g031_std_periph_driver/src/n32g031_rtc.c
+        - file: ../firmware/n32g031_std_periph_driver/src/n32g031_usart.c
     - group: USER
       files:
         - file: ../src/main.c
         - file: ../src/n32g031_it.c
         - file: ../src/spi_flash.c
-        - file: ../src/spi_flash_sfdp.c
         - file: ../src/nv3029.c
         - file: ../src/dma.c
         - file: ../src/pwm.c
@@ -98,3 +103,6 @@ project:
         - file: ../src/button.c
         - file: ../src/adc.c
         - file: ../src/iwdg.c
+        - file: ../src/serial_rpc.c
+        - file: ../src/mosfet_pwm.c
+

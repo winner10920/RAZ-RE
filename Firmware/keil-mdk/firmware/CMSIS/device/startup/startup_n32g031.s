@@ -44,7 +44,7 @@ __initial_sp
 ; </h>
 ; Increased to 2KB (0x800) for dynamic allocations
 
-Heap_Size       EQU     0x00000800
+Heap_Size       EQU     0x0000800
 
                 AREA    HEAP, NOINIT, READWRITE, ALIGN=3
 __heap_base

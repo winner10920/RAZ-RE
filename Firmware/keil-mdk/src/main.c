@@ -1,8 +1,6 @@
-#define USE_GRAPHICAL_STATUS  0
 #define DEBUG_SLEEP           0   /* Keep 0 for battery STOP mode; SWD auto-detection stays active */
 #define USE_ULTRA_LOW_POWER   1   /* 1 = zero-backfeed STOP/SWD-light sleep, 0 = display-off light sleep */
 #define ENABLE_IWDG           0   /* Set to 1 for standalone 20s watchdog (auto-fed by LPTIM in STOP) */
-#define BUFFER_SIZE           4096
 #define MODEL                 XD0011
 
 /* Note: TV1_PIN (PA5) and TV2_PIN (PB8) are defined in voltage_monitor.h */
@@ -44,24 +42,11 @@
 #include "sleep_wake.h"
 #include "voltage_monitor.h"
 #include "button.h"
-#include "spi_flash_sfdp.h"
-
-enum StatusValues {
-    STATUS_IDLE = 0,
-    STATUS_READY = 1,
-    STATUS_STARTING = 2,
-    STATUS_LEVEL_RESET = 3,
-    STATUS_START_WRITE = 4,
-    STATUS_WRITE_DONE = 5,
-    STATUS_START_READ = 6,
-    STATUS_READ_DONE = 7,
-    STATUS_OPERATION_COMPLETE = 8,
-    STATUS_ERROR = 9
-};
+#include "serial_rpc.h"
+#include "mosfet_pwm.h"
 
 /* Set from debugger to switch modes:
- *   1 = mainScreen() (live ADC/status display)
- *   2 = flashScreen()
+ *   1 = mainScreen() (live ADC/status display + USART1 RPC terminal)
  *   3 = LCD_animation()
  */
 volatile uint8_t mainran = 1;
@@ -69,19 +54,12 @@ volatile uint8_t mainran = 1;
 /* Global UTC timestamp - updated from RTC */
 uint32_t current_utc = 0;
 
-volatile int page[1];
-volatile int lvl_reset_flag[1];
-volatile int continue_flag[1];
-volatile int write_flag[1];
-volatile int status[1];
+/* External SPI2 Flash boot verification */
+uint32_t      FlashID       = 0;
 volatile bool FlashID_error = false;
-uint8_t lvl_buffer[5];
-uint8_t lvl_buffer_read[5];
-uint8_t buffer[BUFFER_SIZE] = {0};
-uint32_t FlashID = 0;
-uint32_t status_register;
 
-SFDP_Params_t sfdp;
+/* Ping-pong DMA streaming buffer used by nv3029.c (LCD_StreamFromFlash) */
+uint8_t buffer[BUFFER_SIZE] = {0};
 
 /*
  * Board GPIO Map (verified against stock XD0011V5 firmware)
@@ -92,7 +70,7 @@ SFDP_Params_t sfdp;
  *  2  ANALOG (ADC CH2)   TV2_VOLTAGE_SENSE (Coil 2)
  *  3  INPUT PULLDOWN     MIC (Puff sensor, active HIGH, EXTI3)
  *  4  OUTPUT PP, LOW     Spare / NC
- *  5  OUTPUT PP / TIM8   ELEMENT TV1 (Coil 1 MOSFET)
+ *  5  OUTPUT PP / TIM8   ELEMENT TV1 (MOSFET 1)
  *  6  AF2 (TIM3_CH1)     LCD_BACKLIGHT (PWM2, active LOW)
  *  7  INPUT PULLUP       BUTTON (active LOW, EXTI7)
  *  8  OUTPUT PP, HIGH    FLASH_CS (active LOW)
@@ -100,8 +78,8 @@ SFDP_Params_t sfdp;
  * 10  AF0 (SPI2_MISO)    FLASH_SPI_MISO
  * 11  AF0 (SPI2_MOSI)    FLASH_SPI_MOSI
  * 12  OUTPUT PP, HIGH    Low Voltage Cutoff Enable
- * 13  AF0 PULLUP         SWDIO
- * 14  AF0 PULLDOWN       SWCLK (EXTI14 wake in STOP mode)
+ * 13  AF0/AF4            SWDIO (boot) -> USART1_RX (AF4)
+ * 14  AF0/AF4            SWCLK (boot / EXTI14 STOP wake) -> USART1_TX (AF4)
  * 15  OUTPUT PP, HIGH    LCD_SPI_CS (active LOW)
  *
  * GPIOB
@@ -113,7 +91,7 @@ SFDP_Params_t sfdp;
  *  5  AF0 (SPI1_MOSI)    LCD_SPI_MOSI (half-duplex SDA during boot ID read)
  *  6  OUTPUT PP, HIGH    LCD_RST (active LOW)
  *  7  OUTPUT PP, HIGH    LCD_DC (LOW = cmd, HIGH = data)
- *  8  OUTPUT PP / TIM1   ELEMENT TV2 (Coil 2 MOSFET)
+ *  8  OUTPUT PP / TIM1   ELEMENT TV2 (MOSFET 2)
  *
  * GPIOC
  * 14  INPUT PULLUP       FSLP (Force Sleep, active LOW)
@@ -277,7 +255,7 @@ void setup(void)
     gpio_cfg.GPIO_Pull = GPIO_PULL_DOWN;
     GPIO_InitPeripheral(GPIOA, &gpio_cfg);
 
-    /* Initialize ADC, calibration, VREFINT, temp sensor, and PA0/PA1/PA2/PB2 analog pins */
+    /* Initialize ADC clocks, calibration, VREFINT, temp sensor, and analog pins */
     VoltageMonitor_Init();
 
     /* Initialize DMA, Flash, LCD, and 20kHz Backlight PWM (50% initial duty) */
@@ -288,21 +266,23 @@ void setup(void)
 
     PWM_Init(20000);
     PWM_SetDutyCycle(50);
-
-    /* Button_Init() MUST run before SleepWake_Init() so TIM1 1ms ticks are running */
+    MosfetPWM_Init();
+    /* Button_Init() MUST run before SleepWake_Init() so TIM6 1ms ticks are running */
     Button_Init();
     SleepWake_Init(10);
 }
 
 /**
  * @brief Main application screen loop
- * Handles button input, multi-click, sleep/wake logic, live telemetry, and LCD updates.
+ * Handles button input, multi-click, USART1 RPC/terminal, sleep/wake, and live telemetry.
  */
 void mainScreen(void)
 {
     static const bool use_ultra_low_power = (USE_ULTRA_LOW_POWER != 0);
     static const char *last_action_label  = "NONE ";
     static uint8_t     last_clicks        = 0U;
+
+    bool rpc_was_active = false;
 
     LCD_StreamFromFlash(80, 75, 40, 40, 0x0A000);
     displayFullPhotoChunked(0x0);
@@ -313,11 +293,25 @@ void mainScreen(void)
     SleepWake_SetDebugMode(DEBUG_SLEEP != 0);
     SleepWake_ResetTimer();
 
+    uint32_t last_ui_ms = Button_GetTicks();
+
     while (mainran == 1) {
         feed_wdg();
         Button_Update();
 
-        uint8_t button_cur_state = GPIO_ReadInputDataBit(BUTTON_PIN);
+        /* Full-speed UART/RPC polling (keeps PA13/PA14 in SWD for 3s at boot) */
+        bool rpc_active = SerialRPC_ServiceBootGuard(115200, 3000);
+        if (rpc_active != rpc_was_active) {
+            rpc_was_active = rpc_active;
+            if (rpc_active) {
+                SerialRPC_TermClear(COLOR_BLACK);
+            } else {
+                LCD_fill_screen(COLOR_BLACK);
+            }
+        }
+        if (rpc_active && SerialRPC_Poll()) {
+            SleepWake_ResetTimer();
+        }
 
         /* Keep device awake while button is actively held */
         if (Button_IsPressed()) {
@@ -370,7 +364,7 @@ void mainScreen(void)
                 while (1) {
                     SleepWake_EnterUltraLowPower();
 
-                    /* Allow debugger to switch modes (e.g. mainran = 2) cleanly out of sleep */
+                    /* Allow debugger to switch modes cleanly out of sleep */
                     if (mainran != 1) {
                         SleepWake_RestoreFullPower();
                         break;
@@ -380,10 +374,12 @@ void mainScreen(void)
                         if (Button_IsPressed()) {
                             Button_SetPressedOnWakeup();
                         }
-                        displayFullPhotoChunked(0x0);
-                        feed_wdg();
-                        Delay(1000);
-                        LCD_fill_screen(COLOR_BLACK);
+                        if (!SerialRPC_IsActive()) {
+                            displayFullPhotoChunked(0x0);
+                            feed_wdg();
+                            Delay(1000);
+                            LCD_fill_screen(COLOR_BLACK);
+                        }
                         SleepWake_ResetTimer();
                         break;
                     }
@@ -402,227 +398,86 @@ void mainScreen(void)
             continue;
         }
 
-        /* Sample live battery, VDD, coil senses, PA0, and internal temperature */
-        VoltageMonitor_UpdateReadings();
+        /* Throttle ADC + LCD dashboard to every 150 ms without blocking the loop */
+        uint32_t now = Button_GetTicks();
+        if ((now - last_ui_ms) >= 150U) {
+            last_ui_ms = now;
 
-        /* Read live inputs & status */
-        uint32_t press_duration = Button_GetPressDuration();
-        bool micInput   = (GPIO_ReadInputDataBit(MIC_PIN) == SET);
-        bool isCharging = (GPIO_ReadInputDataBit(LP4086_CHRG_PIN) == RESET); /* Active LOW */
-        bool battOk     = (g_voltage_readings.batt_mv >= 3400U);
-        bool swdConn    = SleepWake_IsSWDConnected();
+            /* Always keep telemetry fresh (so !STAT returns live readings) */
+            VoltageMonitor_UpdateReadings();
 
-        /* Bottom status bar (y = 120..155) and right-edge button bar (x = 126..127) */
-        LCD_draw_string(0,  120, micInput ? "MIC IN" : "NO MIC", COLOR_YELLOW, COLOR_BLACK, 2);
-        LCD_draw_string(0,  140, battOk   ? "BAT OK" : "BAT LO", battOk ? COLOR_GREEN : COLOR_RED, COLOR_BLACK, 2);
-        LCD_draw_string(70, 140, "CHRG",  isCharging ? COLOR_GREEN : COLOR_RED, COLOR_BLACK, 2);
-        LCD_FillRect(126, 0, 2, 160, button_cur_state ? COLOR_BLACK : COLOR_BLUE);
+            /* Only draw the local dashboard while UART terminal is not owning the screen */
+            if (!SerialRPC_IsActive()) {
+                uint8_t  button_cur_state = GPIO_ReadInputDataBit(BUTTON_PIN);
+                uint32_t press_duration   = Button_GetPressDuration();
+                bool     micInput         = (GPIO_ReadInputDataBit(MIC_PIN) == SET);
+                bool     isCharging       = (GPIO_ReadInputDataBit(LP4086_CHRG_PIN) == RESET);
+                bool     battOk           = (g_voltage_readings.batt_mv >= 3400U);
+                bool     swdConn          = SleepWake_IsSWDConnected();
 
-        /* Top telemetry block (y = 0..69, <= 16 chars per line, no icon overlap) */
-        char line_str[24];
+                /* Bottom status bar (y = 120..155) and right-edge button bar (x = 126..127) */
+                LCD_draw_string(0,  120, micInput ? "MIC IN" : "NO MIC", COLOR_YELLOW, COLOR_BLACK, 2);
+                LCD_draw_string(0,  140, battOk   ? "BAT OK" : "BAT LO", battOk ? COLOR_GREEN : COLOR_RED, COLOR_BLACK, 2);
+                LCD_draw_string(78, 140, "CHRG",  isCharging ? COLOR_GREEN : COLOR_RED, COLOR_BLACK, 2);
+                LCD_FillRect(126, 0, 2, 160, button_cur_state ? COLOR_BLACK : COLOR_BLUE);
 
-        snprintf(line_str, sizeof(line_str), "BAT:%4umV %3u%%",
-                 (unsigned int)g_voltage_readings.batt_mv,
-                 (unsigned int)g_voltage_readings.batt_percent);
-        LCD_draw_string(0, 0, line_str, COLOR_GREEN, COLOR_BLACK, 1);
+                /* Top telemetry block (y = 0..69, <= 16 chars per line, no icon overlap) */
+                char line_str[24];
 
-        snprintf(line_str, sizeof(line_str), "VDD:%4u PA0:%4u",
-                 (unsigned int)g_voltage_readings.vdd_mv,
-                 (unsigned int)g_voltage_readings.pa0_mv);
-        LCD_draw_string(0, 10, line_str, COLOR_CYAN, COLOR_BLACK, 1);
+                snprintf(line_str, sizeof(line_str), "BAT:%4umV %3u%%",
+                         (unsigned int)g_voltage_readings.batt_mv,
+                         (unsigned int)g_voltage_readings.batt_percent);
+                LCD_draw_string(0, 0, line_str, COLOR_GREEN, COLOR_BLACK, 1);
 
-        snprintf(line_str, sizeof(line_str), "TV1:%4u TV2:%4u",
-                 (unsigned int)g_voltage_readings.pa1_tv1_mv,
-                 (unsigned int)g_voltage_readings.pa2_tv2_mv);
-        LCD_draw_string(0, 20, line_str, COLOR_CYAN, COLOR_BLACK, 1);
+                snprintf(line_str, sizeof(line_str), "VDD:%4u PA0:%4u",
+                         (unsigned int)g_voltage_readings.vdd_mv,
+                         (unsigned int)g_voltage_readings.pa0_mv);
+                LCD_draw_string(0, 10, line_str, COLOR_CYAN, COLOR_BLACK, 1);
 
-        int16_t t_raw   = g_voltage_readings.temp_c_x100;
-        int16_t t_whole = t_raw / 100;
-        int16_t t_frac  = (t_raw < 0 ? -t_raw : t_raw) % 100;
-        snprintf(line_str, sizeof(line_str), "TMP:%3d.%02d C   ",
-                 (int)t_whole, (int)t_frac);
-        LCD_draw_string(0, 30, line_str, COLOR_CYAN, COLOR_BLACK, 1);
+                snprintf(line_str, sizeof(line_str), "TV1:%4u TV2:%4u",
+                         (unsigned int)g_voltage_readings.pa1_tv1_mv,
+                         (unsigned int)g_voltage_readings.pa2_tv2_mv);
+                LCD_draw_string(0, 20, line_str, COLOR_CYAN, COLOR_BLACK, 1);
 
-        snprintf(line_str, sizeof(line_str), "ID:%02X%02X%02X-%02X%02X%02X",
-                 (unsigned int)spi_rx_data_04[0], (unsigned int)spi_rx_data_04[1], (unsigned int)spi_rx_data_04[2],
-                 (unsigned int)spi_rx_data_d3[0], (unsigned int)spi_rx_data_d3[1], (unsigned int)spi_rx_data_d3[2]);
-        LCD_draw_string(0, 40, line_str, COLOR_YELLOW, COLOR_BLACK, 1);
+                int16_t t_raw   = g_voltage_readings.temp_c_x100;
+                int16_t t_whole = t_raw / 100;
+                int16_t t_frac  = (t_raw < 0 ? -t_raw : t_raw) % 100;
+                snprintf(line_str, sizeof(line_str), "TMP:%3d.%02d C   ",
+                         (int)t_whole, (int)t_frac);
+                LCD_draw_string(0, 30, line_str, COLOR_CYAN, COLOR_BLACK, 1);
 
-        snprintf(line_str, sizeof(line_str), "BTN:%5u ms",
-                 (unsigned int)press_duration);
-        LCD_draw_string(0, 50, line_str, COLOR_CYAN, COLOR_BLACK, 1);
+                snprintf(line_str, sizeof(line_str), "ID:%02X%02X%02X-%02X%02X%02X",
+                         (unsigned int)spi_rx_data_04[0], (unsigned int)spi_rx_data_04[1], (unsigned int)spi_rx_data_04[2],
+                         (unsigned int)spi_rx_data_d3[0], (unsigned int)spi_rx_data_d3[1], (unsigned int)spi_rx_data_d3[2]);
+                LCD_draw_string(0, 40, line_str, COLOR_YELLOW, COLOR_BLACK, 1);
 
-        LCD_draw_string(0, 60,
-                        Button_WasPressedOnWakeup() ? "HELD@WAKE" : "         ",
-                        COLOR_RED, COLOR_BLACK, 1);
+                snprintf(line_str, sizeof(line_str), "BTN:%5u ms",
+                         (unsigned int)press_duration);
+                LCD_draw_string(0, 50, line_str, COLOR_CYAN, COLOR_BLACK, 1);
 
-        /* Middle-left status (x = 0..77, y = 70..109) + Middle-right 40x40 icon (x = 80..119, y = 75..114) */
-        LCD_draw_string(0, 75, swdConn ? "SWD:ON " : "SWD:OFF",
-                        swdConn ? COLOR_GREEN : COLOR_DARKGREY, COLOR_BLACK, 1);
+                LCD_draw_string(0, 60,
+                                Button_WasPressedOnWakeup() ? "HELD@WAKE" : "         ",
+                                COLOR_RED, COLOR_BLACK, 1);
 
-        snprintf(line_str, sizeof(line_str), "ACT:%s", last_action_label);
-        LCD_draw_string(0, 87, line_str, COLOR_WHITE, COLOR_BLACK, 1);
+                /* Middle-left status (x = 0..77) + Middle-right 40x40 icon (x = 80..119, y = 75..114) */
+                LCD_draw_string(0, 75, swdConn ? "SWD:ON " : "SWD:OFF",
+                                swdConn ? COLOR_GREEN : COLOR_DARKGREY, COLOR_BLACK, 1);
 
-        snprintf(line_str, sizeof(line_str), "CLK:%u   ", (unsigned int)last_clicks);
-        LCD_draw_string(0, 99, line_str, COLOR_WHITE, COLOR_BLACK, 1);
+                snprintf(line_str, sizeof(line_str), "ACT:%s", last_action_label);
+                LCD_draw_string(0, 87, line_str, COLOR_WHITE, COLOR_BLACK, 1);
 
-        LCD_StreamFromFlash(80, 75, 40, 40, 0x0E740);
+                snprintf(line_str, sizeof(line_str), "CLK:%u   ", (unsigned int)last_clicks);
+                LCD_draw_string(0, 99, line_str, COLOR_WHITE, COLOR_BLACK, 1);
 
-        /* Sleep countdown (seconds) */
-        char timeRemainingStr[8];
-        uint32_t timeRemaining = SleepWake_GetTimeRemaining();
-        snprintf(timeRemainingStr, sizeof(timeRemainingStr), "%02u", (unsigned int)timeRemaining);
-        LCD_draw_string(80, 120, timeRemainingStr, COLOR_YELLOW, COLOR_BLACK, 2);
+                LCD_StreamFromFlash(80, 75, 40, 40, 0x0E740);
 
-        Delay(50);
-    }
-}
-
-/**
- * @brief Flash memory programming and verification screen
- * Handles bulk erase, page-by-page write, and page-by-page read operations.
- */
-void flashScreen(void)
-{
-    if (SFDP_IsSupported()) {
-        if (SFDP_ReadAndParse(&sfdp)) {
-            uint32_t size_mb     = SFDP_GetDensityMegabits(&sfdp);
-            uint16_t page_size   = SFDP_GetPageSize(&sfdp);
-            uint32_t sector_size = SFDP_GetSectorSize(&sfdp);
-            uint8_t  erase_cmd   = SFDP_GetSectorEraseOpcode(&sfdp);
-            (void)size_mb; (void)page_size; (void)sector_size; (void)erase_cmd;
-
-            if (SFDP_SupportsFastRead(&sfdp)) {
-                /* Fast read supported */
+                /* Sleep countdown (seconds) */
+                char timeRemainingStr[8];
+                uint32_t timeRemaining = SleepWake_GetTimeRemaining();
+                snprintf(timeRemainingStr, sizeof(timeRemainingStr), "%02u", (unsigned int)timeRemaining);
+                LCD_draw_string(80, 120, timeRemainingStr, COLOR_YELLOW, COLOR_BLACK, 2);
             }
         }
-    }
-
-    status[0] = STATUS_READY;
-    bool use_graphical_status = (USE_GRAPHICAL_STATUS != 0);
-
-    if (FlashID == sFLASH_W25Q128_ID || FlashID == sFLASH_M25P64_ID ||
-        FlashID == sFLASH_GD25Q80_ID || FlashID == sFLASH_PD32S_ID  ||
-        FlashID == sFlash_unk_ID)
-    {
-        /* Wait for host/debugger continue flag */
-        while (continue_flag[0] == 0 && mainran == 2) {
-            feed_wdg();
-        }
-        if (mainran != 2) {
-            return;
-        }
-        continue_flag[0] = 0;
-        status[0]        = STATUS_READY;
-
-        /* Execute level reset if requested */
-        if (lvl_reset_flag[0] == 1) {
-            lvl_buffer[4] = 0xBB;
-            sFLASH_EraseSector(0xF8000);
-            sFLASH_WriteBuffer(lvl_buffer, 0xF8000, 5);
-            status[0] = STATUS_LEVEL_RESET;
-        }
-
-        sFLASH_ReadBuffer(lvl_buffer_read, 0xF8000, 5);
-
-        volatile int tmp_page = -1;
-
-        if (write_flag[0] == 1) {
-            write_flag[0] = 0;
-
-            /* Bulk erase can take many seconds; extend IWDG if enabled */
-            IWDG_EnterCriticalSection(26000);
-            sFLASH_EraseBulk();
-            IWDG_ExitCriticalSection();
-            Delay(10);
-
-            status[0] = STATUS_WRITE_DONE;
-            if (use_graphical_status) {
-                LCD_fill_screen(COLOR_BLACK);
-                LCD_draw_string(0, 0,  "Writing- ", COLOR_WHITE, COLOR_BLACK, 2);
-                LCD_draw_string(0, 20, "Block#: ",  COLOR_WHITE, COLOR_BLACK, 2);
-                Delay(10);
-            }
-
-            for (uint32_t i = 0; i < 256; i++) {
-                while (status[0] == STATUS_WRITE_DONE && mainran == 2) {
-                    feed_wdg();
-                }
-                if (mainran != 2) {
-                    return;
-                }
-
-                uint32_t addr = i * BUFFER_SIZE;
-                LCD_flash_write_async(addr, BUFFER_SIZE, buffer);
-
-                if (use_graphical_status) {
-                    char block_str[10];
-                    snprintf(block_str, sizeof(block_str), "%u", (unsigned int)i);
-                    LCD_draw_string(72, 20, block_str, COLOR_WHITE, COLOR_BLACK, 2);
-                }
-
-                while (!LCD_is_flash_write_complete()) {
-                    feed_wdg();
-                }
-
-                status[0] = STATUS_WRITE_DONE;
-            }
-        } else {
-            /* Reading Flash block by block */
-            if (use_graphical_status) {
-                LCD_fill_screen(COLOR_BLACK);
-                LCD_draw_string(0, 0,  "Reading- ", COLOR_WHITE, COLOR_BLACK, 2);
-                LCD_draw_string(0, 20, "Block#: ",  COLOR_WHITE, COLOR_BLACK, 2);
-                Delay(10);
-            }
-
-            while (status[0] != STATUS_OPERATION_COMPLETE && mainran == 2) {
-                feed_wdg();
-                if (tmp_page != page[0]) {
-                    status[0] = STATUS_START_READ;
-                    tmp_page  = page[0];
-                    uint32_t addr = (uint32_t)page[0] * BUFFER_SIZE;
-
-                    if (use_graphical_status) {
-                        char block_str[10];
-                        snprintf(block_str, sizeof(block_str), "%d", page[0]);
-                        LCD_draw_string(72, 20, block_str, COLOR_WHITE, COLOR_BLACK, 2);
-                    }
-
-                    LCD_flash_read_async(addr, BUFFER_SIZE, buffer, BUFFER_SIZE);
-                    while (!LCD_is_flash_read_complete()) {
-                        feed_wdg();
-                    }
-
-                    status[0] = STATUS_READ_DONE;
-                }
-            }
-        }
-
-        if (use_graphical_status) {
-            LCD_fill_screen(COLOR_BLACK);
-            LCD_draw_string(0, 0, "Done !", COLOR_WHITE, COLOR_BLACK, 2);
-        }
-        status[0] = STATUS_OPERATION_COMPLETE;
-    } else {
-        /* Error reading Flash ID: pulse backlight 3 times, then fall back to mainScreen() */
-        for (uint8_t k = 0; k < 3; k++) {
-            PWM_SetDutyCycle(50);
-            Delay(1000);
-            feed_wdg();
-            PWM_SetDutyCycle(0);
-            Delay(1000);
-            feed_wdg();
-        }
-        PWM_SetDutyCycle(50);
-        FlashID_error = true;
-        status[0]     = STATUS_ERROR;
-        mainran       = 1;
-    }
-
-    /* Stay in flashScreen until debugger changes mainran */
-    while (mainran == 2) {
-        feed_wdg();
     }
 }
 
@@ -655,8 +510,6 @@ int main(void)
         if (mainran == 0 || mainran == 1) {
             mainran = 1;
             mainScreen();
-        } else if (mainran == 2 && !FlashID_error) {
-            flashScreen();
         } else if (mainran == 3) {
             uint32_t anim_addr = 0x124710;
             LCD_Window lcdAnimWindow = {0, 0, 128 - 1, 160 - 1};

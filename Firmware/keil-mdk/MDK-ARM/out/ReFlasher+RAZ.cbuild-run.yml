@@ -10,7 +10,15 @@ cbuild-run:
     - file: ReFlasher/RAZ/ReFlasher.axf
       info: generate by ReFlasher+RAZ
       type: elf
-      load: image+symbols
+      load: symbols
+    - file: ReFlasher/RAZ/ReFlasher.hex
+      info: generate by ReFlasher+RAZ
+      type: hex
+      load: image
+    - file: ReFlasher/RAZ/ReFlasher.bin
+      info: generate by ReFlasher+RAZ
+      type: bin
+      load: none
   system-resources:
     memory:
       - name: IRAM1

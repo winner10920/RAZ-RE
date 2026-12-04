@@ -26,7 +26,7 @@
             "type": "shell",
             "command": [
                 "echo Connect > .cmd.jlink &&",
-                "echo LoadFile \"out/ReFlasher/RAZ/ReFlasher.axf\" >> .cmd.jlink &&",
+                "echo LoadFile \"out/ReFlasher/RAZ/ReFlasher.hex\" >> .cmd.jlink &&",
                 "echo Exit >> .cmd.jlink &&",
                 "JLinkExe -device N32G031K8 -if swd -speed 4000 -commandfile .cmd.jlink"
             ],

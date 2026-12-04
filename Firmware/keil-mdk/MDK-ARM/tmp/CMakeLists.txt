@@ -18,7 +18,9 @@ set(DIRS
 )
 
 set(OUTPUTS_1
+  "${SOLUTION_ROOT}/out/ReFlasher/RAZ/ReFlasher.bin"
   "${SOLUTION_ROOT}/out/ReFlasher/RAZ/ReFlasher.axf"
+  "${SOLUTION_ROOT}/out/ReFlasher/RAZ/ReFlasher.hex"
 )
 
 set(ARGS
