@@ -29,6 +29,16 @@
 #define FSLP_PIN              GPIOC, GPIO_PIN_14
 #define VPSW_PIN              GPIOC, GPIO_PIN_15
 
+
+#define NORMAL_SLEEP_TIMEOUT_SEC   10U
+#define NORMAL_BACKLIGHT_PCT       50U
+
+#define LOW_BATT_ENTER_PCT         5U
+#define LOW_BATT_EXIT_PCT          8U     /* Hysteresis band */
+#define LOW_BATT_BACKLIGHT_PCT     10U
+#define LOW_BATT_TIMEOUT_SEC       3U
+#define CRIT_BATT_CUTOFF_MV        3100U  /* Force STOP below 3.10 V when unplugged */
+
 #include "main.h"
 #include <stdint.h>
 #include <stdio.h>
@@ -44,6 +54,7 @@
 #include "button.h"
 #include "serial_rpc.h"
 #include "mosfet_pwm.h"
+#include "gallery.h"
 
 /* Set from debugger to switch modes:
  *   1 = mainScreen() (live ADC/status display + USART1 RPC terminal)
@@ -281,8 +292,9 @@ void mainScreen(void)
     static const bool use_ultra_low_power = (USE_ULTRA_LOW_POWER != 0);
     static const char *last_action_label  = "NONE ";
     static uint8_t     last_clicks        = 0U;
-
+    bool swd_hold_latched = false;
     bool rpc_was_active = false;
+    bool low_batt_mode = false;
 
     LCD_StreamFromFlash(80, 75, 40, 40, 0x0A000);
     displayFullPhotoChunked(0x0);
@@ -314,7 +326,33 @@ void mainScreen(void)
         }
 
         /* Keep device awake while button is actively held */
+        //if (Button_IsPressed()) {
+        //    SleepWake_ResetTimer();
+        //}
+                /* 5-second hold on PA7: toggle cleanly between SWD Dashboard and USART1 Terminal */
         if (Button_IsPressed()) {
+            if (!swd_hold_latched && (Button_GetPressDuration() >= 7000U)) {
+                swd_hold_latched = true;
+                bool now_uart    = SerialRPC_ToggleMode(115200);
+                rpc_was_active   = now_uart;
+                last_action_label = now_uart ? "UART " : "SWD! ";
+
+                LCD_fill_screen(COLOR_BLACK);
+                LCD_draw_string(12, 70, now_uart ? "UART MODE" : "SWD MODE",
+                                now_uart ? COLOR_CYAN : COLOR_GREEN, COLOR_BLACK, 2);
+                Delay(500);
+                if (now_uart) {
+                    SerialRPC_TermClear(COLOR_BLACK);
+                } else {
+                    LCD_fill_screen(COLOR_BLACK);
+                }
+                SleepWake_ResetTimer();
+            }
+        } else {
+            swd_hold_latched = false;
+        }
+
+        if (Button_IsPressed() || (GPIO_ReadInputDataBit(LP4086_CHRG_PIN) == RESET)) {
             SleepWake_ResetTimer();
         }
 
@@ -328,6 +366,9 @@ void mainScreen(void)
                 break;
             case BUTTON_STATE_LONG_PRESS:
                 last_action_label = "LONG ";
+                Gallery_Exit();
+                Button_ClearAction();
+                SleepWake_ResetTimer();
                 break;
             case BUTTON_STATE_VERY_LONG_PRESS:
                 last_action_label = "VLONG";
@@ -340,11 +381,24 @@ void mainScreen(void)
 
         /* Handle finalized multi-click sequences (1..5 clicks) */
         uint8_t clicks = Button_GetMultiClickCount();
-        if (clicks > 0U) {
-            last_clicks = clicks;
-            SleepWake_ResetTimer();
-            Button_ClearMultiClickCount();
+         if (clicks > 0U) {
+        last_clicks = clicks;
+        SleepWake_ResetTimer();
+        Button_ClearMultiClickCount();
+
+        if (Gallery_IsActive()) {
+            if (clicks == 1U)      Gallery_Next();
+            else if (clicks == 2U) Gallery_TogglePause();
+            else if (clicks == 3U) Gallery_Prev();
+        } else if (clicks >= 10U && !SerialRPC_IsActive()) {
+            Gallery_Enter();
         }
+    }
+
+
+
+
+
 
         /* Sleep-wake interrupt handling (for light-sleep mode) */
         if (SleepWake_IsWakeInterruptTriggered()) {
@@ -371,16 +425,23 @@ void mainScreen(void)
                     }
 
                     if (SleepWake_HandleUltraLowPowerWake()) {
+                     if (low_batt_mode) {
+                       PWM_SetDutyCycle(LOW_BATT_BACKLIGHT_PCT);
+                       SleepWake_EnableTimeout(LOW_BATT_TIMEOUT_SEC);
+                      }
+
                         if (Button_IsPressed()) {
                             Button_SetPressedOnWakeup();
                         }
                         if (!SerialRPC_IsActive()) {
+                            Gallery_Exit();
                             displayFullPhotoChunked(0x0);
                             feed_wdg();
                             Delay(1000);
                             LCD_fill_screen(COLOR_BLACK);
                         }
                         SleepWake_ResetTimer();
+
                         break;
                     }
                 }
@@ -398,6 +459,13 @@ void mainScreen(void)
             continue;
         }
 
+
+        if (Gallery_IsActive()) {
+            Gallery_Update();
+        }
+
+
+
         /* Throttle ADC + LCD dashboard to every 150 ms without blocking the loop */
         uint32_t now = Button_GetTicks();
         if ((now - last_ui_ms) >= 150U) {
@@ -406,8 +474,10 @@ void mainScreen(void)
             /* Always keep telemetry fresh (so !STAT returns live readings) */
             VoltageMonitor_UpdateReadings();
 
+
+
             /* Only draw the local dashboard while UART terminal is not owning the screen */
-            if (!SerialRPC_IsActive()) {
+            if (!SerialRPC_IsActive() && !Gallery_IsActive()) {
                 uint8_t  button_cur_state = GPIO_ReadInputDataBit(BUTTON_PIN);
                 uint32_t press_duration   = Button_GetPressDuration();
                 bool     micInput         = (GPIO_ReadInputDataBit(MIC_PIN) == SET);
@@ -415,10 +485,56 @@ void mainScreen(void)
                 bool     battOk           = (g_voltage_readings.batt_mv >= 3400U);
                 bool     swdConn          = SleepWake_IsSWDConnected();
 
-                /* Bottom status bar (y = 120..155) and right-edge button bar (x = 126..127) */
-                LCD_draw_string(0,  120, micInput ? "MIC IN" : "NO MIC", COLOR_YELLOW, COLOR_BLACK, 2);
-                LCD_draw_string(0,  140, battOk   ? "BAT OK" : "BAT LO", battOk ? COLOR_GREEN : COLOR_RED, COLOR_BLACK, 2);
-                LCD_draw_string(78, 140, "CHRG",  isCharging ? COLOR_GREEN : COLOR_RED, COLOR_BLACK, 2);
+        /* Guard against uninitialized 0 mV reading before first ADC sample */
+        bool valid_batt = (g_voltage_readings.batt_mv >= 1500U);
+
+        /* Tier 2: Critical voltage protection (< 3.10 V unplugged) -> warn and force STOP */
+        if (valid_batt && !isCharging && (g_voltage_readings.batt_mv < CRIT_BATT_CUTOFF_MV)) {
+            MosfetPWM_AllOff();
+            Gallery_Exit();
+            PWM_SetDutyCycle(LOW_BATT_BACKLIGHT_PCT);
+            LCD_fill_screen(COLOR_BLACK);
+            LCD_draw_string(10, 56, "LOW BATT!", COLOR_RED, COLOR_BLACK, 2);
+            LCD_draw_string(18, 84, "PLUG IN USB", COLOR_YELLOW, COLOR_BLACK, 1);
+            Delay(1500);
+            SleepWake_EnterUltraLowPower();
+            while (!SleepWake_HandleUltraLowPowerWake()) {
+                SleepWake_EnterUltraLowPower();
+            }
+            /* Re-read battery immediately on next wake before letting user run */
+            VoltageMonitor_UpdateReadings();
+            continue;
+        }
+
+        /* Tier 1: Low-battery saver (<= 5% enter, > 8% or charging exit) */
+        if (isCharging || (valid_batt && g_voltage_readings.batt_percent > LOW_BATT_EXIT_PCT)) {
+            if (low_batt_mode) {
+                low_batt_mode = false;
+                PWM_SetDutyCycle(NORMAL_BACKLIGHT_PCT);
+                SleepWake_EnableTimeout(NORMAL_SLEEP_TIMEOUT_SEC);
+            }
+        } else if (valid_batt && g_voltage_readings.batt_percent <= LOW_BATT_ENTER_PCT) {
+            if (!low_batt_mode) {
+                low_batt_mode = true;
+                MosfetPWM_AllOff();
+                Gallery_Exit();
+                PWM_SetDutyCycle(LOW_BATT_BACKLIGHT_PCT);
+                SleepWake_EnableTimeout(LOW_BATT_TIMEOUT_SEC);
+            }
+        }
+
+
+
+
+                /* Bottom status bar (y = 120..155) — no overlap on y = 140..155 */
+                LCD_draw_string(0, 120, micInput ? "MIC IN" : "NO MIC", COLOR_YELLOW, COLOR_BLACK, 2);
+                if (low_batt_mode) {
+                    LCD_draw_string(0, 140, "LOW BATT! ", COLOR_RED, COLOR_BLACK, 2);
+                } else {
+                    LCD_draw_string(0,  140, battOk ? "BAT OK" : "BAT LO", battOk ? COLOR_GREEN : COLOR_RED, COLOR_BLACK, 2);
+                    LCD_draw_string(78, 140, "CHRG", isCharging ? COLOR_GREEN : COLOR_RED, COLOR_BLACK, 2);
+                }
+
                 LCD_FillRect(126, 0, 2, 160, button_cur_state ? COLOR_BLACK : COLOR_BLUE);
 
                 /* Top telemetry block (y = 0..69, <= 16 chars per line, no icon overlap) */
@@ -446,7 +562,7 @@ void mainScreen(void)
                          (int)t_whole, (int)t_frac);
                 LCD_draw_string(0, 30, line_str, COLOR_CYAN, COLOR_BLACK, 1);
 
-                snprintf(line_str, sizeof(line_str), "ID:%02X%02X%02X-%02X%02X%02X",
+                snprintf(line_str, sizeof(line_str), "LCD ID:%02X%02X%02X-%02X%02X%02X",
                          (unsigned int)spi_rx_data_04[0], (unsigned int)spi_rx_data_04[1], (unsigned int)spi_rx_data_04[2],
                          (unsigned int)spi_rx_data_d3[0], (unsigned int)spi_rx_data_d3[1], (unsigned int)spi_rx_data_d3[2]);
                 LCD_draw_string(0, 40, line_str, COLOR_YELLOW, COLOR_BLACK, 1);
@@ -470,12 +586,17 @@ void mainScreen(void)
                 LCD_draw_string(0, 99, line_str, COLOR_WHITE, COLOR_BLACK, 1);
 
                 LCD_StreamFromFlash(80, 75, 40, 40, 0x0E740);
+                /* Sleep countdown (seconds) or '--' while charging */
+                if (isCharging) {
+                     LCD_draw_string(80, 120, "--", COLOR_GREEN, COLOR_BLACK, 2);
+                } else {
+                     char timeRemainingStr[8];
+                     uint32_t timeRemaining = SleepWake_GetTimeRemaining();
+                     snprintf(timeRemainingStr, sizeof(timeRemainingStr), "%02u", (unsigned int)timeRemaining);
+                    LCD_draw_string(80, 120, timeRemainingStr, COLOR_YELLOW, COLOR_BLACK, 2);
+                }
 
-                /* Sleep countdown (seconds) */
-                char timeRemainingStr[8];
-                uint32_t timeRemaining = SleepWake_GetTimeRemaining();
-                snprintf(timeRemainingStr, sizeof(timeRemainingStr), "%02u", (unsigned int)timeRemaining);
-                LCD_draw_string(80, 120, timeRemainingStr, COLOR_YELLOW, COLOR_BLACK, 2);
+
             }
         }
     }

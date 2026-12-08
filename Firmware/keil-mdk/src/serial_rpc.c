@@ -48,38 +48,34 @@
   #define SRPC_DEBUG_ATTACHED() (((*(volatile uint32_t *)0xE000EDF0UL) & 0x00000001UL) != 0UL)
 #endif
 
-/* Dedicated DMA channels (CH3/4/5 stay exclusively owned by SPI1 LCD & SPI2 Flash) */
+/* Dedicated DMA channels (CH3/4/5 remain exclusively owned by SPI1 LCD & SPI2 Flash) */
 #define SRPC_USART              USART1
 #define SRPC_DMA_RX_CH          DMA_CH1
 #define SRPC_DMA_TX_CH          DMA_CH2
 
-/* DMA & parser buffers */
+/* DMA & state tracking */
 static uint8_t  s_rx_dma_buf[SERIAL_RX_DMA_SIZE];
 static uint8_t  s_tx_dma_buf[SERIAL_TX_DMA_SIZE];
 static char     s_line_buf[SERIAL_LINE_MAX];
-static uint16_t s_rx_read_pos   = 0U;
-static uint8_t  s_line_len      = 0U;
-static bool     s_tx_busy       = false;
-static bool     s_usart_active  = false;
-static bool     s_swd_locked    = false;
-static uint32_t s_boot_tick_ms  = 0U;
-static bool     s_boot_started  = false;
+static uint16_t s_rx_read_pos             = 0U;
+static uint8_t  s_line_len                = 0U;
+static uint8_t  s_garbage_cnt             = 0U;
+static uint32_t s_baudrate                = 115200UL;
+static uint32_t s_boot_tick_ms            = 0U;
+static bool     s_tx_busy                 = false;
+static bool     s_usart_active            = false;
+static bool     s_was_active_before_sleep = false;
+static bool     s_swd_locked              = false;
+static bool     s_boot_started            = false;
 
-/* Auto-scrolling 21x20 terminal buffer (480 bytes total) */
+/* Auto-scrolling 21x20 terminal ring buffer */
 static char     s_term_lines[TERM_ROWS][TERM_COLS + 1U];
 static uint16_t s_term_fg_row[TERM_ROWS];
-static uint8_t  s_term_head     = 0U;   /* Oldest visible row index in ring */
-static uint8_t  s_term_count    = 0U;   /* Number of populated rows (0..TERM_ROWS) */
-static uint16_t s_term_fg       = COLOR_GREEN;
-static uint16_t s_term_bg       = COLOR_BLACK;
+static uint8_t  s_term_head               = 0U;
+static uint8_t  s_term_count              = 0U;
+static uint16_t s_term_fg                 = COLOR_GREEN;
+static uint16_t s_term_bg                 = COLOR_BLACK;
 
-
-static uint32_t s_baudrate = 115200UL;
-static bool s_was_active_before_sleep = false;
-
-
-
-/* Weak hook for MOSFET PWM RPC command (override in your PWM driver) */
 __attribute__((weak))
 bool SerialRPC_OnPwmCommand(uint8_t ch, uint32_t freq_hz, uint8_t duty_pct)
 {
@@ -88,7 +84,7 @@ bool SerialRPC_OnPwmCommand(uint8_t ch, uint32_t freq_hz, uint8_t duty_pct)
 }
 
 /* ============================================================================
- *  DMA-BACKED USART1 LOW-LEVEL TX / RX
+ *  DMA-BACKED USART1 LOW-LEVEL TX / RX & LIFECYCLE
  * ============================================================================ */
 
 void SerialRPC_WaitTxDone(void)
@@ -124,7 +120,6 @@ void SerialRPC_SendString(const char *str)
         len = SERIAL_TX_DMA_SIZE;
     }
 
-    /* Wait for previous TX transfer to complete before reusing s_tx_dma_buf */
     SerialRPC_WaitTxDone();
 
     memcpy(s_tx_dma_buf, str, len);
@@ -139,12 +134,12 @@ void SerialRPC_Init(uint32_t baudrate)
 {
     GPIO_InitType  gpio_init;
     USART_InitType usart_init;
-    s_baudrate = baudrate;
 
     if (baudrate == 0UL)
     {
         baudrate = 115200UL;
     }
+    s_baudrate = baudrate;
 
     /* 1. Enable GPIOA, AFIO, USART1, and DMA clocks */
     RCC_EnableAPB2PeriphClk(RCC_APB2_PERIPH_GPIOA | RCC_APB2_PERIPH_AFIO |
@@ -206,6 +201,7 @@ void SerialRPC_Init(uint32_t baudrate)
 
     s_rx_read_pos = 0U;
     s_line_len    = 0U;
+    s_garbage_cnt = 0U;
     s_tx_busy     = false;
 
     /* 6. Enable USART1 DMA requests, start circular RX DMA, enable USART1 */
@@ -216,6 +212,41 @@ void SerialRPC_Init(uint32_t baudrate)
     s_usart_active = true;
     s_swd_locked   = false;
     SerialRPC_SendString("OK READY\r\n");
+}
+
+void SerialRPC_Suspend(void)
+{
+    s_was_active_before_sleep = s_usart_active;
+    if (!s_usart_active)
+    {
+        return;
+    }
+
+    SerialRPC_WaitTxDone();
+    USART_EnableDMA(SRPC_USART, SRPC_DMA_REQ_RX | SRPC_DMA_REQ_TX, DISABLE);
+    DMA_EnableChannel(SRPC_DMA_RX_CH, DISABLE);
+    DMA_EnableChannel(SRPC_DMA_TX_CH, DISABLE);
+    USART_Enable(SRPC_USART, DISABLE);
+    USART_DeInit(SRPC_USART);
+    RCC_EnableAPB2PeriphClk(RCC_APB2_PERIPH_USART1, DISABLE);
+    s_usart_active = false;
+}
+
+void SerialRPC_Resume(void)
+{
+    if (s_was_active_before_sleep && !s_swd_locked)
+    {
+        s_was_active_before_sleep = false;
+        SerialRPC_Init(s_baudrate);
+    }
+}
+
+void SerialRPC_OnWakeFromSleep(void)
+{
+    /* Never blindly hijack PA13/PA14 on wake; always re-arm a fresh SWD window */
+    s_was_active_before_sleep = false;
+    s_boot_started            = false;
+    s_garbage_cnt             = 0U;
 }
 
 void SerialRPC_ReleaseToSWD(void)
@@ -230,6 +261,7 @@ void SerialRPC_ReleaseToSWD(void)
         DMA_EnableChannel(SRPC_DMA_TX_CH, DISABLE);
         USART_Enable(SRPC_USART, DISABLE);
         USART_DeInit(SRPC_USART);
+        RCC_EnableAPB2PeriphClk(RCC_APB2_PERIPH_USART1, DISABLE);
         s_usart_active = false;
     }
 
@@ -248,6 +280,20 @@ void SerialRPC_ReleaseToSWD(void)
     s_swd_locked = true;
 }
 
+bool SerialRPC_ToggleMode(uint32_t baudrate)
+{
+    if (s_usart_active)
+    {
+        SerialRPC_ReleaseToSWD();
+        return false; /* Now in SWD mode */
+    }
+
+    s_swd_locked  = false;
+    s_garbage_cnt = 0U;
+    SerialRPC_Init(baudrate);
+    return true;      /* Now in UART terminal mode */
+}
+
 bool SerialRPC_IsActive(void)
 {
     return s_usart_active;
@@ -259,6 +305,12 @@ bool SerialRPC_ServiceBootGuard(uint32_t baudrate, uint32_t swd_hold_ms)
     {
         return true;
     }
+
+#if !SERIAL_RPC_AUTO_START
+    (void)baudrate;
+    (void)swd_hold_ms;
+    return false;
+#else
     if (s_swd_locked)
     {
         return false;
@@ -270,20 +322,31 @@ bool SerialRPC_ServiceBootGuard(uint32_t baudrate, uint32_t swd_hold_ms)
         s_boot_started = true;
     }
 
-    /* Keep SWD active if a debugger is attached or user holds PA7 during boot window */
+    /* Hold SWD open while debugger is attached or PA7 is held */
     if (SRPC_DEBUG_ATTACHED() || Button_IsPressed())
     {
         s_boot_tick_ms = Button_GetTicks();
         return false;
     }
 
+#if SERIAL_RPC_REQUIRE_RX_HIGH
+    /* Unplugged / idle SWD bridge leaves PA13 LOW via the 5.1k CC1 pulldown */
+    if (GPIO_ReadInputDataBit(GPIOA, GPIO_PIN_13) == RESET)
+    {
+        s_boot_tick_ms = Button_GetTicks();
+        return false;
+    }
+#endif
+
     if ((Button_GetTicks() - s_boot_tick_ms) >= swd_hold_ms)
     {
+        s_garbage_cnt = 0U;
         SerialRPC_Init(baudrate);
         return true;
     }
 
     return false;
+#endif
 }
 
 /* ============================================================================
@@ -308,7 +371,7 @@ static void term_draw_row(uint8_t screen_row, uint8_t buf_idx)
 #if SERIAL_RPC_USE_HW_SCROLL
 static void term_set_hw_scroll(uint16_t y_offset)
 {
-    uint8_t vscrdef[6] = { 0x00, 0x00, 0x00, NV3029_HEIGHT, 0x00, 0x00 };
+    uint8_t vscrdef[6]  = { 0x00, 0x00, 0x00, NV3029_HEIGHT, 0x00, 0x00 };
     uint8_t vscrsadd[2] = { (uint8_t)(y_offset >> 8), (uint8_t)(y_offset & 0xFFU) };
 
     LCD_cs_low();
@@ -360,7 +423,6 @@ static void term_append_chunk(const char *text, size_t len)
     }
     else
     {
-        /* Ring full: overwrite oldest row and advance head */
         slot        = s_term_head;
         s_term_head = (uint8_t)((s_term_head + 1U) % TERM_ROWS);
         memcpy(s_term_lines[slot], text, len);
@@ -394,7 +456,6 @@ void SerialRPC_TermPrintLine(const char *line)
         return;
     }
 
-    /* Word/column wrap long lines cleanly at TERM_COLS (21 chars) */
     size_t pos = 0U;
     while (pos < len)
     {
@@ -441,7 +502,6 @@ static bool parse_u32(const char **pp, uint32_t *out, int base)
 
 static void handle_rpc_line(const char *cmd_line)
 {
-    /* Strip leading '!' */
     const char *p = skip_spaces(cmd_line + 1);
     char verb[12];
     size_t vlen = 0U;
@@ -590,10 +650,16 @@ bool SerialRPC_Poll(void)
         return false;
     }
 
-    /* Recover silently if noise ever triggers ORE/FE/NE on USART1 */
-    if ((SRPC_USART->STS & 0x000FU) != 0U)
+    /* Framing/noise/overrun error on RX -> strong indicator of SWD traffic or floating wire */
+    uint16_t sts = SRPC_USART->STS;
+    if ((sts & 0x000FU) != 0U)
     {
         (void)SRPC_USART->DAT;
+        if (++s_garbage_cnt >= 8U)
+        {
+            SerialRPC_ReleaseToSWD();
+            return false;
+        }
     }
 
     /* Update TX completion flag cleanly */
@@ -604,27 +670,33 @@ bool SerialRPC_Poll(void)
         s_tx_busy = false;
     }
 
-    /* Compute DMA write head from circular DMA_CH1 remaining counter */
     uint16_t remaining = dma_get_remaining_count(SRPC_DMA_RX_CH);
     uint16_t write_pos = (uint16_t)((SERIAL_RX_DMA_SIZE - remaining) % SERIAL_RX_DMA_SIZE);
 
-    bool got_data = false;
+    bool got_valid_data = false;
 
     while (s_rx_read_pos != write_pos)
     {
-        char c = (char)s_rx_dma_buf[s_rx_read_pos];
+        uint8_t b = s_rx_dma_buf[s_rx_read_pos];
         s_rx_read_pos = (uint16_t)((s_rx_read_pos + 1U) % SERIAL_RX_DMA_SIZE);
-        got_data = true;
 
-        if (c == '\r')
+        /* Drop NUL/BREAK bytes and CR silently without resetting sleep timer */
+        if (b == 0x00U || b == '\r')
         {
             continue;
         }
 
-        if (c == '\n')
+        if (b == '\n')
         {
+            if (s_line_len == 0U)
+            {
+                continue;
+            }
+
             s_line_buf[s_line_len] = '\0';
-            s_line_len = 0U;
+            s_line_len     = 0U;
+            s_garbage_cnt  = 0U;
+            got_valid_data = true;
 
             if (s_line_buf[0] == '!')
             {
@@ -635,40 +707,25 @@ bool SerialRPC_Poll(void)
                 SerialRPC_TermPrintLine(s_line_buf);
             }
         }
-        else if (s_line_len < (SERIAL_LINE_MAX - 1U))
+        else if (b >= 0x20U && b <= 0x7EU)
         {
-            if ((uint8_t)c >= 0x20U && (uint8_t)c <= 0x7EU)
+            s_garbage_cnt  = 0U;
+            got_valid_data = true;
+            if (s_line_len < (SERIAL_LINE_MAX - 1U))
             {
-                s_line_buf[s_line_len++] = c;
+                s_line_buf[s_line_len++] = (char)b;
+            }
+        }
+        else
+        {
+            /* Non-ASCII / binary garbage (typical when SWD clocks hit USART1_RX) */
+            if (++s_garbage_cnt >= 8U)
+            {
+                SerialRPC_ReleaseToSWD();
+                return false;
             }
         }
     }
 
-    return got_data;
-}
-void SerialRPC_Suspend(void)
-{
-    s_was_active_before_sleep = s_usart_active;
-    if (!s_usart_active)
-    {
-        return;
-    }
-
-    SerialRPC_WaitTxDone();
-    USART_EnableDMA(SRPC_USART, SRPC_DMA_REQ_RX | SRPC_DMA_REQ_TX, DISABLE);
-    DMA_EnableChannel(SRPC_DMA_RX_CH, DISABLE);
-    DMA_EnableChannel(SRPC_DMA_TX_CH, DISABLE);
-    USART_Enable(SRPC_USART, DISABLE);
-    USART_DeInit(SRPC_USART);
-    RCC_EnableAPB2PeriphClk(RCC_APB2_PERIPH_USART1, DISABLE);
-    s_usart_active = false;
-}
-
-void SerialRPC_Resume(void)
-{
-    if (s_was_active_before_sleep && !s_swd_locked)
-    {
-        s_was_active_before_sleep = false;
-        SerialRPC_Init(s_baudrate);
-    }
+    return got_valid_data;
 }

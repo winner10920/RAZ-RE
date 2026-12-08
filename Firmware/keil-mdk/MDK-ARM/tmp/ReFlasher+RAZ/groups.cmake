@@ -99,6 +99,7 @@ add_library(Group_USER OBJECT
   "${SOLUTION_ROOT}/../src/iwdg.c"
   "${SOLUTION_ROOT}/../src/serial_rpc.c"
   "${SOLUTION_ROOT}/../src/mosfet_pwm.c"
+  "${SOLUTION_ROOT}/../src/gallery.c"
 )
 target_include_directories(Group_USER PUBLIC
   $<TARGET_PROPERTY:${CONTEXT},INTERFACE_INCLUDE_DIRECTORIES>

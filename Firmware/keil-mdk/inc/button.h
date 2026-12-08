@@ -46,7 +46,7 @@ typedef enum {
 #define BUTTON_LONG_PRESS_MS         500U        /* Hold time to trigger LONG_PRESS live (ms) */
 #define BUTTON_VERY_LONG_PRESS_MS    5000U       /* Hold time to trigger VERY_LONG_PRESS live (ms) */
 #define BUTTON_MULTICLICK_WINDOW_MS  500U        /* Max gap between clicks in a multi-click (ms) */
-#define BUTTON_MULTICLICK_MAX        5U          /* Auto-finalize multi-click at 5 clicks (stock FW) */
+#define BUTTON_MULTICLICK_MAX        10U          /* Auto-finalize multi-click at 5 clicks (stock FW) */
 
 /**
  * @brief Button handler state structure

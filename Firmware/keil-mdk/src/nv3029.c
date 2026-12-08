@@ -18,6 +18,9 @@
 /* Ping-pong halves inside the existing 4096-byte global buffer (0 extra SRAM) */
 #define PINGPONG_CHUNK_BYTES    (BUFFER_SIZE / 2U)  /* 2048 bytes per half */
 
+/* Set to 1 to test polling flash reads if you ever want to isolate SPI2 DMA vs SPI1 DMA */
+#define LCD_STREAM_POLL_FLASH   0
+
 volatile uint16_t peek_value[] = {0,0,0,0,0,0,0,0,0,0,0};
 volatile uint32_t peek_len = 0;
 volatile uint8_t spi_rx_data[4]    = {0, 0, 0, 0};
@@ -25,6 +28,7 @@ volatile uint8_t spi_rx_data_04[4] = {0, 0, 0, 0};
 volatile uint8_t spi_rx_data_d3[4] = {0, 0, 0, 0};
 
 static bool spi1_hw_pins_ready = false;
+static int8_t spi1_mode_state = -1;
 
 /* Standard 5x8 font (ASCII 32-127), 5 bytes per character */
 const uint8_t font5x8[][5] = {
@@ -371,6 +375,7 @@ bool SPI1_tx_dma_mode(const uint8_t* buff, uint16_t len, uint32_t timeout_ms, ui
                        DMA_M2M_DISABLE);
 
     bool ok = dma_wait_complete(DMA_CH3, timeout_ms);
+    while (SPI_I2S_GetStatus(NV3029_SPI, SPI_I2S_TE_FLAG) == RESET) {}
     while (SPI_I2S_GetStatus(NV3029_SPI, SPI_I2S_BUSY_FLAG) == SET) {}
 
     DMA_EnableChannel(DMA_CH3, DISABLE);
@@ -433,16 +438,35 @@ bool SPI1_tx_dma_fill(const uint16_t* pattern, uint32_t total_count, uint32_t ti
     return ok;
 }
 
+static void spi1_write_poll_8bit(const uint8_t* buf, uint16_t len)
+{
+    uint32_t guard;
+    for (uint16_t i = 0; i < len; i++) {
+        guard = 50000U;
+        while ((SPI_I2S_GetStatus(NV3029_SPI, SPI_I2S_TE_FLAG) == RESET) && --guard) {}
+        SPI_I2S_TransmitData(NV3029_SPI, buf[i]);
+    }
+    guard = 50000U;
+    while ((SPI_I2S_GetStatus(NV3029_SPI, SPI_I2S_TE_FLAG) == RESET) && --guard) {}
+    guard = 50000U;
+    while ((SPI_I2S_GetStatus(NV3029_SPI, SPI_I2S_BUSY_FLAG) == SET) && --guard) {}
+}
+
+
 void LCD_SendCommand_DMA(uint8_t cmd)
 {
     LCD_dc_cmd();
-    SPI1_tx_dma(&cmd, 1, 100);
+    spi1_write_poll_8bit(&cmd, 1);
 }
 
 void LCD_SendData_DMA(const uint8_t* data, uint16_t len)
 {
     LCD_dc_data();
-    SPI1_tx_dma(data, len, 100);
+    if (len <= 8U) {
+        spi1_write_poll_8bit(data, len);
+    } else {
+        SPI1_tx_dma(data, len, 100);
+    }
 }
 
 void LCD_SendPixels_DMA(const uint16_t* pixels, uint16_t count)
@@ -451,28 +475,9 @@ void LCD_SendPixels_DMA(const uint16_t* pixels, uint16_t count)
     SPI1_tx_dma_16bit(pixels, count, 100);
 }
 
-void LCD_SetWindow(uint8_t x0, uint8_t y0, uint8_t x1, uint8_t y1)
-{
-    uint8_t data[4];
-
-    spi1_config(false); /* 8-bit mode */
-
-    /* Column addr */
-    LCD_SendCommand_DMA(LCD_CMD_CASET);
-    data[0] = 0x00; data[1] = x0; data[2] = 0x00; data[3] = x1;
-    LCD_SendData_DMA(data, 4);
-
-    /* Row addr */
-    LCD_SendCommand_DMA(LCD_CMD_RASET);
-    data[0] = 0x00; data[1] = y0; data[2] = 0x00; data[3] = y1;
-    LCD_SendData_DMA(data, 4);
-
-    /* Write to RAM */
-    LCD_SendCommand_DMA(LCD_CMD_RAMWR);
-}
-
 void LCD_DrawPixel(uint8_t x, uint8_t y, uint16_t color)
 {
+    spi1_config(false);
     LCD_cs_low();
     LCD_SetWindow(x, y, x, y);
     spi1_config(true);
@@ -483,6 +488,7 @@ void LCD_DrawPixel(uint8_t x, uint8_t y, uint16_t color)
 void LCD_FillRect(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t color)
 {
     uint32_t total_pixels = (uint32_t)w * (uint32_t)h;
+    spi1_config(false);
     LCD_cs_low();
     LCD_SetWindow(x, y, (uint8_t)(x + w - 1U), (uint8_t)(y + h - 1U));
     LCD_dc_data();
@@ -567,15 +573,22 @@ void spi1_pin_init(void)
     GPIO_InitStructure.Pin = NV3029_MOSI_PIN;
     GPIO_InitPeripheral(NV3029_MOSI_GPIO_PORT, &GPIO_InitStructure);
 
-    spi1_hw_pins_ready = true;
+spi1_hw_pins_ready = true;
+spi1_mode_state    = -1; /* Force spi1_config() to re-init SPI1 after sleep/DeInit */
 }
 
 void spi1_config(bool sixteen_bit)
 {
+    int8_t target = sixteen_bit ? 1 : 0;
+    if (spi1_hw_pins_ready &&
+        spi1_mode_state == target &&
+        (NV3029_SPI->CTRL1 & 0x0040U) != 0U) {
+        return;
+    }
     if (!spi1_hw_pins_ready) {
         spi1_pin_init();
     }
-
+    while (SPI_I2S_GetStatus(NV3029_SPI, SPI_I2S_BUSY_FLAG) == SET) {}
     SPI_Enable(NV3029_SPI, DISABLE);
 
     SPI_InitType spi;
@@ -586,12 +599,13 @@ void spi1_config(bool sixteen_bit)
     spi.CLKPOL        = SPI_CLKPOL_HIGH;          /* Mode 3 */
     spi.CLKPHA        = SPI_CLKPHA_SECOND_EDGE;   /* Mode 3 */
     spi.NSS           = SPI_NSS_SOFT;
-    spi.BaudRatePres  = SPI_BR_PRESCALER_4;
+    spi.BaudRatePres  = SPI_BR_PRESCALER_2;       /* 24 MHz (matches stock speed) */
     spi.FirstBit      = SPI_FB_MSB;
     spi.CRCPoly       = 7;
 
     SPI_Init(NV3029_SPI, &spi);
     SPI_Enable(NV3029_SPI, ENABLE);
+    spi1_mode_state = target;
 }
 
 void spi1_init_bitbang(void)
@@ -610,6 +624,7 @@ void spi1_init_bitbang(void)
 
     GPIO_InitStructure.Pin = NV3029_MOSI_PIN;
     GPIO_InitPeripheral(NV3029_MOSI_GPIO_PORT, &GPIO_InitStructure);
+    spi1_mode_state = -1;
 }
 
 /**
@@ -747,7 +762,7 @@ void LCD_init(void)
 void LCD_fill_screen(uint16_t color)
 {
     uint32_t total_pixels = (uint32_t)NV3029_WIDTH * (uint32_t)NV3029_HEIGHT;
-
+    spi1_config(false);
     LCD_cs_low();
     LCD_SetWindow(0, 0, NV3029_WIDTH - 1, NV3029_HEIGHT - 1);
     LCD_dc_data();
@@ -784,34 +799,60 @@ void LCD_draw_char(uint16_t x, uint16_t y, char c, uint16_t color, uint16_t bgco
     LCD_SetWindow((uint8_t)x, (uint8_t)y,
                   (uint8_t)(x + char_width - 1U),
                   (uint8_t)(y + char_height - 1U));
-    spi1_config(true);
     LCD_dc_data();
+
+    uint8_t fg_hi = (uint8_t)(color >> 8);
+    uint8_t fg_lo = (uint8_t)(color & 0xFFU);
+    uint8_t bg_hi = (uint8_t)(bgcolor >> 8);
+    uint8_t bg_lo = (uint8_t)(bgcolor & 0xFFU);
 
     for (uint16_t py = 0; py < char_height; py++) {
         uint8_t row = (uint8_t)(py / scale);
         for (uint16_t px = 0; px < char_width; px++) {
             uint8_t col = (uint8_t)(px / scale);
-            uint16_t pixel_color;
-            if (col >= 5) {
-                pixel_color = bgcolor;
-            } else {
-                uint8_t line = glyph[col];
-                pixel_color = (line & (1U << row)) ? color : bgcolor;
-            }
+            bool set = (col < 5U) && ((glyph[col] & (1U << row)) != 0U);
+
             while (SPI_I2S_GetStatus(NV3029_SPI, SPI_I2S_TE_FLAG) == RESET) {}
-            SPI_I2S_TransmitData(NV3029_SPI, pixel_color);
+            SPI_I2S_TransmitData(NV3029_SPI, set ? fg_hi : bg_hi);
+            while (SPI_I2S_GetStatus(NV3029_SPI, SPI_I2S_TE_FLAG) == RESET) {}
+            SPI_I2S_TransmitData(NV3029_SPI, set ? fg_lo : bg_lo);
         }
     }
 
+    while (SPI_I2S_GetStatus(NV3029_SPI, SPI_I2S_TE_FLAG) == RESET) {}
     while (SPI_I2S_GetStatus(NV3029_SPI, SPI_I2S_BUSY_FLAG) == SET) {}
 }
 
+
+
+void LCD_SetWindow(uint8_t x0, uint8_t y0, uint8_t x1, uint8_t y1)
+{
+    uint8_t data[4];
+
+    /* Safety guard: switch back to 8-bit with CS HIGH if previous call used 16-bit */
+    if (spi1_mode_state != 0) {
+        LCD_cs_high();
+        spi1_config(false);
+        LCD_cs_low();
+    }
+
+    LCD_SendCommand_DMA(LCD_CMD_CASET);
+    data[0] = 0x00; data[1] = x0; data[2] = 0x00; data[3] = x1;
+    LCD_SendData_DMA(data, 4);
+
+    LCD_SendCommand_DMA(LCD_CMD_RASET);
+    data[0] = 0x00; data[1] = y0; data[2] = 0x00; data[3] = y1;
+    LCD_SendData_DMA(data, 4);
+
+    LCD_SendCommand_DMA(LCD_CMD_RAMWR);
+}
 
 void LCD_draw_string(uint16_t x, uint16_t y, const char* s, uint16_t color, uint16_t bgcolor, uint8_t scale)
 {
     if (scale == 0) scale = 1;
     if (s == NULL) return;
 
+    spi1_config(false);
     LCD_cs_low();
     uint16_t cx = x;
     for (size_t i = 0; s[i] != '\0'; ++i) {
@@ -913,6 +954,18 @@ void LCD_flash_dma_init(void)
     DMA_RequestRemap(DMA_REMAP_SPI2_TX, DMA, DMA_CH5, ENABLE);
 }
 
+/* Wait for SPI2 idle, drain any queued RNE bytes, and clear OVR (DAT then STS read) */
+static void spi2_flush_rx_ovr(void)
+{
+    while (SPI_I2S_GetStatus(sFLASH_SPI, SPI_I2S_BUSY_FLAG) == SET) {}
+    while (SPI_I2S_GetStatus(sFLASH_SPI, SPI_I2S_RNE_FLAG) == SET) {
+        (void)SPI_I2S_ReceiveData(sFLASH_SPI);
+    }
+    (void)SPI_I2S_ReceiveData(sFLASH_SPI);
+    (void)SPI_I2S_GetStatus(sFLASH_SPI, SPI_I2S_RNE_FLAG);
+}
+
+
 /**
  * @brief Stream an RGB565 (big-endian) image directly from SPI2 flash to an LCD window
  *        using 3-channel ping-pong DMA (mirrors stock FUN_08001948).
@@ -931,143 +984,90 @@ bool LCD_StreamFromFlash(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint32_t fl
         return true;
     }
 
-    uint8_t* pingpong[2] = { &buffer[0], &buffer[PINGPONG_CHUNK_BYTES] };
-    uint32_t bytes_queued = 0U;
-    uint8_t  bank = 0U;
-    bool     ok = true;
-
-    /* Ensure DMA request remaps are active */
-    DMA_RequestRemap(DMA_REMAP_SPI1_TX, DMA, DMA_CH3, ENABLE);
-    DMA_RequestRemap(DMA_REMAP_SPI2_RX, DMA, DMA_CH4, ENABLE);
-    DMA_RequestRemap(DMA_REMAP_SPI2_TX, DMA, DMA_CH5, ENABLE);
-
-    /* 1. Open one continuous flash READ (CS stays LOW for the entire image) */
-    sFLASH_StartReadSequence(flash_addr);
-    while (SPI_I2S_GetStatus(sFLASH_SPI, SPI_I2S_BUSY_FLAG) == SET) {}
-    (void)SPI_I2S_ReceiveData(sFLASH_SPI); /* Drain any stale RNE before DMA */
-
-    /* 2. Open LCD write window in 8-bit mode (big-endian RGB565 streams natively) */
+    /* Switch SPI1 to 8-bit BEFORE pulling LCD CS low (prevents SCLK glitch) */
+    spi1_config(false);
     LCD_cs_low();
     LCD_SetWindow(x, y, (uint8_t)(x + w - 1U), (uint8_t)(y + h - 1U));
     LCD_dc_data();
-    /* LCD_SetWindow() already left SPI1 enabled in 8-bit mode */
 
-    /* 3. Pre-configure all 3 DMA channels once for 8-bit transfers */
-    uint16_t chunk_len = (total_bytes > PINGPONG_CHUNK_BYTES)
-                         ? (uint16_t)PINGPONG_CHUNK_BYTES
-                         : (uint16_t)total_bytes;
+    uint32_t offset = 0U;
+    bool ok = true;
 
-    /* CH4: SPI2_RX -> pingpong[bank] */
-    dma_prepare_transfer(DMA_CH4,
-                         (uint32_t)&sFLASH_SPI->DAT,
-                         (uint32_t)pingpong[0],
-                         chunk_len,
-                         DMA_DIR_PERIPH_SRC,
-                         DMA_PERIPH_INC_DISABLE,
-                         DMA_MEM_INC_ENABLE,
-                         DMA_PERIPH_DATA_SIZE_BYTE,
-                         DMA_MemoryDataSize_Byte,
-                         DMA_MODE_NORMAL,
-                         DMA_PRIORITY_HIGH,
-                         DMA_M2M_DISABLE);
+    while (offset < total_bytes) {
+        uint32_t rem = total_bytes - offset;
+        uint16_t chunk_len = (rem > BUFFER_SIZE) ? (uint16_t)BUFFER_SIZE : (uint16_t)rem;
 
-    /* CH5: &spi2_dummy_tx (fixed addr) -> SPI2_TX */
-    dma_prepare_transfer(DMA_CH5,
-                         (uint32_t)&sFLASH_SPI->DAT,
-                         (uint32_t)&spi2_dummy_tx,
-                         chunk_len,
-                         DMA_DIR_PERIPH_DST,
-                         DMA_PERIPH_INC_DISABLE,
-                         DMA_MEM_INC_DISABLE,
-                         DMA_PERIPH_DATA_SIZE_BYTE,
-                         DMA_MemoryDataSize_Byte,
-                         DMA_MODE_NORMAL,
-                         DMA_PRIORITY_HIGH,
-                         DMA_M2M_DISABLE);
+#if LCD_STREAM_POLL_FLASH
+        sFLASH_ReadBuffer(buffer, flash_addr + offset, chunk_len);
+#else
+        /* 1. Read chunk_len bytes from SPI2 Flash with clean CS framing */
+        DMA_RequestRemap(DMA_REMAP_SPI2_RX, DMA, DMA_CH4, ENABLE);
+        DMA_RequestRemap(DMA_REMAP_SPI2_TX, DMA, DMA_CH5, ENABLE);
+        spi2_flush_rx_ovr();
 
-    /* CH3: pingpong[bank] -> SPI1_TX */
-    dma_prepare_transfer(DMA_CH3,
-                         (uint32_t)&NV3029_SPI->DAT,
-                         (uint32_t)pingpong[0],
-                         chunk_len,
-                         DMA_DIR_PERIPH_DST,
-                         DMA_PERIPH_INC_DISABLE,
-                         DMA_MEM_INC_ENABLE,
-                         DMA_PERIPH_DATA_SIZE_BYTE,
-                         DMA_MemoryDataSize_Byte,
-                         DMA_MODE_NORMAL,
-                         DMA_PRIORITY_HIGH,
-                         DMA_M2M_DISABLE);
+        sFLASH_StartReadSequence(flash_addr + offset);
+        spi2_flush_rx_ovr();
 
-    /* Enable DMA requests on both SPI peripherals */
-    SPI_I2S_EnableDma(sFLASH_SPI, SPI_I2S_DMA_RX, ENABLE);
-    SPI_I2S_EnableDma(sFLASH_SPI, SPI_I2S_DMA_TX, ENABLE);
-    SPI_I2S_EnableDma(NV3029_SPI, SPI_I2S_DMA_TX, ENABLE);
+        dma_prepare_transfer(DMA_CH4,
+                             (uint32_t)&sFLASH_SPI->DAT,
+                             (uint32_t)buffer,
+                             chunk_len,
+                             DMA_DIR_PERIPH_SRC,
+                             DMA_PERIPH_INC_DISABLE,
+                             DMA_MEM_INC_ENABLE,
+                             DMA_PERIPH_DATA_SIZE_BYTE,
+                             DMA_MemoryDataSize_Byte,
+                             DMA_MODE_NORMAL,
+                             DMA_PRIORITY_VERY_HIGH,
+                             DMA_M2M_DISABLE);
 
-    /* 4. Prime Chunk 0: Flash -> pingpong[0] (always arm RX CH4 before TX CH5) */
-    DMA_EnableChannel(DMA_CH4, ENABLE);
-    DMA_EnableChannel(DMA_CH5, ENABLE);
+        dma_prepare_transfer(DMA_CH5,
+                             (uint32_t)&sFLASH_SPI->DAT,
+                             (uint32_t)&spi2_dummy_tx,
+                             chunk_len,
+                             DMA_DIR_PERIPH_DST,
+                             DMA_PERIPH_INC_DISABLE,
+                             DMA_MEM_INC_DISABLE,
+                             DMA_PERIPH_DATA_SIZE_BYTE,
+                             DMA_MemoryDataSize_Byte,
+                             DMA_MODE_NORMAL,
+                             DMA_PRIORITY_MEDIUM,
+                             DMA_M2M_DISABLE);
 
-    /* 5. Overlapped ping-pong streaming loop */
-    while (1) {
-        /* Wait for current Flash RX chunk into pingpong[bank] to finish */
+        /* Arm DMA channels BEFORE enabling SPI2 DMA requests */
+        DMA_EnableChannel(DMA_CH4, ENABLE);
+        SPI_I2S_EnableDma(sFLASH_SPI, SPI_I2S_DMA_RX, ENABLE);
+        DMA_EnableChannel(DMA_CH5, ENABLE);
+        SPI_I2S_EnableDma(sFLASH_SPI, SPI_I2S_DMA_TX, ENABLE);
+
         if (!dma_wait_complete(DMA_CH4, 500)) {
             ok = false;
-            break;
         }
+        while (SPI_I2S_GetStatus(sFLASH_SPI, SPI_I2S_BUSY_FLAG) == SET) {}
+
         DMA_EnableChannel(DMA_CH5, DISABLE);
         DMA_EnableChannel(DMA_CH4, DISABLE);
+        SPI_I2S_EnableDma(sFLASH_SPI, SPI_I2S_DMA_TX, DISABLE);
+        SPI_I2S_EnableDma(sFLASH_SPI, SPI_I2S_DMA_RX, DISABLE);
+        DMA_ClearFlag(DMA_FLAG_TC4 | DMA_FLAG_HT4 | DMA_FLAG_TE4 |
+                      DMA_FLAG_TC5 | DMA_FLAG_HT5 | DMA_FLAG_TE5, DMA);
+        spi2_flush_rx_ovr();
+        sFLASH_CS_HIGH();
+        if (!ok) break;
+#endif
 
-        /* Kick off LCD TX (CH3) from pingpong[bank] */
-        dma_reload_and_start(DMA_CH3, (uint32_t)pingpong[bank], chunk_len);
-
-        bytes_queued += chunk_len;
-        if (bytes_queued >= total_bytes) {
-            break;
-        }
-
-        /* Compute next chunk size and flip bank */
-        uint32_t remaining = total_bytes - bytes_queued;
-        chunk_len = (remaining > PINGPONG_CHUNK_BYTES)
-                    ? (uint16_t)PINGPONG_CHUNK_BYTES
-                    : (uint16_t)remaining;
-        bank ^= 1U;
-
-        /* Start next Flash read into pingpong[bank] IN PARALLEL with LCD TX */
-        dma_reload_and_start(DMA_CH4, (uint32_t)pingpong[bank], chunk_len);
-        dma_reload_and_start(DMA_CH5, (uint32_t)&spi2_dummy_tx, chunk_len);
-
-        /* Wait for previous LCD TX chunk to finish before looping back to reuse CH3 */
-        if (!dma_wait_complete(DMA_CH3, 500)) {
+        /* 2. Stream chunk_len bytes to NV3029 LCD via SPI1 TX DMA */
+        if (!SPI1_tx_dma(buffer, chunk_len, 500)) {
             ok = false;
             break;
         }
+
+        offset += chunk_len;
     }
 
-    /* 6. Drain final LCD TX chunk and wait for both SPI shift registers to finish */
-    if (ok) {
-        ok = dma_wait_complete(DMA_CH3, 500);
-    }
-    while (SPI_I2S_GetStatus(NV3029_SPI, SPI_I2S_BUSY_FLAG) == SET) {}
-    while (SPI_I2S_GetStatus(sFLASH_SPI, SPI_I2S_BUSY_FLAG) == SET) {}
-
-    /* 7. Clean teardown so polling sFLASH_* and other LCD helpers work cleanly */
-    DMA_EnableChannel(DMA_CH3, DISABLE);
-    DMA_EnableChannel(DMA_CH4, DISABLE);
-    DMA_EnableChannel(DMA_CH5, DISABLE);
-    SPI_I2S_EnableDma(NV3029_SPI, SPI_I2S_DMA_TX, DISABLE);
-    SPI_I2S_EnableDma(sFLASH_SPI, SPI_I2S_DMA_RX, DISABLE);
-    SPI_I2S_EnableDma(sFLASH_SPI, SPI_I2S_DMA_TX, DISABLE);
-    DMA_ClearFlag(DMA_FLAG_TC3 | DMA_FLAG_HT3 | DMA_FLAG_TE3 |
-                  DMA_FLAG_TC4 | DMA_FLAG_HT4 | DMA_FLAG_TE4 |
-                  DMA_FLAG_TC5 | DMA_FLAG_HT5 | DMA_FLAG_TE5, DMA);
-    (void)SPI_I2S_ReceiveData(sFLASH_SPI);
-
-    sFLASH_CS_HIGH();
     LCD_cs_high();
     return ok;
 }
-
 void displayPhoto(uint32_t addr, uint32_t byteCount)
 {
     (void)byteCount;
@@ -1118,9 +1118,7 @@ void LCD_flash_read_async(uint32_t flash_addr, uint16_t byte_count, uint8_t* des
 
     /* 1. Start flash READ stream (CS stays LOW, 0x03 + 24-bit addr) */
     sFLASH_StartReadSequence(flash_addr);
-    while (SPI_I2S_GetStatus(sFLASH_SPI, SPI_I2S_BUSY_FLAG) == SET) {}
-    (void)SPI_I2S_ReceiveData(sFLASH_SPI); /* Drain stale RNE without consuming byte 0 */
-
+    spi2_flush_rx_ovr();
     /* 2. Enable SPI2 DMA requests for both RX and TX */
     SPI_I2S_EnableDma(sFLASH_SPI, SPI_I2S_DMA_RX, ENABLE);
     SPI_I2S_EnableDma(sFLASH_SPI, SPI_I2S_DMA_TX, ENABLE);

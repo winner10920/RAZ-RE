@@ -1,0 +1,1 @@
+ cbuild ./keil-mdk/MDK-ARM/ReFlasher.csolution.yml --active RAZ --packs

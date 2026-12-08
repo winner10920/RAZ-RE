@@ -55,6 +55,7 @@
 #define SW_BATT_DIV_PIN     GPIO_PIN_12  /* Q5 (H311) high-side switch for PB2 battery divider */
 #define SW_CHRG_PORT        GPIOB
 #define SW_CHRG_PIN         GPIO_PIN_1
+#define SW_CHRG_EXTI        EXTI_LINE1  /* PB1 (active-LOW charger plug-in) */
 #define SW_ISET_PORT        GPIOB
 #define SW_ISET_PIN         GPIO_PIN_0
 #define SW_BL_PORT          GPIOA
@@ -158,7 +159,7 @@ static void sleep_set_swclk_wake(bool enable)
     EXTI_InitStruct(&exti_init);
     exti_init.EXTI_Line    = SW_SWCLK_EXTI;
     exti_init.EXTI_Mode    = EXTI_Mode_Interrupt;
-    exti_init.EXTI_Trigger = EXTI_Trigger_Rising;
+    exti_init.EXTI_Trigger = EXTI_Trigger_Rising_Falling;
     exti_init.EXTI_LineCmd = enable ? ENABLE : DISABLE;
     EXTI_InitPeripheral(&exti_init);
 
@@ -337,6 +338,17 @@ void SleepWake_InitExternalInterrupts(void)
     exti_init.EXTI_Trigger = EXTI_Trigger_Rising;
     exti_init.EXTI_LineCmd = ENABLE;
     EXTI_InitPeripheral(&exti_init);
+    GPIO_ConfigEXTILine(GPIOB_PORT_SOURCE, GPIO_PIN_SOURCE1);
+    EXTI_ClrITPendBit(SW_BUTTON_EXTI | SW_MIC_EXTI | SW_CHRG_EXTI);
+
+    /* PB1 CHRG: falling edge wakes from STOP when USB-C charging starts */
+    exti_init.EXTI_Line    = SW_CHRG_EXTI;
+    exti_init.EXTI_Trigger = EXTI_Trigger_Falling;
+    exti_init.EXTI_LineCmd = ENABLE;
+    EXTI_InitPeripheral(&exti_init);
+
+    NVIC_SetPriority(EXTI0_1_IRQn, 2);
+    NVIC_EnableIRQ(EXTI0_1_IRQn);
 
     /* Keep SWCLK EXTI14 disabled during normal run mode */
     sleep_set_swclk_wake(false);
@@ -363,10 +375,16 @@ void SleepWake_DisableExternalInterrupts(void)
     exti_init.EXTI_Trigger = EXTI_Trigger_Rising;
     EXTI_InitPeripheral(&exti_init);
 
+    exti_init.EXTI_Line    = SW_CHRG_EXTI;
+    exti_init.EXTI_Trigger = EXTI_Trigger_Falling;
+    EXTI_InitPeripheral(&exti_init);
+
     sleep_set_swclk_wake(false);
 
     NVIC_DisableIRQ(EXTI2_3_IRQn);
     NVIC_DisableIRQ(EXTI4_15_IRQn);
+    NVIC_DisableIRQ(EXTI0_1_IRQn);
+
 }
 
 void SleepWake_EnableExternalInterrupts(void)
@@ -486,6 +504,18 @@ void SleepWake_WakeUp(void)
     g_last_activity_ms = Button_GetTicks();
 }
 
+void EXTI0_1_IRQHandler(void)
+{
+    if (EXTI_GetITStatus(SW_CHRG_EXTI) != RESET)
+    {
+        g_wake_interrupt_triggered = true;
+        EXTI_ClrITPendBit(SW_CHRG_EXTI);
+    }
+}
+
+
+
+
 /**
  * @brief EXTI2_3 IRQ Handler (MIC_PIN on PA3 / EXTI3)
  */
@@ -518,17 +548,16 @@ void EXTI4_15_IRQHandler(void)
         g_wake_interrupt_triggered = true;
         EXTI_ClrITPendBit(SW_BUTTON_EXTI);
     }
-
 #if SLEEPWAKE_ALLOW_SWCLK_WAKE
     if (EXTI_GetITStatus(SW_SWCLK_EXTI) != RESET)
     {
-        g_swd_wake_triggered       = true;
-        g_wake_interrupt_triggered = true;
-        /* Immediately mask EXTI14 so subsequent SWD clock edges do not spam the ISR */
+        g_swd_wake_triggered = true;
+        /* Mask EXTI14 immediately so subsequent SWD clock edges never spam the ISR */
         EXTI->IMASK &= ~SW_SWCLK_EXTI;
         EXTI_ClrITPendBit(SW_SWCLK_EXTI);
     }
 #endif
+
 }
 
 /**
@@ -682,7 +711,9 @@ void SleepWake_EnterUltraLowPower(void)
     g_wake_interrupt_triggered = false;
     g_lptim_wake_triggered     = false;
     g_swd_wake_triggered       = false;
-    EXTI_ClrITPendBit(SW_BUTTON_EXTI | SW_MIC_EXTI | SW_SWCLK_EXTI | SW_LPTIM_EXTI);
+    //EXTI_ClrITPendBit(SW_BUTTON_EXTI | SW_MIC_EXTI | SW_SWCLK_EXTI | SW_LPTIM_EXTI);
+    EXTI_ClrITPendBit(SW_BUTTON_EXTI | SW_MIC_EXTI | SW_CHRG_EXTI | SW_SWCLK_EXTI | SW_LPTIM_EXTI);
+
 
     /* Probe physical PA13/PA14 (now that USART1 is suspended) and optional charger pin */
     bool block_deep_stop = SleepWake_IsSWDConnected();
@@ -696,12 +727,15 @@ void SleepWake_EnterUltraLowPower(void)
     if (block_deep_stop)
     {
         /* ==================================================================
-         * RAIL-OFF LIGHT SLEEP (Debugger / Powered Host Attached):
-         * LCD, Flash rail, Backlight, ADC, Q5 divider, and MOSFETs stay OFF,
-         * while AF0 SWD + HCLK remain live for instant remote reflashing.
+         * HEADLESS SWD-READY SLEEP (Programmer Attached, Screen/Rails OFF):
+         * Set DBG_CTRL.SLEEP (bit 0) so HCLK/AHB-AP stays live for SWD during WFI.
          * ================================================================== */
         sleep_config_swd_pins_af0();
         sleep_set_swclk_wake(false);
+        RCC_EnableAPB1PeriphClk(RCC_APB1_PERIPH_PWR, ENABLE);
+        SW_DBG_CTRL |= (1UL << 0);   /* DBG_CTRL.SLEEP = 1 (keep SWD live in WFI) */
+        RCC_EnableAPB1PeriphClk(RCC_APB1_PERIPH_PWR, DISABLE);
+
         sleep_feed_watchdog();
         SCB->SCR &= ~SCB_SCR_SLEEPDEEP_Msk;
         __DSB();
@@ -710,28 +744,19 @@ void SleepWake_EnterUltraLowPower(void)
         return;
     }
 
-    /* ======================================================================
-     * TRUE ULTRA-LOW-POWER STOP MODE (Standalone Battery):
-     * PA13/PA14 remain INPUT + NO_PULL (0 uA pull-up bleed into 5.1k Rd).
-     * Wakes on Button (EXTI7), Mic (EXTI3), SWCLK pulse (EXTI14), or LPTIM.
-     * ====================================================================== */
+    /* TRUE ULTRA-LOW-POWER STOP MODE (Standalone Battery) */
     sleep_set_swclk_wake(true);
-
     RCC_EnableAPB1PeriphClk(RCC_APB1_PERIPH_PWR, ENABLE);
-
-    if (g_debug_mode)
-    {
-        SW_DBG_CTRL |= (1UL << 1);   /* DBG_CTRL.STOP = 1 */
-    }
-    else
-    {
-        SW_DBG_CTRL &= ~(1UL << 1);  /* DBG_CTRL.STOP = 0 (lowest current) */
+    if (g_debug_mode) {
+        SW_DBG_CTRL |= (1UL << 1) | (1UL << 0);
+    } else {
+        SW_DBG_CTRL &= ~0x03UL; /* Clear SLEEP & STOP debug bits for lowest uA */
     }
 
     while (1)
     {
         g_lptim_wake_triggered = false;
-        EXTI_ClrITPendBit(SW_BUTTON_EXTI | SW_MIC_EXTI | SW_SWCLK_EXTI | SW_LPTIM_EXTI);
+        EXTI_ClrITPendBit(SW_BUTTON_EXTI | SW_MIC_EXTI | SW_CHRG_EXTI | SW_SWCLK_EXTI | SW_LPTIM_EXTI);
         sleep_feed_watchdog();
 
         PWR_EnterSTOPMode(PWR_PDEntry_WFI);
@@ -739,7 +764,6 @@ void SleepWake_EnterUltraLowPower(void)
         /* ===== EXECUTION RESUMES HERE ON 8 MHz HSI ===== */
         sleep_feed_watchdog();
 
-        /* Exit STOP loop on a real user/host wake; otherwise re-enter STOP after LPTIM WDG kick */
         if (g_wake_interrupt_triggered || g_swd_wake_triggered ||
             ((SW_DHCSR_VAL & SW_DHCSR_DEBUGEN) != 0UL))
         {
@@ -748,13 +772,28 @@ void SleepWake_EnterUltraLowPower(void)
     }
 
     sleep_set_swclk_wake(false);
-
-    /* Disable PWR clock immediately so it never conflicts with LCD DMA (AHB/APB1) */
-    RCC_EnableAPB1PeriphClk(RCC_APB1_PERIPH_PWR, DISABLE);
     SCB->SCR &= ~SCB_SCR_SLEEPDEEP_Msk;
 
     /* Restore 48 MHz PLL from 8 MHz HSI */
     SleepWake_RestoreSystemClock();
+
+    /* Headless SWD wake from STOP: restore AF0 SWD + DBG_SLEEP, keep LCD/Flash OFF */
+    if (g_swd_wake_triggered && !g_wake_interrupt_triggered)
+    {
+        g_swd_wake_triggered = false;
+        sleep_config_swd_pins_af0();
+        SW_DBG_CTRL |= (1UL << 0); /* Keep SWD/AHB-AP accessible during WFI */
+        RCC_EnableAPB1PeriphClk(RCC_APB1_PERIPH_PWR, DISABLE);
+        sleep_feed_watchdog();
+        __DSB();
+        __WFI();
+        sleep_feed_watchdog();
+        return;
+    }
+
+    RCC_EnableAPB1PeriphClk(RCC_APB1_PERIPH_PWR, DISABLE);
+
+
 }
 
 /**
@@ -768,34 +807,24 @@ bool SleepWake_HandleUltraLowPowerWake(void)
         return true;
     }
 
-    /* Button, Mic, SWCLK pulse, or active debugger attach -> restore full power */
-    if (g_wake_interrupt_triggered || g_swd_wake_triggered ||
-        ((SW_DHCSR_VAL & SW_DHCSR_DEBUGEN) != 0UL))
+    /* Only Button (PA7), Mic (PA3), or Charger (PB1) wakes the full display */
+    if (g_wake_interrupt_triggered)
     {
-        bool swd_wake = g_swd_wake_triggered;
         sleep_feed_watchdog();
         SleepWake_RestoreFullPower();
         g_wake_interrupt_triggered = false;
         g_lptim_wake_triggered     = false;
         g_swd_wake_triggered       = false;
-
-        if (swd_wake)
-        {
-            SleepWake_ResetTimer();
-        }
         return true;
     }
 
-    /* Periodic LPTIM wake (from Rail-Off Light Sleep): feed IWDG and re-sleep */
-    if (g_lptim_wake_triggered)
-    {
-        g_lptim_wake_triggered = false;
-        sleep_feed_watchdog();
-        return false;
-    }
-
+    /* LPTIM or headless SWD wake: feed IWDG and loop back into SleepWake_EnterUltraLowPower() */
+    g_lptim_wake_triggered = false;
+    g_swd_wake_triggered   = false;
+    sleep_feed_watchdog();
     return false;
 }
+
 
 /**
  * @brief Restore full active hardware without recursively resetting SleepWake settings
@@ -875,7 +904,8 @@ void SleepWake_RestoreFullPower(void)
     SleepWake_InitExternalInterrupts();
 
     /* 5. Resume USART1 DMA if it was active before sleep */
-    SerialRPC_Resume();
+    /* 5. Always re-arm the SWD safety window on wake instead of immediately claiming PA13/PA14 */
+    SerialRPC_OnWakeFromSleep();
 
     g_is_ultra_low_power = false;
     g_is_sleeping        = false;

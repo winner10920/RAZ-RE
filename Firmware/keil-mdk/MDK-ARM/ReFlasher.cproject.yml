@@ -105,4 +105,5 @@ project:
         - file: ../src/iwdg.c
         - file: ../src/serial_rpc.c
         - file: ../src/mosfet_pwm.c
+        - file: ../src/gallery.c
 
