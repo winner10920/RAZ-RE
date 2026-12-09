@@ -41,6 +41,20 @@ extern "C" {
 #define SERIAL_TX_DMA_SIZE          128U
 #define SERIAL_LINE_MAX             80U
 
+bool SerialRPC_ServiceAuto2Wire(uint32_t baudrate, uint32_t swd_hold_ms, bool enable);
+
+typedef enum {
+    SRPC_WIRE_OFF = 0,
+    SRPC_WIRE_2WIRE,
+    SRPC_WIRE_1W_PA13,
+    SRPC_WIRE_1W_PA14
+} SerialWireMode_t;
+
+
+void             SerialRPC_InitOneWire(uint32_t baudrate, bool use_pa14);
+bool             SerialRPC_ServiceOneWire(uint32_t baudrate, bool enable);
+SerialWireMode_t SerialRPC_GetWireMode(void);
+
 void SerialRPC_Init(uint32_t baudrate);
 bool SerialRPC_ServiceBootGuard(uint32_t baudrate, uint32_t swd_hold_ms);
 void SerialRPC_ReleaseToSWD(void);

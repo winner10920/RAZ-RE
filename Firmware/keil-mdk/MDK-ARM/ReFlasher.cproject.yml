@@ -20,7 +20,6 @@ project:
       define:
         - N32G031
         - USE_STDPERIPH_DRIVER
-        - USE_FULL_ASSERT
         - __MICROLIB
       define-asm:
         - __MICROLIB
@@ -106,4 +105,5 @@ project:
         - file: ../src/serial_rpc.c
         - file: ../src/mosfet_pwm.c
         - file: ../src/gallery.c
+        - file: ../src/settings.c
 

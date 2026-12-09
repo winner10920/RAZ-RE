@@ -55,6 +55,7 @@
 #include "serial_rpc.h"
 #include "mosfet_pwm.h"
 #include "gallery.h"
+#include "settings.h"
 
 /* Set from debugger to switch modes:
  *   1 = mainScreen() (live ADC/status display + USART1 RPC terminal)
@@ -71,6 +72,11 @@ volatile bool FlashID_error = false;
 
 /* Ping-pong DMA streaming buffer used by nv3029.c (LCD_StreamFromFlash) */
 uint8_t buffer[BUFFER_SIZE] = {0};
+
+
+volatile RtcSyncMailbox_t g_rtc_sync = {
+    0x53435452UL, 0x21434E59UL, 26U, 12U, 8U, 0U, 0U, 0U, 2U, 0U
+};
 
 /*
  * Board GPIO Map (verified against stock XD0011V5 firmware)
@@ -116,106 +122,98 @@ static void feed_wdg(void)
     }
 }
 
-/**
- * @brief Initialize RTC peripheral
- * Checks if RTC is already initialized, configures clock source (LSI), and sets up RTC prescalers.
- */
+
+
+bool rtcSetDateTime(uint8_t year, uint8_t month, uint8_t day,
+                    uint8_t hour, uint8_t min, uint8_t sec, uint8_t weekday)
+{
+    RTC_InitType init;
+    RTC_DateType date;
+    RTC_TimeType time;
+    ErrorStatus  st;
+
+    if (month < 1U || month > 12U) month = 1U;
+    if (day   < 1U || day   > 31U) day   = 1U;
+    if (hour  > 23U)               hour  = 0U;
+    if (min   > 59U)               min   = 0U;
+    if (sec   > 59U)               sec   = 0U;
+    if (weekday < 1U || weekday > 7U) weekday = 1U;
+
+    RCC_EnableAPB1PeriphClk(RCC_APB1_PERIPH_PWR, ENABLE);
+
+    init.RTC_AsynchPrediv = 99U;   /* 30 kHz LSI / (99+1) / (299+1) = 1 Hz */
+    init.RTC_SynchPrediv  = 299U;
+    init.RTC_HourFormat   = RTC_24HOUR_FORMAT;
+
+    date.Year    = year;
+    date.Month   = month;
+    date.Date    = day;
+    date.WeekDay = weekday;
+
+    time.Hours   = hour;
+    time.Minutes = min;
+    time.Seconds = sec;
+    time.H12     = RTC_AM_H12;
+
+    /* Clear BYPS before updating so RTC_ConfigCalendar() waits for shadow sync */
+    RTC_EnableWriteProtection(DISABLE);
+    RTC_EnableBypassShadow(DISABLE);
+
+    /* Only rewrite RTC->PRE / CTRL if prescaler isn't already set to 99 / 299 */
+    bool pre_ok = ((RTC->PRE & 0x007F7FFFUL) == ((99UL << 16) | 299UL));
+    st = RTC_ConfigCalendar(RTC_FORMAT_BIN, pre_ok ? NULL : &init, &date, &time, DISABLE);
+
+    /* Re-enable shadow bypass so STOP-mode wakes never stall reads */
+    RTC_EnableWriteProtection(DISABLE);
+    RTC_EnableBypassShadow(ENABLE);
+    RTC_EnableWriteProtection(ENABLE);
+
+    RCC_EnableAPB1PeriphClk(RCC_APB1_PERIPH_PWR, DISABLE);
+    return (st == SUCCESS);
+}
+void rtcGetDateTime(uint8_t *year, uint8_t *month, uint8_t *day,
+                    uint8_t *hour, uint8_t *min, uint8_t *sec)
+{
+    RTC_TimeType t;
+    RTC_DateType d;
+
+    /* Always read Time first, then Date to keep shadow lock consistent */
+    RTC_GetTime(RTC_FORMAT_BIN, &t);
+    RTC_GetDate(RTC_FORMAT_BIN, &d);
+
+    if (year)  *year  = d.Year;
+    if (month) *month = d.Month;
+    if (day)   *day   = d.Date;
+    if (hour)  *hour  = t.Hours;
+    if (min)   *min   = t.Minutes;
+    if (sec)   *sec   = t.Seconds;
+}
 void rtcSetup(void)
 {
-    RTC_InitType RTC_InitStructure;
-    RTC_TimeType RTC_TimeStructure;
-    RTC_DateType RTC_DateStructure;
-    uint32_t rtcClockSource;
+    RCC_EnableAPB1PeriphClk(RCC_APB1_PERIPH_PWR, ENABLE);
 
-    rtcClockSource = RCC_GetRTCClkSrc();
-
-    /* Enable shadow bypass BEFORE RTC_ConfigCalendar() to avoid blocking sync waits */
-    RTC_EnableBypassShadow(ENABLE);
-
-    if (rtcClockSource == RCC_RTCCLK_SRC_NONE) {
-        RCC_EnableAPB1PeriphClk(RCC_APB1_PERIPH_PWR, ENABLE);
-
+    if (RCC_GetRTCClkSrc() == RCC_RTCCLK_SRC_NONE) {
         RCC_EnableLsi(ENABLE);
-        while (RCC_GetFlagStatus(RCC_LSCTRL_FLAG_LSIRD) == RESET);
+        uint32_t guard = 200000UL;
+        while ((RCC_GetFlagStatus(RCC_LSCTRL_FLAG_LSIRD) == RESET) && --guard) {}
+
         RCC_ConfigRtcClk(RCC_RTCCLK_SRC_LSI);
         RCC_EnableRtcClk(ENABLE);
 
-        for (volatile uint32_t i = 0; i < 100000; i++);
-
+        /* Cold boot default calendar (preserved across soft resets once started) */
+        rtcSetDateTime(26U, 12U, 8U, 0U, 0U, 0U, 2U);
+    } else {
+        /* Warm reset: keep existing time, just ensure shadow bypass is active */
         RTC_EnableWriteProtection(DISABLE);
-
-        if (RTC_EnterInitMode() == ERROR) {
-            RCC_EnableAPB1PeriphClk(RCC_APB1_PERIPH_PWR, DISABLE);
-            return;
-        }
-
-        RTC_InitStructure.RTC_AsynchPrediv = 0x7F;
-        RTC_InitStructure.RTC_SynchPrediv  = 0xFF;
-        RTC_InitStructure.RTC_HourFormat   = RTC_24HOUR_FORMAT;
-
-        RTC_TimeStructure.Hours   = 0;
-        RTC_TimeStructure.Minutes = 0;
-        RTC_TimeStructure.Seconds = 0;
-        RTC_TimeStructure.H12     = RTC_AM_H12;
-
-        RTC_DateStructure.Year    = 26;
-        RTC_DateStructure.Month   = 1;
-        RTC_DateStructure.Date    = 1;
-        RTC_DateStructure.WeekDay = 3;
-
-        RTC_ConfigCalendar(RTC_FORMAT_BIN, &RTC_InitStructure, &RTC_DateStructure,
-                           &RTC_TimeStructure, DISABLE);
-
+        RTC_EnableBypassShadow(ENABLE);
         RTC_EnableWriteProtection(ENABLE);
-
-        /* Disable PWR clock immediately to avoid AHB/APB1 DMA arbitration conflicts */
         RCC_EnableAPB1PeriphClk(RCC_APB1_PERIPH_PWR, DISABLE);
     }
-
-    RTC_GetTime(RTC_FORMAT_BIN, &RTC_TimeStructure);
-    RTC_GetDate(RTC_FORMAT_BIN, &RTC_DateStructure);
 }
 
-/**
- * @brief Get current UTC timestamp from RTC
- */
-uint32_t rtcGetUTC(void)
-{
-    RTC_TimeType RTC_TimeStructure;
-    RTC_DateType RTC_DateStructure;
-    uint32_t year, days = 0;
-    uint32_t i;
-    const uint32_t daysInMonth[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
 
-    RTC_GetTime(RTC_FORMAT_BIN, &RTC_TimeStructure);
-    RTC_GetDate(RTC_FORMAT_BIN, &RTC_DateStructure);
 
-    year = 2000 + RTC_DateStructure.Year;
 
-    for (i = 1970; i < year; i++) {
-        if ((i % 4 == 0 && i % 100 != 0) || (i % 400 == 0)) {
-            days += 366;
-        } else {
-            days += 365;
-        }
-    }
-
-    for (i = 1; i < RTC_DateStructure.Month; i++) {
-        days += daysInMonth[i - 1];
-        if (i == 2 && ((year % 4 == 0 && year % 100 != 0) || (year % 400 == 0))) {
-            days += 1;
-        }
-    }
-
-    days += RTC_DateStructure.Date - 1;
-
-    current_utc = (days * 86400UL) +
-                  (RTC_TimeStructure.Hours * 3600UL) +
-                  (RTC_TimeStructure.Minutes * 60UL) +
-                  RTC_TimeStructure.Seconds;
-
-    return current_utc;
-}
 
 /**
  * @brief Initialize all hardware peripherals and subsystems
@@ -281,6 +279,11 @@ void setup(void)
     /* Button_Init() MUST run before SleepWake_Init() so TIM6 1ms ticks are running */
     Button_Init();
     SleepWake_Init(10);
+    Button_Init();
+    SleepWake_Init(10);
+    Settings_Init(); /* Applies saved brightness & main sleep countdown */
+    rtcSetup();
+
 }
 
 /**
@@ -311,19 +314,37 @@ void mainScreen(void)
         feed_wdg();
         Button_Update();
 
-        /* Full-speed UART/RPC polling (keeps PA13/PA14 in SWD for 3s at boot) */
-        bool rpc_active = SerialRPC_ServiceBootGuard(115200, 3000);
-        if (rpc_active != rpc_was_active) {
-            rpc_was_active = rpc_active;
-            if (rpc_active) {
-                SerialRPC_TermClear(COLOR_BLACK);
-            } else {
-                LCD_fill_screen(COLOR_BLACK);
-            }
-        }
-        if (rpc_active && SerialRPC_Poll()) {
-            SleepWake_ResetTimer();
-        }
+     /* Service 2-wire boot guard + optional 1-wire CC auto-detect */
+bool rpc_ow = SerialRPC_ServiceOneWire(115200, Settings_IsOneWireEnabled());
+bool rpc_2w = SerialRPC_ServiceBootGuard(115200, 5000) ||
+              SerialRPC_ServiceAuto2Wire(115200, 5000, Settings_IsBoot2WireEnabled());
+bool rpc_active = rpc_ow || rpc_2w;
+
+     if (rpc_active != rpc_was_active) {
+         rpc_was_active = rpc_active;
+         if (rpc_active) {
+             Gallery_Exit();
+             if (Settings_IsActive()) Settings_Exit(false);
+             uint16_t ser_slp = Settings_GetSerialSleepSec();
+             SleepWake_EnableTimeout((ser_slp > 0U) ? ser_slp : 60U);
+             SerialRPC_TermClear(COLOR_BLACK);
+         } else {
+             SleepWake_EnableTimeout(low_batt_mode ? LOW_BATT_TIMEOUT_SEC : Settings_GetMainSleepSec());
+             LCD_fill_screen(COLOR_BLACK);
+         }
+         SleepWake_ResetTimer();
+     }
+     if (rpc_active) {
+         if (Settings_GetSerialSleepSec() == 0U) {
+             SleepWake_ResetTimer(); /* NEVER (infinity) sleep in serial mode */
+         }
+         if (SerialRPC_Poll()) {
+             SleepWake_ResetTimer();
+         }
+     }
+
+
+
 
         /* Keep device awake while button is actively held */
         //if (Button_IsPressed()) {
@@ -356,44 +377,62 @@ void mainScreen(void)
             SleepWake_ResetTimer();
         }
 
-        /* Handle debounced short / live long / live very-long presses */
-        ButtonState_t button_action = Button_GetLastAction();
-        if (button_action != BUTTON_STATE_NONE) {
-            SleepWake_ResetTimer();
-            switch (button_action) {
-            case BUTTON_STATE_SHORT_PRESS:
-                last_action_label = "SHORT";
-                break;
-            case BUTTON_STATE_LONG_PRESS:
-                last_action_label = "LONG ";
-                Gallery_Exit();
-                Button_ClearAction();
-                SleepWake_ResetTimer();
-                break;
-            case BUTTON_STATE_VERY_LONG_PRESS:
-                last_action_label = "VLONG";
-                break;
-            default:
-                break;
-            }
-            Button_ClearAction();
-        }
+     /* Handle debounced short / live long / live very-long presses */
+     ButtonState_t button_action = Button_GetLastAction();
+     if (button_action != BUTTON_STATE_NONE) {
+         SleepWake_ResetTimer();
+         switch (button_action) {
+         case BUTTON_STATE_SHORT_PRESS:
+             last_action_label = "SHORT";
+             break;
+         case BUTTON_STATE_LONG_PRESS:
+             last_action_label = "LONG ";
+             if (Settings_IsActive()) {
+                 Settings_NextItem();
+             } else if (Gallery_IsActive()) {
+                 Gallery_Exit();
+                 SleepWake_EnableTimeout(low_batt_mode ? LOW_BATT_TIMEOUT_SEC : Settings_GetMainSleepSec());
+             }
+             break;
+         case BUTTON_STATE_VERY_LONG_PRESS:
+             last_action_label = "VLONG";
+             if (Settings_IsActive()) {
+                 Settings_Exit(true);
+             }
+             break;
+         default:
+             break;
+         }
+         Button_ClearAction();
+     }
 
-        /* Handle finalized multi-click sequences (1..5 clicks) */
-        uint8_t clicks = Button_GetMultiClickCount();
-         if (clicks > 0U) {
-        last_clicks = clicks;
-        SleepWake_ResetTimer();
-        Button_ClearMultiClickCount();
+     /* Handle finalized multi-click sequences */
+     uint8_t clicks = Button_GetMultiClickCount();
+     if (clicks > 0U) {
+         last_clicks = clicks;
+         SleepWake_ResetTimer();
+         Button_ClearMultiClickCount();
 
-        if (Gallery_IsActive()) {
-            if (clicks == 1U)      Gallery_Next();
-            else if (clicks == 2U) Gallery_TogglePause();
-            else if (clicks == 3U) Gallery_Prev();
-        } else if (clicks >= 10U && !SerialRPC_IsActive()) {
-            Gallery_Enter();
-        }
-    }
+         if (Settings_IsActive()) {
+             if (clicks == 1U)      Settings_Adjust(+1);
+             else if (clicks == 2U) Settings_Adjust(-1);
+             else if (clicks >= 3U) Settings_Exit(true);
+         } else if (Gallery_IsActive()) {
+             if (clicks == 1U)      Gallery_Next();
+             else if (clicks == 2U) Gallery_TogglePause();
+             else if (clicks == 3U) Gallery_Prev();
+         } else if (!SerialRPC_IsActive()) {
+             if (clicks >= 10U) {
+                 Settings_Enter();
+             } else if (clicks >= 5U) {
+                 Gallery_Enter();
+                 if (Gallery_IsActive()) {
+                     SleepWake_EnableTimeout(low_batt_mode ? LOW_BATT_TIMEOUT_SEC : Settings_GetGallerySleepSec());
+                     SleepWake_ResetTimer();
+                 }
+             }
+         }
+     }
 
 
 
@@ -416,6 +455,9 @@ void mainScreen(void)
         if (SleepWake_CheckTimeout()) {
             if (use_ultra_low_power) {
                 while (1) {
+      		    Settings_ApplyOutputsOff();
+        	    if (Settings_IsActive()) Settings_Exit(false);
+
                     SleepWake_EnterUltraLowPower();
 
                     /* Allow debugger to switch modes cleanly out of sleep */
@@ -425,10 +467,15 @@ void mainScreen(void)
                     }
 
                     if (SleepWake_HandleUltraLowPowerWake()) {
-                     if (low_batt_mode) {
-                       PWM_SetDutyCycle(LOW_BATT_BACKLIGHT_PCT);
-                       SleepWake_EnableTimeout(LOW_BATT_TIMEOUT_SEC);
-                      }
+			if (low_batt_mode) {
+			    PWM_SetDutyCycle(LOW_BATT_BACKLIGHT_PCT);
+			    SleepWake_EnableTimeout(LOW_BATT_TIMEOUT_SEC);
+			} else {
+			    PWM_SetDutyCycle(Settings_GetBrightnessPct());
+			    SleepWake_EnableTimeout(Settings_GetMainSleepSec());
+			}
+
+
 
                         if (Button_IsPressed()) {
                             Button_SetPressedOnWakeup();
@@ -464,6 +511,9 @@ void mainScreen(void)
             Gallery_Update();
         }
 
+	if (Settings_IsActive()) {
+	    Settings_Update();
+	}
 
 
         /* Throttle ADC + LCD dashboard to every 150 ms without blocking the loop */
@@ -473,11 +523,15 @@ void mainScreen(void)
 
             /* Always keep telemetry fresh (so !STAT returns live readings) */
             VoltageMonitor_UpdateReadings();
-
-
-
             /* Only draw the local dashboard while UART terminal is not owning the screen */
-            if (!SerialRPC_IsActive() && !Gallery_IsActive()) {
+if (g_rtc_sync.apply_flag == 1U) {
+    g_rtc_sync.apply_flag = 0U;
+    rtcSetDateTime(g_rtc_sync.year, g_rtc_sync.month, g_rtc_sync.day,
+                   g_rtc_sync.hour, g_rtc_sync.min, g_rtc_sync.sec,
+                   g_rtc_sync.weekday);
+}
+
+	if (!SerialRPC_IsActive() && !Gallery_IsActive() && !Settings_IsActive()) {
                 uint8_t  button_cur_state = GPIO_ReadInputDataBit(BUTTON_PIN);
                 uint32_t press_duration   = Button_GetPressDuration();
                 bool     micInput         = (GPIO_ReadInputDataBit(MIC_PIN) == SET);
@@ -506,12 +560,15 @@ void mainScreen(void)
             continue;
         }
 
+
+
+
         /* Tier 1: Low-battery saver (<= 5% enter, > 8% or charging exit) */
         if (isCharging || (valid_batt && g_voltage_readings.batt_percent > LOW_BATT_EXIT_PCT)) {
             if (low_batt_mode) {
                 low_batt_mode = false;
-                PWM_SetDutyCycle(NORMAL_BACKLIGHT_PCT);
-                SleepWake_EnableTimeout(NORMAL_SLEEP_TIMEOUT_SEC);
+                PWM_SetDutyCycle(Settings_GetBrightnessPct());
+                SleepWake_EnableTimeout(Settings_GetMainSleepSec());
             }
         } else if (valid_batt && g_voltage_readings.batt_percent <= LOW_BATT_ENTER_PCT) {
             if (!low_batt_mode) {
@@ -585,7 +642,15 @@ void mainScreen(void)
                 snprintf(line_str, sizeof(line_str), "CLK:%u   ", (unsigned int)last_clicks);
                 LCD_draw_string(0, 99, line_str, COLOR_WHITE, COLOR_BLACK, 1);
 
-                LCD_StreamFromFlash(80, 75, 40, 40, 0x0E740);
+		uint8_t ry, rmo, rd, rh, rmi, rs;
+		rtcGetDateTime(&ry, &rmo, &rd, &rh, &rmi, &rs);
+		snprintf(line_str, sizeof(line_str), "20%02u-%02u-%02u %02u:%02u:%02u",
+		         (unsigned int)ry, (unsigned int)rmo, (unsigned int)rd,
+		         (unsigned int)rh, (unsigned int)rmi, (unsigned int)rs);
+		LCD_draw_string(0, 109, line_str, COLOR_WHITE, COLOR_BLACK, 1);
+
+
+//                LCD_StreamFromFlash(80, 75, 40, 40, 0x0E740);
                 /* Sleep countdown (seconds) or '--' while charging */
                 if (isCharging) {
                      LCD_draw_string(80, 120, "--", COLOR_GREEN, COLOR_BLACK, 2);
