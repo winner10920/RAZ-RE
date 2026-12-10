@@ -69,7 +69,10 @@ esphome:
   name: $devicename
   friendly_name: $device_friendly_name
   includes:
+    - components/raz_settings_html.h
     - components/n32_swd_bridge.h
+    - components/raz_studio_html.h
+      
   on_boot:
     priority: -100
     then:
@@ -87,9 +90,12 @@ esp32:
     sdkconfig_options:
       CONFIG_LWIP_MAX_SOCKETS: "22"
 
+wifi:
+  power_save_mode: none
+
 api:
-  services:
-    - service: read_memory
+  actions:
+    - action: read_memory
       variables:
         address_hex: string
       then:
@@ -105,7 +111,7 @@ api:
               id(last_mem_result).publish_state("READERR");
             }
 
-    - service: write_memory
+    - action: write_memory
       variables:
         address_hex: string
         value_hex: string
@@ -122,7 +128,7 @@ api:
               id(last_mem_result).publish_state("WRITEERR");
             }
 
-    - service: write_memory_byte
+    - action: write_memory_byte
       variables:
         address_hex: string
         byte_hex: string
@@ -138,6 +144,31 @@ api:
             } else {
               id(last_mem_result).publish_state("WRITE8_ERR");
             }
+            
+    - action: send_serial
+      variables:
+        message: string
+      then:
+        - lambda: |-
+            n32_swd::bridge_send_serial(message);
+
+select:
+  - platform: template
+    id: bridge_mode_select
+    name: "Bridge Mode"
+    optimistic: false
+    restore_value: false
+    initial_option: "SWD"
+    options:
+      - "SWD"
+      - "Normal Serial"
+      - "1-Wire Serial (CC1)"
+      - "1-Wire Serial (CC2)"
+    set_action:
+      - lambda: |-
+          n32_swd::bridge_set_mode(n32_swd::bridge_mode_from_name(x));
+          id(bridge_mode_select).publish_state(n32_swd::bridge_mode_name());
+
 
 binary_sensor:
   - platform: template
@@ -166,6 +197,12 @@ text_sensor:
     name: "RAZ Firmware Status"
     id: raz_status_sensor
     icon: "mdi:state-machine"
+
+  - platform: template
+    id: serial_rx_sensor
+    name: "Last Serial Reply"
+    icon: "mdi:console-line"
+
 
 button:
   - platform: template
@@ -219,12 +256,28 @@ button:
           if (n32_swd::remote_debugger_active) return;
           bool ok = n32_swd::n32_mass_erase_flash();
           id(last_mem_result).publish_state(ok ? "MCU Flash Mass Erased" : "Mass Erase Failed");
+ 
+  - platform: template
+    name: "Recover SWD via !SWD UART"
+    icon: "mdi:serial-port"
+    on_press:
+      - lambda: |-
+          if (n32_swd::remote_debugger_active) return;
+          char reply[64] = {0};
+          bool ok = n32_swd::uart_recover_to_swd(115200, reply, sizeof(reply));
+          char buf[112];
+          snprintf(buf, sizeof(buf), "SWD %s (0x%08lX) | %s",
+                   ok ? "ONLINE" : "OFFLINE",
+                   (unsigned long)n32_swd::cached_dpidr,
+                   reply[0] ? reply : "no UART reply");
+          id(last_mem_result).publish_state(buf);
 
 switch:
   - platform: template
     name: "SWD Fast Mode"
     id: swd_fast_mode
     icon: "mdi:speedometer"
+    restore_mode: RESTORE_DEFAULT_ON
     lambda: |-
       return n32_swd::fast_mode;
     turn_on_action:
@@ -236,11 +289,12 @@ switch:
           n32_swd::fast_mode = false;
           ESP_LOGI("swd", "SWD Slow Mode ENABLED (~450kHz safe 1us delay)");
 
+# 1. CRITICAL: Update your existing `interval:` block so it skips SWD polling in UART mode:
 interval:
   - interval: 5s
     then:
       - lambda: |-
-          if (n32_swd::remote_debugger_active) return;
+          if (n32_swd::remote_debugger_active || n32_swd::uart_mode_active) return;
 
           uint8_t status_byte = 0xFF;
           if (n32_swd::swd_read_mem8(RAZ_STATUS_REG_ADDR, &status_byte, true)) {
@@ -268,6 +322,20 @@ interval:
             id(n32_connected).publish_state(false);
           }
 
+  - interval: 50ms
+    then:
+      - lambda: |-
+          if (n32_swd::bridge_mode_sync_needed) {
+            n32_swd::bridge_mode_sync_needed = false;
+            id(bridge_mode_select).publish_state(n32_swd::bridge_mode_name());
+          }
+          n32_swd::bridge_poll_serial_rx();
+          std::string rx_line;
+          if (n32_swd::bridge_pop_rx_line(rx_line)) {
+            id(publish_serial_reply)->execute(rx_line, n32_swd::bridge_mode_name());
+          }
+
+
 light:
   - platform: status_led
     name: "Onboard Led"
@@ -280,3 +348,19 @@ light:
 
 script:
   - id: !remove update_onewire_list_script
+    
+  - id: publish_serial_reply
+    mode: single
+    parameters:
+      line: string
+      mode: string
+    then:
+      - text_sensor.template.publish:
+          id: serial_rx_sensor
+          state: !lambda 'return line;'
+      - homeassistant.event:
+          event: esphome.raz_serial_rx
+          data:
+            line: !lambda 'return line;'
+            mode: !lambda 'return mode;'
+

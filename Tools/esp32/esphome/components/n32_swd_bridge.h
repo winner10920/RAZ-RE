@@ -2,6 +2,7 @@
 
 #include "esphome.h"
 #include "driver/gpio.h"
+#include "driver/uart.h"
 #include "esp_rom_sys.h"
 #include "lwip/sockets.h"
 #include "freertos/FreeRTOS.h"
@@ -9,10 +10,16 @@
 #include "freertos/semphr.h"
 #include <cstring>
 #include <cstdlib>
+#include "raz_studio_html.h"
+#include "raz_settings_html.h"
+
 
 #define BITBANG_PORT 3335
 #define RPC_PORT     3336
 #define WEB_PORT     8080
+
+// Hardware UART used when sharing SWDIO (TX) / SWCLK (RX) for Serial RPC
+#define SWD_SHARED_UART_NUM UART_NUM_1
 
 // 1us delay = ~500kHz SWD (reliable over USB-C CC breakout cables).
 // Once verified working, you can test setting this to 0 for faster 4MB SPI dumps.
@@ -40,7 +47,8 @@
 // Cortex-M0 Core Debug Registers
 #define CORTEX_M_DHCSR_ADDR     0xE000EDF0UL
 #define CORTEX_M_DHCSR_HALT     0xA05F0003UL
-#define CORTEX_M_DHCSR_RUN      0xA05F0001UL
+//#define CORTEX_M_DHCSR_RUN      0xA05F0001UL
+#define CORTEX_M_DHCSR_RUN      0xA05F0000UL
 #define CORTEX_M_DCRSR_ADDR     0xE000EDF4UL
 #define CORTEX_M_DCRDR_ADDR     0xE000EDF8UL
 #define CORTEX_M_AIRCR_ADDR     0xE000ED0CUL
@@ -96,6 +104,12 @@
 #define SRAM_LOADER_TX1_ADDR    0x20000428UL
 #define SRAM_LOADER_BUF_ADDR    0x20000800UL // 4096 bytes (0x20000800 - 0x200017FF)
 #define SRAM_LOADER_STACK_TOP   0x20001FFCUL
+#define SRAM_LOADER_SCRATCH_ADDR 0x20000440UL // Scratch for JEDEC/RDSR (never touches 4KB sector buffer!)
+
+
+#define SPI_BATCH_MAX_BYTES 16384 // 4 x 4KB sectors per HTTP POST (cuts 1024 requests -> 256)
+
+
 
 namespace n32_swd {
 
@@ -103,9 +117,11 @@ static gpio_num_t pin_swclk = GPIO_NUM_6;
 static gpio_num_t pin_swdio = GPIO_NUM_7;
 static gpio_num_t pin_nrst  = GPIO_NUM_4;
 
-static volatile bool remote_debugger_active = false;
-static volatile bool fast_mode = false; // false = Slow (~500kHz, 1us), true = Fast (~1.7MHz, 0us)
-static volatile bool keep_wdt_fed           = false;
+static volatile bool     remote_debugger_active = false;
+static volatile bool     uart_mode_active       = false;
+static volatile uint32_t current_uart_baud      = 115200UL;
+static volatile bool     fast_mode              = false; // false = Slow (~500kHz, 1us), true = Fast (~1.7MHz, 0us)
+static volatile bool     keep_wdt_fed           = false;
 static uint32_t cached_dpidr = 0;
 static uint32_t current_csw  = 0;
 
@@ -146,11 +162,428 @@ static const uint16_t SPI_SRAM_LOADER[78] = {
   0xAAAA, 0x0000  // 0x0000AAAA (IWDG reload key)
 };
 
+
+
 // --- Low-Level SWD Bit-Banging ---
 
 inline void swd_delay() {
   if (!fast_mode) {
-    esp_rom_delay_us(1);                                                                                    }                                                                                                       }                                                                                                                                                                                                                   inline void swd_pins_init() {                                                                               gpio_reset_pin(pin_swclk);                                                                                gpio_set_direction(pin_swclk, GPIO_MODE_OUTPUT);                                                          gpio_set_level(pin_swclk, 0);                                                                                                                                                                                       gpio_reset_pin(pin_swdio);                                                                                gpio_set_direction(pin_swdio, GPIO_MODE_OUTPUT);                                                          gpio_set_level(pin_swdio, 1);                                                                                                                                                                                       if (pin_nrst != GPIO_NUM_NC && (int)pin_nrst >= 0) {                                                        gpio_reset_pin(pin_nrst);                                                                                 gpio_set_direction(pin_nrst, GPIO_MODE_OUTPUT);                                                           gpio_set_level(pin_nrst, 1);                                                                            }                                                                                                       }                                                                                                                                                                                                                   inline void swd_write_bit(uint8_t bit) {                                                                    gpio_set_level(pin_swdio, bit & 1);                                                                       gpio_set_level(pin_swclk, 0);                                                                             swd_delay();                                                                                              gpio_set_level(pin_swclk, 1);                                                                             swd_delay();                                                                                            }                                                                                                                                                                                                                   inline uint8_t swd_read_bit() {                                                                             gpio_set_level(pin_swclk, 0);                                                                             swd_delay();                                                                                              uint8_t bit = gpio_get_level(pin_swdio);                                                                  gpio_set_level(pin_swclk, 1);                                                                             swd_delay();                                                                                              return bit;                                                                                             }                                                                                                                                                                                                                   inline void swd_clock_cycles(int count) {                                                                   for (int i = 0; i < count; i++) {                                                                           gpio_set_level(pin_swclk, 0);                                                                             swd_delay();                                                                                              gpio_set_level(pin_swclk, 1);                                                                             swd_delay();                                                                                            }                                                                                                       }                                                                                                                                                                                                                   inline void swd_line_reset() {                                                                              gpio_set_direction(pin_swdio, GPIO_MODE_OUTPUT);                                                          gpio_set_level(pin_swdio, 1);                                                                             swd_clock_cycles(56);                                                                                                                                                                                               uint16_t seq = 0xE79E;                                                                                    for (int i = 0; i < 16; i++) {                                                                              swd_write_bit((seq >> i) & 1);                                                                          }                                                                                                                                                                                                                   gpio_set_level(pin_swdio, 1);                                                                             swd_clock_cycles(56);                                                                                     gpio_set_level(pin_swdio, 0);                                                                             swd_clock_cycles(8);                                                                                      current_csw = 0;                                                                                        }                                                                                                                                                                                                                   // Non-recursive DP->ABORT sticky error clear (prevents STICKYERR from poisoning the bus)                 inline void swd_clear_sticky_errors() {                                                                     uint32_t abort_val = 0x0000001EUL;                                                                        gpio_set_direction(pin_swdio, GPIO_MODE_OUTPUT);
+    esp_rom_delay_us(1);
+  }
+}
+
+inline void swd_pins_init() {
+  gpio_reset_pin(pin_swclk);
+  gpio_set_direction(pin_swclk, GPIO_MODE_OUTPUT);
+  gpio_set_level(pin_swclk, 0);
+
+  gpio_reset_pin(pin_swdio);
+  gpio_set_direction(pin_swdio, GPIO_MODE_OUTPUT);
+  gpio_set_level(pin_swdio, 1);
+
+  if (pin_nrst != GPIO_NUM_NC && (int)pin_nrst >= 0) {
+    gpio_reset_pin(pin_nrst);
+    gpio_set_direction(pin_nrst, GPIO_MODE_OUTPUT);
+    gpio_set_level(pin_nrst, 1);
+  }
+}
+
+// --- Shared-Pin UART Mode (ESP TX=SWDIO -> PA13 RX, ESP RX=SWCLK <- PA14 TX) ---
+enum BridgeMode : uint8_t {
+  BRIDGE_MODE_SWD         = 0,
+  BRIDGE_MODE_UART_2WIRE  = 1,
+  BRIDGE_MODE_UART_1W_CC1 = 2, // Shared line on SWDIO_PIN (Vape PA13 / CC1)
+  BRIDGE_MODE_UART_1W_CC2 = 3  // Shared line on SWCLK_PIN (Vape PA14 / CC2)
+};
+
+static volatile BridgeMode bridge_mode             = BRIDGE_MODE_SWD;
+static volatile bool       bridge_mode_sync_needed = false;
+static uint32_t            bridge_uart_baud        = 115200;
+
+// Thread-safe FIFO queue for completed ASCII reply lines -> Home Assistant
+static constexpr size_t SERIAL_RX_Q_DEPTH = 8;
+static constexpr size_t SERIAL_RX_Q_MAX   = 128;
+static char             serial_rx_q[SERIAL_RX_Q_DEPTH][SERIAL_RX_Q_MAX];
+static volatile uint8_t serial_rx_q_head  = 0;
+static volatile uint8_t serial_rx_q_tail  = 0;
+static char             serial_rx_accum[SERIAL_RX_Q_MAX];
+static size_t           serial_rx_accum_len = 0;
+static char             web_rx_q[SERIAL_RX_Q_DEPTH][SERIAL_RX_Q_MAX];
+static volatile uint8_t web_rx_q_head = 0;
+static volatile uint8_t web_rx_q_tail = 0;
+
+inline bool bridge_pop_web_rx_line(std::string &out) {
+  SwdLock lock;
+  if (web_rx_q_tail == web_rx_q_head) return false;
+  out.assign(web_rx_q[web_rx_q_tail]);
+  web_rx_q_tail = (web_rx_q_tail + 1) % SERIAL_RX_Q_DEPTH;
+  return true;
+}
+
+inline void json_append_escaped(std::string &out, const std::string &s) {
+  out.push_back('"');
+  for (char c : s) {
+    if (c == '"' || c == '\\') out.push_back('\\');
+    if ((unsigned char)c >= 0x20) out.push_back(c);
+  }
+  out.push_back('"');
+}
+
+
+inline const char *bridge_mode_name(BridgeMode m = (BridgeMode)bridge_mode) {
+  switch (m) {
+    case BRIDGE_MODE_UART_2WIRE:  return "Normal Serial";
+    case BRIDGE_MODE_UART_1W_CC1: return "1-Wire Serial (CC1)";
+    case BRIDGE_MODE_UART_1W_CC2: return "1-Wire Serial (CC2)";
+    default:                      return "SWD";
+  }
+}
+
+inline BridgeMode bridge_mode_from_name(const std::string &name) {
+  if (name == "Normal Serial")       return BRIDGE_MODE_UART_2WIRE;
+  if (name == "1-Wire Serial (CC1)") return BRIDGE_MODE_UART_1W_CC1;
+  if (name == "1-Wire Serial (CC2)") return BRIDGE_MODE_UART_1W_CC2;
+  return BRIDGE_MODE_SWD;
+}
+
+inline void bridge_push_rx_line(const char *line) {
+  if (!line || line[0] == '\0') return;
+  uint8_t next = (serial_rx_q_head + 1) % SERIAL_RX_Q_DEPTH;
+  if (next == serial_rx_q_tail) {
+    serial_rx_q_tail = (serial_rx_q_tail + 1) % SERIAL_RX_Q_DEPTH; // Drop oldest if full
+  }
+  strncpy(serial_rx_q[serial_rx_q_head], line, SERIAL_RX_Q_MAX - 1);
+  serial_rx_q[serial_rx_q_head][SERIAL_RX_Q_MAX - 1] = '\0';
+  serial_rx_q_head = next;
+  uint8_t wnext = (web_rx_q_head + 1) % SERIAL_RX_Q_DEPTH;
+  if (wnext == web_rx_q_tail) {
+    web_rx_q_tail = (web_rx_q_tail + 1) % SERIAL_RX_Q_DEPTH;
+  }
+  strncpy(web_rx_q[web_rx_q_head], line, SERIAL_RX_Q_MAX - 1);
+  web_rx_q[web_rx_q_head][SERIAL_RX_Q_MAX - 1] = '\0';
+  web_rx_q_head = wnext;
+
+}
+
+inline bool bridge_pop_rx_line(std::string &out) {
+  SwdLock lock;
+  if (serial_rx_q_tail == serial_rx_q_head) return false;
+  out.assign(serial_rx_q[serial_rx_q_tail]);
+  serial_rx_q_tail = (serial_rx_q_tail + 1) % SERIAL_RX_Q_DEPTH;
+  return true;
+}
+
+inline void bridge_feed_rx_byte(uint8_t b) {
+  if (b == 0x00 || b == '\r') return; // Drop turnaround break bytes & CR
+  if (b == '\n') {
+    if (serial_rx_accum_len > 0) {
+      serial_rx_accum[serial_rx_accum_len] = '\0';
+      bridge_push_rx_line(serial_rx_accum);
+      serial_rx_accum_len = 0;
+    }
+  } else if (b >= 0x20 && b <= 0x7E) {
+    if (serial_rx_accum_len < SERIAL_RX_Q_MAX - 1) {
+      serial_rx_accum[serial_rx_accum_len++] = (char)b;
+    }
+  }
+}
+
+inline void bridge_1w_set_tx(gpio_num_t active_pin) {
+  gpio_reset_pin(active_pin);
+  gpio_set_level(active_pin, 1);
+  gpio_set_direction(active_pin, GPIO_MODE_OUTPUT);
+  gpio_set_drive_capability(active_pin, GPIO_DRIVE_CAP_0); // ~5mA soft drive (safe during turnaround)
+  uart_set_pin(UART_NUM_1, active_pin, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+}
+
+inline void bridge_1w_set_rx(gpio_num_t active_pin) {
+  gpio_reset_pin(active_pin);
+  gpio_set_direction(active_pin, GPIO_MODE_INPUT);
+  gpio_set_pull_mode(active_pin, GPIO_PULLUP_ONLY);
+  uart_set_pin(UART_NUM_1, UART_PIN_NO_CHANGE, active_pin, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+  uart_flush_input(UART_NUM_1);
+}
+
+inline void bridge_set_mode(BridgeMode mode, uint32_t baud = 115200) {
+  SwdLock lock;
+  if (baud > 0) bridge_uart_baud = baud;
+
+  if (uart_is_driver_installed(UART_NUM_1)) {
+    uart_driver_delete(UART_NUM_1);
+  }
+  serial_rx_accum_len = 0;
+
+  if (mode == BRIDGE_MODE_SWD) {
+    gpio_reset_pin((gpio_num_t)pin_swdio);
+    gpio_reset_pin((gpio_num_t)pin_swclk);
+    gpio_set_direction((gpio_num_t)pin_swclk, GPIO_MODE_OUTPUT);
+    gpio_set_direction((gpio_num_t)pin_swdio, GPIO_MODE_OUTPUT);
+    gpio_set_level((gpio_num_t)pin_swclk, 1);
+    gpio_set_level((gpio_num_t)pin_swdio, 1);
+
+    bridge_mode      = BRIDGE_MODE_SWD;
+    uart_mode_active = false;
+    ESP_LOGI("swd", "Bridge mode -> SWD");
+    return;
+  }
+
+  uart_config_t ucfg = {};
+  ucfg.baud_rate  = (int)bridge_uart_baud;
+  ucfg.data_bits  = UART_DATA_8_BITS;
+  ucfg.parity     = UART_PARITY_DISABLE;
+  ucfg.stop_bits  = UART_STOP_BITS_1;
+  ucfg.flow_ctrl  = UART_HW_FLOWCTRL_DISABLE;
+  ucfg.source_clk = UART_SCLK_DEFAULT; // Required on ESP32-C6 (ESP-IDF 5.x)
+
+  uart_driver_install(UART_NUM_1, 512, 0, 0, nullptr, 0);
+  uart_param_config(UART_NUM_1, &ucfg);
+
+  if (mode == BRIDGE_MODE_UART_2WIRE) {
+    gpio_reset_pin((gpio_num_t)pin_swdio);
+    gpio_reset_pin((gpio_num_t)pin_swclk);
+    // ESP TX -> SWDIO_PIN (Vape PA13 RX), ESP RX <- SWCLK_PIN (Vape PA14 TX)
+    uart_set_pin(UART_NUM_1, (gpio_num_t)pin_swdio, (gpio_num_t)pin_swclk,
+                 UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+    uart_flush_input(UART_NUM_1);
+  } else {
+    gpio_num_t active_pin   = (mode == BRIDGE_MODE_UART_1W_CC1) ? (gpio_num_t)pin_swdio : (gpio_num_t)pin_swclk;
+    gpio_num_t inactive_pin = (mode == BRIDGE_MODE_UART_1W_CC1) ? (gpio_num_t)pin_swclk : (gpio_num_t)pin_swdio;
+
+    // Leave unused CC wire Hi-Z so vape's 5.1k pulldown holds it LOW (enables PA13^PA14 auto-detect)
+    gpio_reset_pin(inactive_pin);
+    gpio_set_direction(inactive_pin, GPIO_MODE_INPUT);
+    gpio_set_pull_mode(inactive_pin, GPIO_FLOATING);
+
+    // Idle active CC wire HIGH via UART TX
+    bridge_1w_set_tx(active_pin);
+  }
+
+  bridge_mode      = mode;
+  uart_mode_active = true;
+  ESP_LOGI("swd", "Bridge mode -> %s (%lu baud)", bridge_mode_name(mode), (unsigned long)bridge_uart_baud);
+}
+inline bool swd_connect_and_init_dap();
+
+// Float both CC lines for 900ms so vape's 5.1k pulldowns trigger 600ms 1-wire exit -> AF0 SWD
+inline bool bridge_force_swd_release() {
+  {
+    SwdLock lock;
+    if (uart_is_driver_installed(UART_NUM_1)) {
+      uart_driver_delete(UART_NUM_1);
+    }
+    gpio_reset_pin(pin_swdio);
+    gpio_reset_pin(pin_swclk);
+    gpio_set_direction(pin_swdio, GPIO_MODE_INPUT);
+    gpio_set_direction(pin_swclk, GPIO_MODE_INPUT);
+    gpio_set_pull_mode(pin_swdio, GPIO_FLOATING);
+    gpio_set_pull_mode(pin_swclk, GPIO_FLOATING);
+  }
+  vTaskDelay(pdMS_TO_TICKS(900));
+  bridge_set_mode(BRIDGE_MODE_SWD);
+  bridge_mode_sync_needed = true;
+  vTaskDelay(pdMS_TO_TICKS(30));
+  return swd_connect_and_init_dap();
+}
+
+
+inline bool uart_enter_mode(uint32_t baud = 115200) {
+  if (bridge_mode == BRIDGE_MODE_SWD) {
+    bridge_set_mode(BRIDGE_MODE_UART_2WIRE, baud);
+    bridge_mode_sync_needed = true;
+  } else if (baud > 0 && bridge_uart_baud != baud) {
+    bridge_set_mode((BridgeMode)bridge_mode, baud);
+  }
+  return uart_mode_active;
+}
+
+
+// Keep existing call sites (like swd_connect_and_init_dap) backwards-compatible
+inline void uart_exit_to_swd() {
+  if (bridge_mode != BRIDGE_MODE_SWD) {
+    bridge_set_mode(BRIDGE_MODE_SWD);
+    bridge_mode_sync_needed = true;
+  }
+}
+
+// Drain background RX bytes in 2-wire mode (called periodically from ESPHome interval)
+inline void bridge_poll_serial_rx() {
+  if (bridge_mode != BRIDGE_MODE_UART_2WIRE) return;
+  SwdLock lock;
+  if (bridge_mode != BRIDGE_MODE_UART_2WIRE || !uart_is_driver_installed(UART_NUM_1)) return;
+
+  uint8_t buf[64];
+  int n = uart_read_bytes(UART_NUM_1, buf, sizeof(buf), 0);
+  for (int i = 0; i < n; i++) {
+    bridge_feed_rx_byte(buf[i]);
+  }
+}
+
+// Works in Normal Serial, 1-Wire CC1, and 1-Wire CC2
+inline bool bridge_send_serial(const std::string &msg, uint32_t rx_wait_ms = 180) {
+  SwdLock lock;
+  if (bridge_mode == BRIDGE_MODE_SWD || !uart_is_driver_installed(UART_NUM_1)) {
+    ESP_LOGW("swd", "send_serial ignored: Bridge Mode is SWD");
+    return false;
+  }
+
+  std::string payload = msg;
+  if (payload.empty() || payload.back() != '\n') {
+    payload.push_back('\n');
+  }
+
+  if (bridge_mode == BRIDGE_MODE_UART_2WIRE) {
+    uart_write_bytes(UART_NUM_1, payload.data(), payload.size());
+    uart_wait_tx_done(UART_NUM_1, pdMS_TO_TICKS(100));
+    return true;
+  }
+
+  // 1-Wire Half-Duplex: TX -> wait shift-out -> flip to RX -> capture reply -> restore TX idle HIGH
+  gpio_num_t active_pin = (bridge_mode == BRIDGE_MODE_UART_1W_CC1)
+                              ? (gpio_num_t)pin_swdio
+                              : (gpio_num_t)pin_swclk;
+
+  uart_write_bytes(UART_NUM_1, payload.data(), payload.size());
+  uart_wait_tx_done(UART_NUM_1, pdMS_TO_TICKS(100));
+
+  bridge_1w_set_rx(active_pin);
+  serial_rx_accum_len = 0;
+
+  uint32_t elapsed  = 0;
+  uint32_t idle_ms  = 0;
+  bool     got_data = false;
+  uint8_t  buf[64];
+
+  while (elapsed < rx_wait_ms) {
+    int n = uart_read_bytes(UART_NUM_1, buf, sizeof(buf), pdMS_TO_TICKS(5));
+    elapsed += 5;
+    if (n > 0) {
+      for (int i = 0; i < n; i++) {
+        if (buf[i] >= 0x20 && buf[i] <= 0x7E) got_data = true;
+        bridge_feed_rx_byte(buf[i]);
+      }
+      idle_ms = 0;
+    } else if (got_data) {
+      idle_ms += 5;
+      if (idle_ms >= 25) break; // Reply finished
+    }
+  }
+
+  if (serial_rx_accum_len > 0) {
+    serial_rx_accum[serial_rx_accum_len] = '\0';
+    bridge_push_rx_line(serial_rx_accum);
+    serial_rx_accum_len = 0;
+  }
+
+  // Restore idle HIGH so vape stays locked in 1-wire mode (doesn't trip 600ms unplug timeout)
+  bridge_1w_set_tx(active_pin);
+  return true;
+}
+
+
+
+inline size_t uart_read_available(char *out_buf, size_t max_len, uint32_t wait_ms = 20) {
+  SwdLock lock;
+  if (!uart_mode_active || out_buf == nullptr || max_len < 2) {
+    if (out_buf && max_len > 0) out_buf[0] = '\0';
+    return 0;
+  }
+
+  size_t total = 0;
+  uint32_t elapsed = 0;
+  while (total < max_len - 1) {
+    int n = uart_read_bytes(SWD_SHARED_UART_NUM,
+                            reinterpret_cast<uint8_t *>(out_buf + total),
+                            max_len - 1 - total,
+                            pdMS_TO_TICKS(10));
+    if (n > 0) {
+      total += (size_t)n;
+      // If we got a complete line and no more bytes follow immediately, return promptly
+      if (out_buf[total - 1] == '\n') {
+        int more = uart_read_bytes(SWD_SHARED_UART_NUM,
+                                   reinterpret_cast<uint8_t *>(out_buf + total),
+                                   max_len - 1 - total,
+                                   pdMS_TO_TICKS(15));
+        if (more > 0) total += (size_t)more;
+        break;
+      }
+    }
+    elapsed += 10;
+    if (elapsed >= wait_ms) break;
+  }
+  out_buf[total] = '\0';
+  return total;
+}
+
+inline bool uart_send_command(const char *msg, size_t len, uint32_t baud, bool append_nl,
+                              char *rx_out, size_t rx_max, uint32_t rx_wait_ms = 180) {
+  SwdLock lock;
+  if (!uart_enter_mode(baud)) return false;
+
+  // Drain any stale RX noise before transmitting
+  uart_flush_input(SWD_SHARED_UART_NUM);
+
+  if (len > 0 && msg != nullptr) {
+    uart_write_bytes(SWD_SHARED_UART_NUM, msg, len);
+  }
+  if (append_nl && (len == 0 || msg[len - 1] != '\n')) {
+    const char nl = '\n';
+    uart_write_bytes(SWD_SHARED_UART_NUM, &nl, 1);
+  }
+  uart_wait_tx_done(SWD_SHARED_UART_NUM, pdMS_TO_TICKS(150));
+
+  if (rx_out != nullptr && rx_max > 1) {
+    uart_read_available(rx_out, rx_max, rx_wait_ms);
+  }
+  return true;
+}
+
+inline void swd_write_bit(uint8_t bit) {
+  gpio_set_level(pin_swdio, bit & 1);
+  gpio_set_level(pin_swclk, 0);
+  swd_delay();
+  gpio_set_level(pin_swclk, 1);
+  swd_delay();
+}
+
+inline uint8_t swd_read_bit() {
+  gpio_set_level(pin_swclk, 0);
+  swd_delay();
+  uint8_t bit = gpio_get_level(pin_swdio);
+  gpio_set_level(pin_swclk, 1);
+  swd_delay();
+  return bit;
+}
+
+inline void swd_clock_cycles(int count) {
+  for (int i = 0; i < count; i++) {
+    gpio_set_level(pin_swclk, 0);
+    swd_delay();
+    gpio_set_level(pin_swclk, 1);
+    swd_delay();
+  }
+}
+
+inline void swd_line_reset() {
+  gpio_set_direction(pin_swdio, GPIO_MODE_OUTPUT);
+  gpio_set_level(pin_swdio, 1);
+  swd_clock_cycles(56);
+
+  uint16_t seq = 0xE79E;
+  for (int i = 0; i < 16; i++) {
+    swd_write_bit((seq >> i) & 1);
+  }
+
+  gpio_set_level(pin_swdio, 1);
+  swd_clock_cycles(56);
+  gpio_set_level(pin_swdio, 0);
+  swd_clock_cycles(8);
+  current_csw = 0;
+}
+
+// Non-recursive DP->ABORT sticky error clear (prevents STICKYERR from poisoning the bus)
+inline void swd_clear_sticky_errors() {
+  uint32_t abort_val = 0x0000001EUL;
+  gpio_set_direction(pin_swdio, GPIO_MODE_OUTPUT);
   for (int i = 0; i < 8; i++) {
     swd_write_bit((SWD_DP_ABORT_W >> i) & 1);
   }
@@ -208,6 +641,7 @@ inline uint8_t swd_transfer(uint8_t req_byte, uint32_t *data) {
         gpio_set_direction(pin_swdio, GPIO_MODE_OUTPUT);
         gpio_set_level(pin_swdio, 0);
         swd_clock_cycles(4);
+        gpio_set_level(pin_swdio, 1);
 
         if (parity != rx_parity) return 0xFF;
         if (data) *data = val;
@@ -226,6 +660,7 @@ inline uint8_t swd_transfer(uint8_t req_byte, uint32_t *data) {
         swd_write_bit(parity);
         gpio_set_level(pin_swdio, 0);
         swd_clock_cycles(4);
+        gpio_set_level(pin_swdio, 1);
         return ack;
       }
     }
@@ -234,6 +669,7 @@ inline uint8_t swd_transfer(uint8_t req_byte, uint32_t *data) {
     gpio_set_direction(pin_swdio, GPIO_MODE_OUTPUT);
     gpio_set_level(pin_swdio, 0);
     swd_clock_cycles(8);
+    gpio_set_level(pin_swdio, 1);
 
     if (ack == 0x02) { // WAIT
       esp_rom_delay_us(25);
@@ -258,13 +694,29 @@ inline bool swd_set_csw(uint32_t csw_val) {
   return true;
 }
 
+
+
 inline bool swd_connect_and_init_dap() {
   SwdLock lock;
-  swd_line_reset();
+  if (uart_mode_active) {
+    uart_exit_to_swd();
+  }
+
   uint32_t dpidr = 0;
+  swd_line_reset();
   if (swd_transfer(SWD_DP_IDCODE_R, &dpidr) != 0x01) {
-    cached_dpidr = 0;
-    return false;
+    // First SWCLK burst may have just woken target from STOP via EXTI14
+    vTaskDelay(pdMS_TO_TICKS(25));
+    swd_line_reset();
+   if (swd_transfer(SWD_DP_IDCODE_R, &dpidr) != 0x01) {
+    // First SWCLK burst may have just woken target from STOP via EXTI14
+    vTaskDelay(pdMS_TO_TICKS(25));
+    swd_line_reset();
+     if (swd_transfer(SWD_DP_IDCODE_R, &dpidr) != 0x01) {
+      cached_dpidr = 0;
+      return false;
+      }
+    }
   }
   cached_dpidr = dpidr;
 
@@ -287,6 +739,40 @@ inline bool swd_connect_and_init_dap() {
   }
 
   return swd_set_csw(CSW_SIZE_32BIT);
+}
+
+// One-click recovery: switch to UART -> flush line -> send !SWD -> switch back to SWD -> verify DPIDR
+inline bool uart_recover_to_swd(uint32_t baud, char *reply_buf, size_t reply_max) {
+  SwdLock lock;
+  if (reply_buf && reply_max > 0) reply_buf[0] = '\0';
+
+  if (uart_enter_mode(baud)) {
+    // Flush any partial line noise sitting in the N32G031 RX line buffer
+    const char flush_nl = '\n';
+    uart_write_bytes(SWD_SHARED_UART_NUM, &flush_nl, 1);
+    uart_wait_tx_done(SWD_SHARED_UART_NUM, pdMS_TO_TICKS(50));
+    vTaskDelay(pdMS_TO_TICKS(35));
+    uart_flush_input(SWD_SHARED_UART_NUM);
+
+    // Send !SWD RPC command to release PA13/PA14 back to AF0 SWD
+    const char *cmd = "!SWD\n";
+    uart_write_bytes(SWD_SHARED_UART_NUM, cmd, 5);
+    uart_wait_tx_done(SWD_SHARED_UART_NUM, pdMS_TO_TICKS(100));
+
+    if (reply_buf && reply_max > 1) {
+      uart_read_available(reply_buf, reply_max, 220);
+    } else {
+      vTaskDelay(pdMS_TO_TICKS(50));
+    }
+
+    uart_exit_to_swd();
+    vTaskDelay(pdMS_TO_TICKS(25));
+  }
+
+  // Attempt SWD DAP connect (retry once to let PA13/PA14 AF0 settle)
+  if (swd_connect_and_init_dap()) return true;
+  vTaskDelay(pdMS_TO_TICKS(30));
+  return swd_connect_and_init_dap();
 }
 
 // --- Memory Read/Write Primitives ---
@@ -414,6 +900,55 @@ inline bool swd_write_block(uint32_t addr, const uint8_t *buf, uint32_t len, boo
   }
   return true;
 }
+static uint32_t cached_rtc_mb_addr = 0;
+
+inline bool bridge_sync_rtc(uint8_t yr, uint8_t mo, uint8_t day,
+                            uint8_t hr, uint8_t mn, uint8_t sc, uint8_t wd,
+                            const char **via_out = nullptr) {
+  if (bridge_mode != BRIDGE_MODE_SWD) {
+    char cmd[64];
+    snprintf(cmd, sizeof(cmd), "!TIME %u %u %u %u %u %u %u",
+             yr, mo, day, hr, mn, sc, wd);
+    if (via_out) *via_out = "Serial";
+    return bridge_send_serial(std::string(cmd), 200);
+  }
+
+  SwdLock lock;
+  if (!swd_connect_and_init_dap()) return false;
+
+  // Verify cached mailbox address or scan first 6 KB of SRAM for "RTCSYNC!"
+  bool found = false;
+  if (cached_rtc_mb_addr >= 0x20000000UL && cached_rtc_mb_addr <= 0x20001FF0UL) {
+    uint32_t m0 = 0, m1 = 0;
+    if (swd_read_mem32(cached_rtc_mb_addr, &m0, false) &&
+        swd_read_mem32(cached_rtc_mb_addr + 4, &m1, false) &&
+        m0 == 0x53435452UL && m1 == 0x21434E59UL) {
+      found = true;
+    }
+  }
+
+  if (!found) {
+    uint8_t buf[512];
+    for (uint32_t base = 0x20000000UL; base < 0x20001800UL && !found; base += sizeof(buf)) {
+      if (!swd_read_block(base, buf, sizeof(buf), false)) break;
+      for (size_t off = 0; off + 16 <= sizeof(buf); off += 4) {
+        uint32_t m0, m1;
+        memcpy(&m0, &buf[off], 4);
+        memcpy(&m1, &buf[off + 4], 4);
+        if (m0 == 0x53435452UL && m1 == 0x21434E59UL) {
+          cached_rtc_mb_addr = base + (uint32_t)off;
+          found = true;
+          break;
+        }
+      }
+    }
+  }
+
+  if (!found) return false;
+  uint8_t payload[8] = { yr, mo, day, hr, mn, sc, wd, 1U };
+  if (via_out) *via_out = "SWD";
+  return swd_write_block(cached_rtc_mb_addr + 8, payload, sizeof(payload), false);
+}
 
 // --- Core Control (Halt, Go, Reset, Core Register Write) ---
 
@@ -452,6 +987,9 @@ inline bool swd_write_core_reg(uint8_t reg_idx, uint32_t val) {
 
 inline bool swd_reset_target() {
   SwdLock lock;
+  if (uart_mode_active) {
+    uart_exit_to_swd();
+  }
   spi_loader_running = false;
   keep_wdt_fed       = false;
   if (pin_nrst != GPIO_NUM_NC && (int)pin_nrst >= 0) {
@@ -475,10 +1013,8 @@ inline bool n32_disarm_and_stretch_watchdog(bool enable_bg_feeder = false) {
   SwdLock lock;
   if (!swd_halt_core()) return false;
 
-  // Immediate feed before touching prescaler/reload
   swd_write_mem32(N32_IWDG_KEY_ADDR, 0x0000AAAAUL, false);
 
-  // Unlock IWDG and wait for PVU (bit 0) to clear, then set max prescaler (/256 = 6)
   swd_write_mem32(N32_IWDG_KEY_ADDR, 0x00005555UL, false);
   for (int i = 0; i < 40; i++) {
     uint32_t sts = 0;
@@ -487,7 +1023,6 @@ inline bool n32_disarm_and_stretch_watchdog(bool enable_bg_feeder = false) {
   }
   swd_write_mem32(N32_IWDG_PREDIV_ADDR, 0x00000006UL, false);
 
-  // Unlock IWDG and wait for CRVU (bit 1) to clear, then set max reload (0x0FFF)
   swd_write_mem32(N32_IWDG_KEY_ADDR, 0x00005555UL, false);
   for (int i = 0; i < 40; i++) {
     uint32_t sts = 0;
@@ -496,7 +1031,6 @@ inline bool n32_disarm_and_stretch_watchdog(bool enable_bg_feeder = false) {
   }
   swd_write_mem32(N32_IWDG_RELV_ADDR, 0x00000FFFUL, false);
 
-  // Wait for registers to synchronize, then reload counter with new 35s value
   for (int i = 0; i < 40; i++) {
     uint32_t sts = 0;
     if (swd_read_mem32(N32_IWDG_STS_ADDR, &sts, false) && (sts & 0x03) == 0) break;
@@ -514,7 +1048,7 @@ inline bool n32_disarm_and_stretch_watchdog(bool enable_bg_feeder = false) {
 inline void wdt_keepalive_task(void *pvParameters) {
   while (true) {
     vTaskDelay(pdMS_TO_TICKS(1500));
-    if (keep_wdt_fed && !remote_debugger_active) {
+    if (keep_wdt_fed && !remote_debugger_active && !uart_mode_active) {
       SwdLock lock;
       if (swd_connect_and_init_dap()) {
         swd_write_mem32(N32_IWDG_KEY_ADDR, 0x0000AAAAUL, false);
@@ -527,11 +1061,10 @@ inline void wdt_keepalive_task(void *pvParameters) {
 
 inline bool spi_config_gpio_pins(bool swap_miso_mosi) {
   SwdLock lock;
-  // 1. Enable GPIOA (bit 2) and GPIOB (bit 3) clocks on APB2
   uint32_t apb2 = 0;
-  if (!swd_read_mem32(N32_RCC_APB2PCLKEN_ADDR, &apb2, false)) return false;                                 if (!swd_write_mem32(N32_RCC_APB2PCLKEN_ADDR, apb2 | 0x0000000CUL, false)) return false;
+  if (!swd_read_mem32(N32_RCC_APB2PCLKEN_ADDR, &apb2, false)) return false;
+  if (!swd_write_mem32(N32_RCC_APB2PCLKEN_ADDR, apb2 | 0x0000000CUL, false)) return false;
 
-  // 2. Configure PB4 (LCD_FLASH_PWR_EN) = Output PP, LOW (Power ON SPI Flash)
   uint32_t pb_mode = 0, pb_otype = 0;
   if (!swd_read_mem32(N32_GPIOB_BASE + N32_GPIO_PMODE_OFF,  &pb_mode,  false)) return false;
   if (!swd_read_mem32(N32_GPIOB_BASE + N32_GPIO_POTYPE_OFF, &pb_otype, false)) return false;
@@ -541,8 +1074,6 @@ inline bool spi_config_gpio_pins(bool swap_miso_mosi) {
   if (!swd_write_mem32(N32_GPIOB_BASE + N32_GPIO_POTYPE_OFF, pb_otype, false)) return false;
   if (!swd_write_mem32(N32_GPIOB_BASE + N32_GPIO_PBC_OFF,    (1UL << 4), false)) return false;
 
-  // 3. Configure PA8(CS), PA9(SCLK), PA10(MISO), PA11(MOSI), PA12(LV_CUTOFF_EN)
-  //    Preserve bits [29:26] so PA13 (SWDIO) & PA14 (SWCLK) stay untouched!
   uint32_t pa_mode = 0, pa_otype = 0, pa_pupd = 0;
   if (!swd_read_mem32(N32_GPIOA_BASE + N32_GPIO_PMODE_OFF,  &pa_mode,  false)) return false;
   if (!swd_read_mem32(N32_GPIOA_BASE + N32_GPIO_POTYPE_OFF, &pa_otype, false)) return false;
@@ -551,16 +1082,16 @@ inline bool spi_config_gpio_pins(bool swap_miso_mosi) {
   pa_mode &= ~0x03FF0000UL;
   pa_pupd &= ~0x00F00000UL;
   if (!swap_miso_mosi) {
-    // Standard XD011: PA8=CS(OUT), PA9=SCLK(OUT), PA10=MISO(IN PU), PA11=MOSI(OUT), PA12=LV_EN(OUT)
     pa_mode |= 0x01450000UL;
     pa_pupd |= 0x00100000UL;
     pa_otype &= ~0x00001B00UL;
   } else {
-    // Swapped fallback: PA10=MOSI(OUT), PA11=MISO(IN PU)
     pa_mode |= 0x01150000UL;
     pa_pupd |= 0x00400000UL;
-    pa_otype &= ~0x00001700UL;                                                                              }
-                                                                                                            if (!swd_write_mem32(N32_GPIOA_BASE + N32_GPIO_PMODE_OFF,  pa_mode,  false)) return false;
+    pa_otype &= ~0x00001700UL;
+  }
+
+  if (!swd_write_mem32(N32_GPIOA_BASE + N32_GPIO_PMODE_OFF,  pa_mode,  false)) return false;
   if (!swd_write_mem32(N32_GPIOA_BASE + N32_GPIO_POTYPE_OFF, pa_otype, false)) return false;
   if (!swd_write_mem32(N32_GPIOA_BASE + N32_GPIO_PUPD_OFF,   pa_pupd,  false)) return false;
 
@@ -570,7 +1101,8 @@ inline bool spi_config_gpio_pins(bool swap_miso_mosi) {
 
   uint32_t miso_bit = swap_miso_mosi ? (1UL << 11) : (1UL << 10);
   uint32_t pin_cfg[5] = { (1UL << 8), (1UL << 9), mosi_bit, miso_bit, N32_GPIOA_BASE };
-  return swd_write_block(SRAM_LOADER_MB_ADDR + 0x14, reinterpret_cast<const uint8_t *>(pin_cfg), sizeof(pin_cfg), false);                                                                                           }
+  return swd_write_block(SRAM_LOADER_MB_ADDR + 0x14, reinterpret_cast<const uint8_t *>(pin_cfg), sizeof(pin_cfg), false);
+}
 
 inline bool spi_loader_xfer(const uint8_t *tx1, uint32_t tx1_len,
                             uint32_t tx2_len, uint32_t rx_len,
@@ -606,10 +1138,10 @@ inline bool spi_flash_read_jedec(uint32_t *out_id) {
   vTaskDelay(pdMS_TO_TICKS(2));
 
   uint8_t id_cmd = 0x9F;
-  if (!spi_loader_xfer(&id_cmd, 1, 0, 3, SRAM_LOADER_BUF_ADDR)) return false;
+  if (!spi_loader_xfer(&id_cmd, 1, 0, 3, SRAM_LOADER_SCRATCH_ADDR)) return false;
 
   uint8_t id_bytes[4] = {0};
-  if (!swd_read_block(SRAM_LOADER_BUF_ADDR, id_bytes, 4, false)) return false;
+  if (!swd_read_block(SRAM_LOADER_SCRATCH_ADDR, id_bytes, 4, false)) return false;
   *out_id = ((uint32_t)id_bytes[0] << 16) | ((uint32_t)id_bytes[1] << 8) | id_bytes[2];
   return true;
 }
@@ -619,28 +1151,23 @@ inline bool spi_loader_boot(uint32_t *out_jedec = nullptr, uint32_t *out_size = 
   keep_wdt_fed = false;
   if (!n32_disarm_and_stretch_watchdog(false)) return false;
 
-  // 1. Zero mailbox header and upload 156-byte Thumb-1 loader into 0x20000000
   uint32_t zero_mb[5] = { 0, 0, 0, 0, SRAM_LOADER_BUF_ADDR };
   if (!swd_write_block(SRAM_LOADER_MB_ADDR, reinterpret_cast<const uint8_t *>(zero_mb), sizeof(zero_mb), false)) return false;
   if (!swd_write_block(SRAM_LOADER_CODE_ADDR, reinterpret_cast<const uint8_t *>(SPI_SRAM_LOADER), sizeof(SPI_SRAM_LOADER), false)) return false;
 
-  // 2. Configure GPIOA/GPIOB & power on SPI Flash rail (PB4 LOW, PA12 HIGH)
   if (!spi_config_gpio_pins(false)) return false;
   vTaskDelay(pdMS_TO_TICKS(15));
 
-  // 3. Redirect Cortex-M0 registers to SRAM loader (interrupts masked, Thread mode)
-  if (!swd_write_core_reg(20, 0x00000001UL)) return false; // PRIMASK=1, CONTROL=0
+  if (!swd_write_core_reg(20, 0x00000001UL)) return false;
   if (!swd_write_core_reg(13, SRAM_LOADER_STACK_TOP)) return false;
   if (!swd_write_core_reg(17, SRAM_LOADER_STACK_TOP)) return false;
   if (!swd_write_core_reg(15, SRAM_LOADER_CODE_ADDR)) return false;
   if (!swd_write_core_reg(16, 0x01000000UL)) return false;
 
-  // 4. Resume CPU running out of SRAM (the loader continuously feeds IWDG in its idle loop)
   if (!swd_write_mem32(CORTEX_M_DHCSR_ADDR, CORTEX_M_DHCSR_RUN, false)) return false;
   spi_loader_running = true;
   spi_pins_swapped   = false;
 
-  // 5. Probe JEDEC ID; if invalid, auto-swap PA10/PA11 and retry
   uint32_t jedec = 0;
   if (!spi_flash_read_jedec(&jedec)) {
     spi_loader_running = false;
@@ -658,7 +1185,7 @@ inline bool spi_loader_boot(uint32_t *out_jedec = nullptr, uint32_t *out_size = 
   cached_jedec_id = jedec;
   uint8_t cap_code = jedec & 0xFF;
   if (cap_code >= 0x11 && cap_code <= 0x19) {
-    cached_spi_size = (1UL << cap_code); // 0x14=1MB, 0x16=4MB (0xC46016, 0x856016), 0x17=8MB, 0x18=16MB
+    cached_spi_size = (1UL << cap_code);
   } else {
     cached_spi_size = 4194304UL;
   }
@@ -673,9 +1200,9 @@ inline bool spi_loader_boot(uint32_t *out_jedec = nullptr, uint32_t *out_size = 
 inline bool spi_flash_wait_wip(uint32_t timeout_ms = 2000) {
   uint8_t rdsr_cmd = 0x05;
   for (uint32_t i = 0; i < timeout_ms; i++) {
-    if (!spi_loader_xfer(&rdsr_cmd, 1, 0, 1, SRAM_LOADER_BUF_ADDR)) return false;
+    if (!spi_loader_xfer(&rdsr_cmd, 1, 0, 1, SRAM_LOADER_SCRATCH_ADDR)) return false;
     uint8_t sr = 0xFF;
-    if (!swd_read_mem8(SRAM_LOADER_BUF_ADDR, &sr, false)) return false;
+    if (!swd_read_mem8(SRAM_LOADER_SCRATCH_ADDR, &sr, false)) return false;
     if ((sr & 0x01) == 0) return true;
     vTaskDelay(pdMS_TO_TICKS(1));
   }
@@ -699,6 +1226,8 @@ inline bool spi_flash_read_sector(uint32_t spi_addr, uint8_t *out_buf, uint32_t 
   if (!spi_loader_xfer(cmd, 4, 0, len, SRAM_LOADER_BUF_ADDR)) return false;
   return swd_read_block(SRAM_LOADER_BUF_ADDR, out_buf, len, false);
 }
+
+
 
 inline bool spi_flash_write_sector(uint32_t spi_addr, const uint8_t *data, uint32_t len) {
   SwdLock lock;
@@ -737,6 +1266,87 @@ inline bool spi_flash_write_sector(uint32_t spi_addr, const uint8_t *data, uint3
   }
   return true;
 }
+
+
+// Robust 4KB sector write with SWD DAP resync + SRAM loader recovery (up to 3 attempts)
+inline bool spi_flash_write_sector_robust(uint32_t spi_addr, const uint8_t *data, uint32_t len, const char **err_out = nullptr) {
+  for (int attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) {
+      ESP_LOGW("swd", "Retrying SPI sector 0x%06lX (attempt %d/3)...", (unsigned long)spi_addr, attempt + 1);
+      swd_connect_and_init_dap();
+      vTaskDelay(pdMS_TO_TICKS(15));
+      // If mailbox is wedged or loader stopped, reboot SRAM loader automatically
+      uint32_t mb_cmd = 1;
+      if (!spi_loader_running || !swd_read_mem32(SRAM_LOADER_MB_ADDR, &mb_cmd, false) || mb_cmd != 0) {
+        ESP_LOGW("swd", "Re-booting SRAM SPI loader after SWD glitch...");
+        if (!spi_loader_boot()) {
+          if (err_out) *err_out = "ERR_LOADER_REBOOT";
+          continue;
+        }
+      }
+    }
+
+    SwdLock lock;
+    if (!spi_loader_running || len == 0 || len > 4096) {
+      if (err_out) *err_out = "ERR_LOADER_INACTIVE";
+      continue;
+    }
+
+    // 1. Upload 4KB sector into target SRAM (re-init DAP once if first write glitches)
+    if (!swd_write_block(SRAM_LOADER_BUF_ADDR, data, len, false)) {
+      if (!swd_write_block(SRAM_LOADER_BUF_ADDR, data, len, true)) {
+        if (err_out) *err_out = "ERR_SWD_SRAM_WR";
+        continue;
+      }
+    }
+
+    // 2. Erase 4KB sector (0x20)
+    uint8_t erase_cmd[4] = {
+      0x20,
+      (uint8_t)((spi_addr >> 16) & 0xFF),
+      (uint8_t)((spi_addr >>  8) & 0xFF),
+      (uint8_t)( spi_addr        & 0xFF)
+    };
+    if (!spi_flash_write_enable() || !spi_loader_xfer(erase_cmd, 4, 0, 0) || !spi_flash_wait_wip(1500)) {
+      if (err_out) *err_out = "ERR_SPI_ERASE";
+      continue;
+    }
+
+    // 3. Program non-0xFF 256B pages (0x02)
+    bool prog_ok = true;
+    for (uint32_t off = 0; off < len; off += 256) {
+      uint32_t plen = (len - off >= 256) ? 256 : (len - off);
+      bool all_ff = true;
+      for (uint32_t j = 0; j < plen; j++) {
+        if (data[off + j] != 0xFF) { all_ff = false; break; }
+      }
+      if (all_ff) continue;
+
+      uint32_t p_addr = spi_addr + off;
+      uint8_t prog_cmd[4] = {
+        0x02,
+        (uint8_t)((p_addr >> 16) & 0xFF),
+        (uint8_t)((p_addr >>  8) & 0xFF),
+        (uint8_t)( p_addr        & 0xFF)
+      };
+      if (!spi_flash_write_enable() ||
+          !spi_loader_xfer(prog_cmd, 4, plen, 0, SRAM_LOADER_BUF_ADDR + off) ||
+          !spi_flash_wait_wip(300)) {
+        prog_ok = false;
+        break;
+      }
+    }
+
+    if (!prog_ok) {
+      if (err_out) *err_out = "ERR_SPI_PROG";
+      continue;
+    }
+
+    return true;
+  }
+  return false;
+}
+
 
 // --- N32G031K8 Internal Flash Memory Controller (FMC) Operations ---
 
@@ -821,23 +1431,26 @@ inline bool recv_exact(int fd, void *buf, size_t len) {
 inline bool send_all(int fd, const void *buf, size_t len) {
   const uint8_t *p = static_cast<const uint8_t *>(buf);
   while (len > 0) {
-    int s = ::lwip_send(fd, p, len, 0);
+    size_t chunk = (len > 4096) ? 4096 : len;
+    int s = ::lwip_send(fd, p, chunk, 0);
     if (s <= 0) return false;
     p += s;
     len -= s;
   }
   return true;
 }
-                                                                                                          // --- Port 8080 Standalone Mobile Web Flasher & Dumper UI ---
+
+
+// --- Port 8080 Standalone Mobile Web Flasher, Dumper & Serial RPC UI ---
 
 static const char WEB_FLASHER_HTML[] = R"rawliteral(<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>N32G031 SWD + SPI Web Flasher</title>
+<title>N32G031 SWD + UART + SPI Flasher</title>
 <style>
-  :root { --bg:#0f172a; --card:#1e293b; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --purp:#a78bfa; --txt:#f1f5f9; }
+  :root { --bg:#0f172a; --card:#1e293b; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --purp:#a78bfa; --teal:#2dd4bf; --txt:#f1f5f9; }
   body { font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--txt); margin:0; padding:14px; }
   .wrap { max-width:540px; margin:0 auto; }
   h1 { font-size:1.2rem; margin:0 0 10px; display:flex; align-items:center; justify-content:space-between; }
@@ -845,32 +1458,64 @@ static const char WEB_FLASHER_HTML[] = R"rawliteral(<!DOCTYPE html>
   .card { background:var(--card); border-radius:10px; padding:14px; margin-bottom:14px; border:1px solid #334155; }
   .card h2 { font-size:0.98rem; margin:0 0 10px; color:var(--accent); }
   .card.spi h2 { color:var(--purp); }
+  .card.uart h2 { color:var(--teal); }
   .btn-row { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
-  button, .btn { flex:1; min-width:125px; padding:10px 12px; border:none; border-radius:7px; font-weight:600; font-size:0.88rem;
+  button, .btn { flex:1; min-width:110px; padding:10px 10px; border:none; border-radius:7px; font-weight:600; font-size:0.86rem;
                  cursor:pointer; text-align:center; text-decoration:none; color:#0f172a; background:var(--accent); }
   button.warn { background:var(--warn); }
   button.ok { background:var(--ok); }
+  button.teal { background:var(--teal); }
   button.purp, .btn.purp { background:var(--purp); }
   button.sec, .btn.sec { background:#475569; color:var(--txt); }
   button:disabled { opacity:0.5; cursor:not-allowed; }
-  input[type="file"], input[type="text"] { width:100%; box-sizing:border-box; padding:8px; border-radius:6px;
+  input[type="file"], input[type="text"], select { width:100%; box-sizing:border-box; padding:8px; border-radius:6px;
                  border:1px solid #475569; background:#0f172a; color:var(--txt); margin-bottom:8px; font-family:monospace; }
   .row2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .row-send { display:grid; grid-template-columns:1fr auto; gap:8px; align-items:stretch; }
+  .row-send input { margin-bottom:0; }
+  .row-send button { min-width:86px; }
   .bar-bg { width:100%; height:13px; background:#0f172a; border-radius:7px; overflow:hidden; margin:8px 0; border:1px solid #334155; }
   .bar-fill { height:100%; width:0%; background:var(--ok); transition:width 0.15s; }
   .bar-fill.purp { background:var(--purp); }
-  .hint { font-size:0.78rem; color:#94a3b8; margin-bottom:6px; }
-  pre { background:#020617; padding:10px; border-radius:6px; font-size:0.78rem; overflow-x:auto; max-height:210px; margin:0; color:#94a3b8; }
+  .hint { font-size:0.78rem; color:#94a3b8; margin-bottom:8px; }
+  pre { background:#020617; padding:10px; border-radius:6px; font-size:0.78rem; overflow-x:auto; max-height:220px; margin:0; color:#94a3b8; white-space:pre-wrap; word-break:break-word; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <h1>N32G031 SWD Flasher <span id="stBadge" class="badge">Checking...</span></h1>
 
+  <div class="card uart">
+    <h2>Serial / UART RPC (Shared SWD Lines)</h2>
+    <div class="hint">TX=SWDIO(PA13), RX=SWCLK(PA14). Any SWD button below automatically switches back to SWD.</div>
+    <div class="row-send">
+      <input type="text" id="uartMsg" placeholder="Plain text or !STAT, !PWM 1 20000 50, !SWD" onkeydown="if(event.key==='Enter')sendUart()">
+      <button class="teal" onclick="sendUart()">Send</button>
+    </div>
+    <div class="btn-row">
+      <button class="warn" onclick="recoverSwd()">!SWD &rarr; Recover SWD</button>
+      <button class="sec" id="btnUartMode" onclick="toggleUartMode()">Enter UART Mode</button>
+      <select id="uartBaud" style="flex:0 0 108px;margin:0;">
+        <option value="115200" selected>115200</option>
+        <option value="57600">57600</option>
+        <option value="19200">19200</option>
+        <option value="9600">9600</option>
+      </select>
+    </div>
+    <div class="btn-row">
+      <button class="sec" onclick="sendQuick('!PING')">!PING</button>
+      <button class="sec" onclick="sendQuick('!STAT')">!STAT</button>
+      <button class="sec" onclick="sendQuick('!CLR')">!CLR</button>
+      <button class="sec" onclick="sendQuick('!PWM 0 0 0')">!PWM OFF</button>
+    </div>
+  </div>
+
   <div class="card spi">
     <h2>External 4MB SPI Flash (Zero-Mod SRAM Loader)</h2>
     <div class="hint" id="spiInfo">Runs a 156B loader in SRAM without altering stock MCU firmware.</div>
     <div class="btn-row">
+      <a class="btn ok" href="/studio">Open Image &amp; Anim Studio</a>
+      <a class="btn purp" href="/settings">Open RAZ Settings &amp; Serial</a>
       <button class="sec" onclick="probeSpi()">Probe JEDEC ID</button>
       <button class="sec" id="btnSpeed" onclick="toggleSpeed()">Speed: Slow (500kHz)</button>
       <a class="btn purp" id="btnDumpSpi" href="/dump_spiflash.bin">Download 4MB SPI</a>
@@ -929,28 +1574,88 @@ static const char WEB_FLASHER_HTML[] = R"rawliteral(<!DOCTYPE html>
 </div>
 
 <script>
+let isUartMode = false;
+let isFlashing = false;
 function log(msg) {
   const b = document.getElementById('logBox');
   const t = new Date().toLocaleTimeString();
   b.textContent = `[${t}] ${msg}\n` + b.textContent;
 }
+function getBaud() {
+  return document.getElementById('uartBaud').value || '115200';
+}
 async function checkStatus() {
+  if (isFlashing) return;
   try {
     const r = await fetch('/api/status');
     const j = await r.json();
+    isUartMode = !!j.uart_mode;
     const b = document.getElementById('stBadge');
-    if (j.connected) {
+    const ub = document.getElementById('btnUartMode');
+    if (isUartMode) {
+      b.textContent = 'UART (' + j.uart_baud + ')';
+      b.style.background = '#0f766e';
+      ub.textContent = 'Switch Back to SWD';
+      ub.className = 'teal';
+      pollUartRx();
+    } else if (j.connected) {
       b.textContent = 'DPIDR: ' + j.dpidr;
       b.style.background = '#166534';
+      ub.textContent = 'Enter UART Mode';
+      ub.className = 'sec';
     } else {
       b.textContent = 'Target Offline';
       b.style.background = '#991b1b';
+      ub.textContent = 'Enter UART Mode';
+      ub.className = 'sec';
     }
     const sb = document.getElementById('btnSpeed');
     sb.textContent = j.fast_mode ? 'Speed: Fast (1.7MHz)' : 'Speed: Slow (500kHz)';
     sb.style.background = j.fast_mode ? '#f59e0b' : '#475569';
-
   } catch(e) {}
+}
+async function pollUartRx() {
+  try {
+    const r = await fetch('/api/uart_rx');
+    const txt = (await r.text()).trim();
+    if (txt.length > 0) log('RX << ' + txt);
+  } catch(e) {}
+}
+async function sendQuick(text) {
+  try {
+    log('TX >> ' + text);
+    const r = await fetch('/api/uart_send?baud=' + getBaud(), {
+      method: 'POST',
+      headers: {'Content-Type': 'text/plain'},
+      body: text
+    });
+    const rep = (await r.text()).trim();
+    if (rep) log('RX << ' + rep);
+    checkStatus();
+  } catch(e) { log('UART Send Error: ' + e); }
+}
+async function sendUart() {
+  const el = document.getElementById('uartMsg');
+  const txt = el.value;
+  if (!txt) return;
+  el.value = '';
+  await sendQuick(txt);
+}
+async function recoverSwd() {
+  log('Sending !SWD over UART (' + getBaud() + ') and switching back to SWD...');
+  try {
+    const r = await fetch('/api/uart_recover?baud=' + getBaud(), {method:'POST'});
+    log('Recover: ' + (await r.text()).trim());
+    checkStatus();
+  } catch(e) { log('Recover Error: ' + e); }
+}
+async function toggleUartMode() {
+  const target = isUartMode ? 'swd' : 'uart';
+  try {
+    const r = await fetch(`/api/uart_mode?mode=${target}&baud=${getBaud()}`, {method:'POST'});
+    log('Mode: ' + (await r.text()).trim());
+    checkStatus();
+  } catch(e) { log('Mode Error: ' + e); }
 }
 async function apiAct(url, label) {
   try {
@@ -966,7 +1671,6 @@ async function toggleSpeed() {
     checkStatus();
   } catch(e) { log(`Speed Error: ${e}`); }
 }
-
 async function runDiag() {
   log('Running SWD memory readback diagnostics...');
   try {
@@ -989,6 +1693,7 @@ async function probeSpi() {
     } else {
       log(`SPI Probe Failed: JEDEC=${j.jedec || 'NONE'}`);
     }
+    checkStatus();
   } catch(e) { log(`SPI Probe Error: ${e}`); }
 }
 async function uploadSpiFlash() {
@@ -1002,42 +1707,71 @@ async function uploadSpiFlash() {
   }
   const btn = document.getElementById('btnSpiUpload');
   btn.disabled = true;
-  document.getElementById('spiBar').style.width = '0%';
+  isFlashing = true;
+  let wakeLock = null;
+  try {
+    if ('wakeLock' in navigator) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      log('Screen Wake Lock active.');
+    }
+  } catch (e) {}
+
+  let lastOkOffset = 0;
   try {
     const buf = new Uint8Array(await file.arrayBuffer());
     log(`SPI Upload: ${file.name} (${buf.length} B) @ 0x${baseAddr.toString(16)}`);
     let r = await fetch('/api/spi_init', {method:'POST'});
     let j = await r.json();
     if (!j.ok) throw new Error('SRAM SPI loader failed to detect flash JEDEC ID');
-    log(`SRAM Loader active (JEDEC=${j.jedec}). Streaming 4KB sectors...`);
+    log(`SRAM Loader active (JEDEC=${j.jedec}). Streaming 16KB batches...`);
 
-    const sectorSize = 4096;
+    const batchSize = 16384; // 4 sectors per POST (256 requests for 4MB)
     const t0 = Date.now();
-    const totalSectors = Math.ceil(buf.length / sectorSize);
-    for (let s = 0; s < totalSectors; s++) {
-      const off = s * sectorSize;
-      const slice = buf.subarray(off, Math.min(off + sectorSize, buf.length));
-      r = await fetch(`/api/spi_write_sector?addr=${baseAddr + off}`, {
-        method: 'POST',
-        headers: {'Content-Type': 'application/octet-stream'},
-        body: slice
-      });
-      if (!r.ok) throw new Error(`Sector ${s} failed: ` + await r.text());
-      const pct = Math.round(((s + 1) / totalSectors) * 100);
+    for (let off = 0; off < buf.length; off += batchSize) {
+      const slice = buf.subarray(off, Math.min(off + batchSize, buf.length));
+      const targetAddr = baseAddr + off;
+
+      let ok = false, lastErr = '';
+      for (let attempt = 1; attempt <= 5; attempt++) {
+        try {
+          r = await fetch(`/api/spi_write_sector?addr=${targetAddr}`, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/octet-stream'},
+            body: slice
+          });
+          if (r.ok) { ok = true; break; }
+          lastErr = `HTTP ${r.status}: ${await r.text()}`;
+        } catch (netErr) {
+          lastErr = netErr.message || String(netErr);
+        }
+        log(`Retry ${attempt}/5 @ 0x${targetAddr.toString(16)} (${lastErr})`);
+        await new Promise(res => setTimeout(res, 350 * attempt));
+      }
+      if (!ok) throw new Error(`Failed @ 0x${targetAddr.toString(16)} after 5 retries: ${lastErr}`);
+
+      lastOkOffset = off + slice.length;
+      const pct = Math.round((lastOkOffset / buf.length) * 100);
       document.getElementById('spiBar').style.width = pct + '%';
-      if (s % 16 === 0 || s + 1 === totalSectors) {
-        log(`SPI Wrote ${s + 1}/${totalSectors} sectors (${pct}%)`);
+      if (((off / batchSize) & 7) === 0 || lastOkOffset >= buf.length) {
+        const bps = lastOkOffset / Math.max(0.1, (Date.now() - t0) / 1000);
+        log(`SPI Wrote ${(lastOkOffset/1024).toFixed(0)}/${(buf.length/1024).toFixed(0)} KB (${pct}%, ${(bps/1024).toFixed(1)} KB/s)`);
       }
     }
     await fetch('/api/spi_finish', {method:'POST'});
-    log(`SPI UPLOAD DONE in ${((Date.now()-t0)/1000).toFixed(1)}s! Stock MCU firmware rebooted.`);
+    log(`SPI UPLOAD DONE in ${((Date.now()-t0)/1000).toFixed(1)}s! MCU rebooted.`);
   } catch (e) {
     log(`SPI UPLOAD ERROR: ${e.message || e}`);
+    if (lastOkOffset > 0) {
+      log(`Tip: Upload succeeded up to 0x${(baseAddr + lastOkOffset).toString(16)} (${(lastOkOffset/1024).toFixed(0)} KB).`);
+    }
   } finally {
+    if (wakeLock) { try { await wakeLock.release(); } catch (e) {} }
+    isFlashing = false;
     btn.disabled = false;
     checkStatus();
   }
 }
+
 function dumpCustom() {
   const a = document.getElementById('cAddr').value.trim().replace(/^0x/i,'');
   const l = document.getElementById('cLen').value.trim().replace(/^0x/i,'');
@@ -1086,7 +1820,7 @@ async function flashFirmware() {
   }
 }
 checkStatus();
-setInterval(checkStatus, 4000);
+setInterval(checkStatus, 3000);
 </script>
 </body>
 </html>)rawliteral";
@@ -1099,6 +1833,7 @@ inline void send_http_text(int fd, int code, const char *status, const char *con
                       "Content-Type: %s\r\n"
                       "Content-Length: %u\r\n"
                       "Access-Control-Allow-Origin: *\r\n"
+                      "Access-Control-Allow-Private-Network: true\r\n"
                       "Connection: close\r\n\r\n",
                       code, status, content_type, (unsigned)blen);
   send_all(fd, hdr, hlen);
@@ -1135,7 +1870,6 @@ inline void stream_memory_download(int fd, uint32_t start_addr, uint32_t total_l
     uint32_t clen = (total_len - offset > 1024) ? 1024 : (total_len - offset);
     bool ok = swd_read_block(start_addr + offset, chunk_buf, clen, false);
     if (!ok) {
-      // Retry once with full DAP re-init
       ESP_LOGW("swd", "Read retry @ 0x%08lX", (unsigned long)(start_addr + offset));
       ok = swd_read_block(start_addr + offset, chunk_buf, clen, true);
     }
@@ -1222,11 +1956,11 @@ inline void web_flasher_server_task(void *pvParameters) {
     vTaskDelete(nullptr);
     return;
   }
-  ::lwip_listen(server_fd, 2);
-  ESP_LOGI("swd", "Web Flasher UI listening on http://0.0.0.0:%d/", WEB_PORT);
+  ::lwip_listen(server_fd, 6);
+  ESP_LOGI("swd", "Web Flasher + UART RPC UI listening on http://0.0.0.0:%d/", WEB_PORT);
 
   char    *req_buf    = static_cast<char *>(malloc(2048));
-  uint8_t *sector_buf = static_cast<uint8_t *>(malloc(4096));
+  uint8_t *sector_buf = static_cast<uint8_t *>(malloc(SPI_BATCH_MAX_BYTES));
 
   while (true) {
     struct sockaddr_in client_addr;
@@ -1239,6 +1973,8 @@ inline void web_flasher_server_task(void *pvParameters) {
 
     struct timeval tv = { 15, 0 };
     ::lwip_setsockopt(client_fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    int nodelay = 1;
+    ::lwip_setsockopt(client_fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
 
     int total_read = 0;
     int header_end = -1;
@@ -1253,7 +1989,8 @@ inline void web_flasher_server_task(void *pvParameters) {
         break;
       }
     }
-                                                                                                              if (header_end < 0) {
+
+    if (header_end < 0) {
       ::lwip_close(client_fd);
       continue;
     }
@@ -1264,15 +2001,247 @@ inline void web_flasher_server_task(void *pvParameters) {
       content_len = strtoul(cl_ptr + 15, nullptr, 10);
     }
 
+    // Parse optional baud= query param for UART routes
+    uint32_t req_baud = current_uart_baud;
+    char *pb = strstr(req_buf, "baud=");
+    if (pb && pb < req_buf + header_end) {
+      uint32_t parsed = strtoul(pb + 5, nullptr, 10);
+      if (parsed >= 1200UL && parsed <= 2000000UL) req_baud = parsed;
+    }
+    if (strncmp(req_buf, "OPTIONS ", 8) == 0) {
+      const char *pf =
+          "HTTP/1.1 204 No Content\r\n"
+          "Access-Control-Allow-Origin: *\r\n"
+          "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
+          "Access-Control-Allow-Headers: Content-Type\r\n"
+          "Access-Control-Max-Age: 86400\r\n"
+          "Access-Control-Allow-Private-Network: true\r\n"
+          "Connection: close\r\n\r\n";
+      send_all(client_fd, pf, strlen(pf));
+      ::lwip_close(client_fd);
+      continue;
+     }
+
     if (strncmp(req_buf, "GET / ", 6) == 0 || strncmp(req_buf, "GET /index.html", 15) == 0) {
       send_http_text(client_fd, 200, "OK", "text/html; charset=utf-8", WEB_FLASHER_HTML);
+    } else if (strncmp(req_buf, "GET /studio", 11) == 0) {
+      send_http_text(client_fd, 200, "OK", "text/html; charset=utf-8", RAZ_STUDIO_HTML);
+
+} else if (strncmp(req_buf, "GET /settings", 13) == 0) {
+  send_http_text(client_fd, 200, "OK", "text/html; charset=utf-8", RAZ_SETTINGS_HTML);
+
+} else if (strncmp(req_buf, "GET /api/bridge_mode", 20) == 0) {
+  char jbuf[128];
+  snprintf(jbuf, sizeof(jbuf), "{\"mode\":\"%s\",\"baud\":%lu,\"code\":%u}",
+           bridge_mode_name(), (unsigned long)bridge_uart_baud, (unsigned)bridge_mode);
+  send_http_text(client_fd, 200, "OK", "application/json", jbuf);
+
+} else if (strncmp(req_buf, "POST /api/bridge_mode", 21) == 0) {
+  BridgeMode target = (BridgeMode)bridge_mode;
+  uint32_t req_baud = bridge_uart_baud;
+  char *pm = strstr(req_buf, "mode=");
+  if (pm && pm < req_buf + header_end) {
+    if (strncmp(pm + 5, "normal", 6) == 0)      target = BRIDGE_MODE_UART_2WIRE;
+    else if (strncmp(pm + 5, "cc1", 3) == 0)    target = BRIDGE_MODE_UART_1W_CC1;
+    else if (strncmp(pm + 5, "cc2", 3) == 0)    target = BRIDGE_MODE_UART_1W_CC2;
+    else                                        target = BRIDGE_MODE_SWD;
+  }
+  char *pb = strstr(req_buf, "baud=");
+  if (pb && pb < req_buf + header_end) {
+    uint32_t b = strtoul(pb + 5, nullptr, 10);
+    if (b >= 9600 && b <= 921600) req_baud = b;
+  }
+if (target == BRIDGE_MODE_SWD && bridge_mode != BRIDGE_MODE_SWD) {
+  bridge_send_serial("\n!SWD", 40);
+  vTaskDelay(pdMS_TO_TICKS(20));
+  bridge_force_swd_release();
+} else if (pm && strncmp(pm + 5, "swd_force", 9) == 0) {
+  bridge_force_swd_release();
+} else {
+  bridge_set_mode(target, req_baud);
+  bridge_mode_sync_needed = true;
+}
+
+  char jbuf[128];
+  snprintf(jbuf, sizeof(jbuf), "{\"ok\":true,\"mode\":\"%s\",\"baud\":%lu,\"code\":%u}",
+           bridge_mode_name(), (unsigned long)bridge_uart_baud, (unsigned)bridge_mode);
+  send_http_text(client_fd, 200, "OK", "application/json", jbuf);
+
+} else if (strncmp(req_buf, "POST /api/serial_send", 21) == 0) {
+  if (bridge_mode == BRIDGE_MODE_SWD) {
+    send_http_text(client_fd, 409, "Conflict", "application/json",
+                   "{\"ok\":false,\"error\":\"Bridge is in SWD mode\"}");
+  } else {
+    char cmd_buf[192] = {0};
+    uint32_t rlen = (content_len < sizeof(cmd_buf) - 1) ? content_len : (sizeof(cmd_buf) - 1);
+    int already = total_read - header_end;
+    if (already > (int)rlen) already = (int)rlen;
+    if (already > 0) memcpy(cmd_buf, req_buf + header_end, already);
+    if ((uint32_t)already < rlen) {
+      recv_exact(client_fd, reinterpret_cast<uint8_t *>(cmd_buf + already), rlen - already);
+    }
+    cmd_buf[rlen] = '\0';
+
+    // Clear stale web RX lines before transmitting
+    std::string tmp;
+    while (bridge_pop_web_rx_line(tmp)) {}
+
+    bool ok = bridge_send_serial(std::string(cmd_buf), 200);
+
+    // In 2-wire mode, wait briefly for the vape's reply so we return it in the same response
+    if (ok && bridge_mode == BRIDGE_MODE_UART_2WIRE) {
+      uint32_t waited = 0, idle = 0;
+      bool saw_any = false;
+      while (waited < 160) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+        waited += 10;
+        bridge_poll_serial_rx();
+        if (web_rx_q_tail != web_rx_q_head) {
+          saw_any = true;
+          idle = 0;
+        } else if (saw_any) {
+          idle += 10;
+          if (idle >= 30) break;
+        }
+      }
+    }
+
+    std::string resp = "{\"ok\":";
+    resp += ok ? "true" : "false";
+    resp += ",\"mode\":";
+    json_append_escaped(resp, bridge_mode_name());
+    resp += ",\"replies\":[";
+    bool first = true;
+    while (bridge_pop_web_rx_line(tmp)) {
+      if (!first) resp.push_back(',');
+      json_append_escaped(resp, tmp);
+      first = false;
+    }
+    resp += "]}";
+    send_http_text(client_fd, 200, "OK", "application/json", resp.c_str());
+  }
+
+} else if (strncmp(req_buf, "GET /api/serial_rx", 18) == 0) {
+  bridge_poll_serial_rx();
+  std::string resp = "{\"mode\":";
+  json_append_escaped(resp, bridge_mode_name());
+  resp += ",\"lines\":[";
+  std::string tmp;
+  bool first = true;
+  while (bridge_pop_web_rx_line(tmp)) {
+    if (!first) resp.push_back(',');
+    json_append_escaped(resp, tmp);
+    first = false;
+  }
+  resp += "]}";
+  send_http_text(client_fd, 200, "OK", "application/json", resp.c_str());
+
+} else if (strncmp(req_buf, "POST /api/rtc_sync", 18) == 0) {
+  auto get_q = [&](const char *key, uint32_t def_val) -> uint32_t {
+    char *p = strstr(req_buf, key);
+    return (p && p < req_buf + header_end) ? strtoul(p + strlen(key), nullptr, 10) : def_val;
+  };
+  uint8_t yr  = (uint8_t)(get_q("y=",  26) % 100);
+  uint8_t mo  = (uint8_t)get_q("mo=", 1);
+  uint8_t day = (uint8_t)get_q("d=",  1);
+  uint8_t hr  = (uint8_t)get_q("h=",  0);
+  uint8_t mn  = (uint8_t)get_q("mi=", 0);
+  uint8_t sc  = (uint8_t)get_q("s=",  0);
+  uint8_t wd  = (uint8_t)get_q("wd=", 1);
+
+  const char *via = "ERR";
+  bool ok = bridge_sync_rtc(yr, mo, day, hr, mn, sc, wd, &via);
+  char jbuf[160];
+  snprintf(jbuf, sizeof(jbuf),
+           "{\"ok\":%s,\"via\":\"%s\",\"addr\":\"0x%08lX\",\"time\":\"20%02u-%02u-%02u %02u:%02u:%02u\"}",
+           ok ? "true" : "false", via, (unsigned long)cached_rtc_mb_addr,
+           yr, mo, day, hr, mn, sc);
+  send_http_text(client_fd, ok ? 200 : 503, ok ? "OK" : "ERR", "application/json", jbuf);
+
 
     } else if (strncmp(req_buf, "GET /api/status", 15) == 0) {
-      bool ok = remote_debugger_active ? (cached_dpidr != 0) : swd_connect_and_init_dap();
-      char json[160];
-      snprintf(json, sizeof(json), "{\"connected\":%s,\"dpidr\":\"0x%08lX\",\"fast_mode\":%s}",
-               ok ? "true" : "false", (unsigned long)cached_dpidr, fast_mode ? "true" : "false");
+      // Never probe SWD while UART mode is active (prevents clock noise on PA13/PA14)
+      bool ok = false;
+      if (!uart_mode_active) {
+        ok = remote_debugger_active ? (cached_dpidr != 0) : swd_connect_and_init_dap();
+      }
+      char json[192];
+      snprintf(json, sizeof(json),
+               "{\"connected\":%s,\"dpidr\":\"0x%08lX\",\"fast_mode\":%s,\"uart_mode\":%s,\"uart_baud\":%lu}",
+               ok ? "true" : "false",
+               (unsigned long)cached_dpidr,
+               fast_mode ? "true" : "false",
+               uart_mode_active ? "true" : "false",
+               (unsigned long)current_uart_baud);
       send_http_text(client_fd, 200, "OK", "application/json", json);
+
+    } else if (strncmp(req_buf, "POST /api/uart_send", 19) == 0) {
+      if (content_len > 512 || sector_buf == nullptr) {
+        send_http_text(client_fd, 400, "Bad Request", "text/plain", "Message too long (max 512B)");
+      } else {
+        int already_in_buf = total_read - header_end;
+        if (already_in_buf > (int)content_len) already_in_buf = content_len;
+        if (already_in_buf > 0) memcpy(sector_buf, req_buf + header_end, already_in_buf);
+
+        bool rx_ok = true;
+        if ((uint32_t)already_in_buf < content_len) {
+          rx_ok = recv_exact(client_fd, sector_buf + already_in_buf, content_len - already_in_buf);
+        }
+        if (!rx_ok) {
+          send_http_text(client_fd, 400, "Bad Request", "text/plain", "Body read failed");
+        } else {
+          char rx_reply[256] = {0};
+          bool ok = uart_send_command(reinterpret_cast<const char *>(sector_buf),
+                                      content_len, req_baud, true,
+                                      rx_reply, sizeof(rx_reply), 180);
+          if (!ok) {
+            send_http_text(client_fd, 500, "ERR", "text/plain", "UART init/send failed");
+          } else {
+            send_http_text(client_fd, 200, "OK", "text/plain",
+                           rx_reply[0] ? rx_reply : "(sent; no reply)");
+          }
+        }
+      }
+
+    } else if (strncmp(req_buf, "GET /api/uart_rx", 16) == 0) {
+      char rx_reply[256] = {0};
+      if (uart_mode_active) {
+        uart_read_available(rx_reply, sizeof(rx_reply), 20);
+      }
+      send_http_text(client_fd, 200, "OK", "text/plain", rx_reply);
+
+    } else if (strncmp(req_buf, "POST /api/uart_recover", 22) == 0) {
+      char rx_reply[128] = {0};
+      bool swd_ok = uart_recover_to_swd(req_baud, rx_reply, sizeof(rx_reply));
+      // Trim trailing CR/LF from UART reply for neat logging
+      size_t rlen = strlen(rx_reply);
+      while (rlen > 0 && (rx_reply[rlen - 1] == '\r' || rx_reply[rlen - 1] == '\n')) {
+        rx_reply[--rlen] = '\0';
+      }
+      char msg[256];
+      snprintf(msg, sizeof(msg), "SWD %s (DPIDR=0x%08lX) | UART: %s",
+               swd_ok ? "ONLINE" : "OFFLINE",
+               (unsigned long)cached_dpidr,
+               rlen > 0 ? rx_reply : "(no reply)");
+      send_http_text(client_fd, swd_ok ? 200 : 503, swd_ok ? "OK" : "Offline", "text/plain", msg);
+
+    } else if (strncmp(req_buf, "POST /api/uart_mode", 19) == 0) {
+      char *pm = strstr(req_buf, "mode=");
+      bool want_uart = (pm && pm < req_buf + header_end && strncmp(pm + 5, "uart", 4) == 0);
+      if (want_uart) {
+        bool ok = uart_enter_mode(req_baud);
+        char msg[64];
+        snprintf(msg, sizeof(msg), ok ? "UART1 ACTIVE (%lu 8N1)" : "UART1 INIT FAILED",
+                 (unsigned long)current_uart_baud);
+        send_http_text(client_fd, ok ? 200 : 500, ok ? "OK" : "ERR", "text/plain", msg);
+      } else {
+        uart_exit_to_swd();
+        bool swd_ok = swd_connect_and_init_dap();
+        char msg[64];
+        snprintf(msg, sizeof(msg), "SWD ACTIVE (%s, DPIDR=0x%08lX)",
+                 swd_ok ? "ONLINE" : "Offline", (unsigned long)cached_dpidr);
+        send_http_text(client_fd, 200, "OK", "text/plain", msg);
+      }
 
     } else if (strncmp(req_buf, "POST /api/fast_mode", 19) == 0) {
       fast_mode = !fast_mode;
@@ -1283,8 +2252,10 @@ inline void web_flasher_server_task(void *pvParameters) {
       SwdLock lock;
       bool conn = swd_connect_and_init_dap();
       uint32_t dp_stat = 0, dhcsr = 0, sp = 0, rv = 0, sram0 = 0, optr = 0, iwdg_sts = 0;
-      swd_transfer(SWD_DP_CTRL_STAT_R, &dp_stat);                                                               bool ok_dh  = swd_read_mem32(CORTEX_M_DHCSR_ADDR, &dhcsr, false);
-      bool ok_sp  = swd_read_mem32(0x08000000UL, &sp, false);                                                   bool ok_rv  = swd_read_mem32(0x08000004UL, &rv, false);
+      swd_transfer(SWD_DP_CTRL_STAT_R, &dp_stat);
+      bool ok_dh  = swd_read_mem32(CORTEX_M_DHCSR_ADDR, &dhcsr, false);
+      bool ok_sp  = swd_read_mem32(0x08000000UL, &sp, false);
+      bool ok_rv  = swd_read_mem32(0x08000004UL, &rv, false);
       bool ok_sr  = swd_read_mem32(0x20000000UL, &sram0, false);
       bool ok_opt = swd_read_mem32(N32_FLASH_OPT_ADDR, &optr, false);
       bool ok_wd  = swd_read_mem32(N32_IWDG_STS_ADDR, &iwdg_sts, false);
@@ -1295,7 +2266,8 @@ inline void web_flasher_server_task(void *pvParameters) {
                "FLASH[0]=%s(0x%08lX) RESET_VEC=%s(0x%08lX)\n"
                "SRAM[0]=%s(0x%08lX) IWDG_STS=%s(0x%08lX)",
                (int)conn, (unsigned long)cached_dpidr, (unsigned long)dp_stat,
-               ok_dh ? "OK" : "ERR", (unsigned long)dhcsr,                                                               ok_opt ? "OK" : "ERR", (unsigned long)optr,
+               ok_dh ? "OK" : "ERR", (unsigned long)dhcsr,
+               ok_opt ? "OK" : "ERR", (unsigned long)optr,
                ok_sp ? "OK" : "ERR", (unsigned long)sp,
                ok_rv ? "OK" : "ERR", (unsigned long)rv,
                ok_sr ? "OK" : "ERR", (unsigned long)sram0,
@@ -1320,28 +2292,57 @@ inline void web_flasher_server_task(void *pvParameters) {
       if (ps && ps < req_buf + header_end) ov_size = strtoul(ps + 5, nullptr, 10);
       stream_spiflash_download(client_fd, ov_size);
 
-    } else if (strncmp(req_buf, "POST /api/spi_write_sector", 26) == 0) {
-      uint32_t spi_addr = 0;
-      char *pa = strstr(req_buf, "addr=");
-      if (pa && pa < req_buf + header_end) spi_addr = strtoul(pa + 5, nullptr, 10);
+     } else if (strncmp(req_buf, "POST /api/spi_write_sector", 26) == 0) {
 
-      if (!spi_loader_running || content_len == 0 || content_len > 4096 || sector_buf == nullptr) {
-        remote_debugger_active = false;
-        send_http_text(client_fd, 400, "Bad Request", "text/plain", "Loader not active or invalid sector size");
+  uint32_t spi_addr = 0;
+  char *pa = strstr(req_buf, "addr=");
+  if (pa && pa < req_buf + header_end) spi_addr = strtoul(pa + 5, nullptr, 10);
+
+  if (content_len == 0 || content_len > SPI_BATCH_MAX_BYTES || (spi_addr & 0xFFF) != 0 || sector_buf == nullptr) {
+    send_http_text(client_fd, 400, "Bad Request", "text/plain", "ERR_BAD_ARGS");
+  } else {
+    remote_debugger_active = true;
+    int already_in_buf = total_read - header_end;
+    if (already_in_buf > (int)content_len) already_in_buf = content_len;
+    if (already_in_buf > 0) memcpy(sector_buf, req_buf + header_end, already_in_buf);
+
+    bool rx_ok = true;
+    if ((uint32_t)already_in_buf < content_len) {
+      rx_ok = recv_exact(client_fd, sector_buf + already_in_buf, content_len - already_in_buf);
+    }
+
+    if (!rx_ok) {
+      ESP_LOGE("swd", "HTTP RX failed @ 0x%06lX (len=%lu)", (unsigned long)spi_addr, (unsigned long)content_len);
+      send_http_text(client_fd, 408, "Timeout", "text/plain", "ERR_HTTP_RX");
+    } else {
+      if (!spi_loader_running && !spi_loader_boot()) {
+        send_http_text(client_fd, 503, "Unavailable", "text/plain", "ERR_LOADER_BOOT");
       } else {
-        int already_in_buf = total_read - header_end;
-        if (already_in_buf > (int)content_len) already_in_buf = content_len;
-        if (already_in_buf > 0) memcpy(sector_buf, req_buf + header_end, already_in_buf);
+        bool all_ok = true;
+        const char *err_stage = "ERR_UNKNOWN";
+        uint32_t fail_addr = spi_addr;
 
-        bool rx_ok = true;
-        if ((uint32_t)already_in_buf < content_len) {
-          rx_ok = recv_exact(client_fd, sector_buf + already_in_buf, content_len - already_in_buf);
+        for (uint32_t off = 0; off < content_len; off += 4096) {
+          uint32_t slen = (content_len - off >= 4096) ? 4096 : (content_len - off);
+          if (!spi_flash_write_sector_robust(spi_addr + off, sector_buf + off, slen, &err_stage)) {
+            all_ok = false;
+            fail_addr = spi_addr + off;
+            break;
+          }
+          vTaskDelay(pdMS_TO_TICKS(1)); // Let Wi-Fi/lwIP/IDLE WDT breathe between sectors
         }
-        bool wr_ok = rx_ok && spi_flash_write_sector(spi_addr, sector_buf, content_len);
-        if (!wr_ok) remote_debugger_active = false;
-        send_http_text(client_fd, wr_ok ? 200 : 500, wr_ok ? "OK" : "ERR", "text/plain",
-                       wr_ok ? "SECTOR_OK" : "SPI Sector Write Failed");
+
+        if (all_ok) {
+          send_http_text(client_fd, 200, "OK", "text/plain", "SECTOR_OK");
+        } else {
+          char emsg[64];
+          snprintf(emsg, sizeof(emsg), "%s@0x%06lX", err_stage, (unsigned long)fail_addr);
+          ESP_LOGE("swd", "SPI write failed: %s", emsg);
+          send_http_text(client_fd, 500, "ERR", "text/plain", emsg);
+        }
       }
+    }
+  }
 
     } else if (strncmp(req_buf, "POST /api/spi_finish", 20) == 0) {
       swd_reset_target();
@@ -1374,7 +2375,7 @@ inline void web_flasher_server_task(void *pvParameters) {
     } else if (strncmp(req_buf, "POST /api/go", 12) == 0) {
       bool ok = swd_run_core();
       send_http_text(client_fd, ok ? 200 : 500, ok ? "OK" : "ERR", "text/plain", ok ? "RUNNING" : "FAIL");
-
+      remote_debugger_active = false;
     } else if (strncmp(req_buf, "POST /api/unlock", 16) == 0) {
       uint32_t ctrl = 0;
       bool ok = n32_unlock_flash(&ctrl);
@@ -1385,7 +2386,7 @@ inline void web_flasher_server_task(void *pvParameters) {
     } else if (strncmp(req_buf, "POST /api/reset", 15) == 0) {
       bool ok = swd_reset_target();
       send_http_text(client_fd, ok ? 200 : 500, ok ? "OK" : "ERR", "text/plain", ok ? "RESET_OK" : "FAIL");
-
+      remote_debugger_active = false;
     } else if (strncmp(req_buf, "POST /api/erase", 15) == 0) {
       remote_debugger_active = true;
       bool ok = n32_mass_erase_flash();
@@ -1423,10 +2424,29 @@ inline void web_flasher_server_task(void *pvParameters) {
       remote_debugger_active = false;
       send_http_text(client_fd, 200, "OK", "text/plain", "FLASH_COMPLETE");
 
-    } else {
-      send_http_text(client_fd, 404, "Not Found", "text/plain", "Not Found");
-    }
-
+    // Add inside web_flasher_server_task() in n32_swd_bridge.h:
+    } else if (strncmp(req_buf, "GET /api/spi_read_sector", 24) == 0) {
+      uint32_t spi_addr = 0;
+      char *pa = strstr(req_buf, "addr=");
+      if (pa && pa < req_buf + header_end) spi_addr = strtoul(pa + 5, nullptr, 10);
+    
+      if (!spi_loader_running || (spi_addr & 0xFFF) != 0 || sector_buf == nullptr) {
+        send_http_text(client_fd, 400, "Bad Request", "text/plain", "Loader not active or unaligned addr");
+      } else if (!spi_flash_read_sector(spi_addr, sector_buf, 4096)) {
+      send_http_text(client_fd, 500, "ERR", "text/plain", "SPI Sector Read Failed");
+      } else {
+          char hdr[192];
+          int hlen = snprintf(hdr, sizeof(hdr),
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n"
+                        "Content-Length: 4096\r\nAccess-Control-Allow-Origin: *\r\n"
+                        "Access-Control-Allow-Private-Network: true\r\n"
+                        "Connection: close\r\n\r\n");
+          send_all(client_fd, hdr, hlen);
+          send_all(client_fd, sector_buf, 4096);
+           }
+      } else {
+        send_http_text(client_fd, 404, "Not Found", "text/plain", "Not Found");
+        }
     ::lwip_close(client_fd);
   }
 }
@@ -1462,6 +2482,7 @@ inline void rpc_server_task(void *pvParameters) {
     int nodelay = 1;
     ::lwip_setsockopt(client_fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
     remote_debugger_active = true;
+    uart_exit_to_swd();
 
     uint8_t hdr[9];
     while (recv_exact(client_fd, hdr, 9)) {
@@ -1565,6 +2586,7 @@ inline void bitbang_server_task(void *pvParameters) {
 
     remote_debugger_active = true;
     keep_wdt_fed           = false;
+    uart_exit_to_swd();
     swd_pins_init();
 
     bool connected = true;
