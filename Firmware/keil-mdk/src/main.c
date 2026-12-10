@@ -313,6 +313,10 @@ void mainScreen(void)
     while (mainran == 1) {
         feed_wdg();
         Button_Update();
+        Settings_ServiceMicAuto(low_batt_mode);
+        if (GPIO_ReadInputDataBit(MIC_PIN) == SET) {
+            SleepWake_ResetTimer();
+         }
 
      /* Service 2-wire boot guard + optional 1-wire CC auto-detect */
 bool rpc_ow = SerialRPC_ServiceOneWire(115200, Settings_IsOneWireEnabled());
@@ -480,15 +484,20 @@ bool rpc_active = rpc_ow || rpc_2w;
                         if (Button_IsPressed()) {
                             Button_SetPressedOnWakeup();
                         }
-                        if (!SerialRPC_IsActive()) {
-                            Gallery_Exit();
-                            displayFullPhotoChunked(0x0);
-                            feed_wdg();
-                            Delay(1000);
-                            LCD_fill_screen(COLOR_BLACK);
-                        }
-                        SleepWake_ResetTimer();
-
+                        bool mic_wake = (GPIO_ReadInputDataBit(MIC_PIN) == SET);
+			if (mic_wake) {
+			    Settings_ServiceMicAuto(low_batt_mode);
+			}
+			if (!SerialRPC_IsActive()) {
+			    Gallery_Exit();
+			    if (!mic_wake) {
+			        displayFullPhotoChunked(0x0);
+			        feed_wdg();
+			        Delay(1000);
+			    }
+			    LCD_fill_screen(COLOR_BLACK);
+			}
+			SleepWake_ResetTimer();
                         break;
                     }
                 }
@@ -545,6 +554,7 @@ if (g_rtc_sync.apply_flag == 1U) {
         /* Tier 2: Critical voltage protection (< 3.10 V unplugged) -> warn and force STOP */
         if (valid_batt && !isCharging && (g_voltage_readings.batt_mv < CRIT_BATT_CUTOFF_MV)) {
             MosfetPWM_AllOff();
+	    Settings_ServiceMicAuto(true);
             Gallery_Exit();
             PWM_SetDutyCycle(LOW_BATT_BACKLIGHT_PCT);
             LCD_fill_screen(COLOR_BLACK);
@@ -574,6 +584,7 @@ if (g_rtc_sync.apply_flag == 1U) {
             if (!low_batt_mode) {
                 low_batt_mode = true;
                 MosfetPWM_AllOff();
+ 	        Settings_ServiceMicAuto(true);
                 Gallery_Exit();
                 PWM_SetDutyCycle(LOW_BATT_BACKLIGHT_PCT);
                 SleepWake_EnableTimeout(LOW_BATT_TIMEOUT_SEC);

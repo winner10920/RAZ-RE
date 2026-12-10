@@ -3,9 +3,9 @@
 <title>Static Call Graph - [/home/richfedor/RAZ-RE/Firmware/keil-mdk/MDK-ARM/out/ReFlasher/RAZ/ReFlasher.axf]</title></head>
 <body><HR>
 <H1>Static Call Graph for image /home/richfedor/RAZ-RE/Firmware/keil-mdk/MDK-ARM/out/ReFlasher/RAZ/ReFlasher.axf</H1><HR>
-<BR><P>#&#060CALLGRAPH&#062# ARM Linker, 6240002: Last Updated: Tue Dec  8 23:21:11 2026
+<BR><P>#&#060CALLGRAPH&#062# ARM Linker, 6240002: Last Updated: Thu Dec 10 10:44:14 2026
 <BR><P>
-<H3>Maximum Stack Usage =        784 bytes + Unknown(Cycles, Untraceable Function Pointers)</H3><H3>
+<H3>Maximum Stack Usage =        776 bytes + Unknown(Cycles, Untraceable Function Pointers)</H3><H3>
 Call chain for Maximum Stack Depth:</H3>
 main &rArr; mainScreen &rArr; SerialRPC_Poll &rArr; term_append_chunk &rArr; LCD_draw_string &rArr; LCD_draw_char &rArr; LCD_SetWindow &rArr; LCD_SendData_DMA &rArr; SPI1_tx_dma_mode &rArr; dma_start_transfer &rArr; DMA_Init
 <P>
@@ -68,7 +68,7 @@ Global Symbols
 <P><STRONG><a name="[28]"></a>__main</STRONG> (Thumb, 0 bytes, Stack size unknown bytes, entry.o(.ARM.Collect$$$$00000000))
 <BR>[Address Reference Count : 1]<UL><LI> startup_n32g031.o(.text)
 </UL>
-<P><STRONG><a name="[12a]"></a>_main_stk</STRONG> (Thumb, 0 bytes, Stack size unknown bytes, entry2.o(.ARM.Collect$$$$00000001))
+<P><STRONG><a name="[12b]"></a>_main_stk</STRONG> (Thumb, 0 bytes, Stack size unknown bytes, entry2.o(.ARM.Collect$$$$00000001))
 
 <P><STRONG><a name="[2a]"></a>_main_scatterload</STRONG> (Thumb, 0 bytes, Stack size unknown bytes, entry5.o(.ARM.Collect$$$$00000004))
 <BR><BR>[Calls]<UL><LI><a href="#[2b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__scatterload
@@ -78,15 +78,15 @@ Global Symbols
 <BR><BR>[Called By]<UL><LI><a href="#[2b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__scatterload
 </UL>
 
-<P><STRONG><a name="[12b]"></a>_main_clock</STRONG> (Thumb, 0 bytes, Stack size unknown bytes, entry7b.o(.ARM.Collect$$$$00000008))
+<P><STRONG><a name="[12c]"></a>_main_clock</STRONG> (Thumb, 0 bytes, Stack size unknown bytes, entry7b.o(.ARM.Collect$$$$00000008))
 
-<P><STRONG><a name="[12c]"></a>_main_cpp_init</STRONG> (Thumb, 0 bytes, Stack size unknown bytes, entry8b.o(.ARM.Collect$$$$0000000A))
+<P><STRONG><a name="[12d]"></a>_main_cpp_init</STRONG> (Thumb, 0 bytes, Stack size unknown bytes, entry8b.o(.ARM.Collect$$$$0000000A))
 
-<P><STRONG><a name="[12d]"></a>_main_init</STRONG> (Thumb, 0 bytes, Stack size unknown bytes, entry9a.o(.ARM.Collect$$$$0000000B))
+<P><STRONG><a name="[12e]"></a>_main_init</STRONG> (Thumb, 0 bytes, Stack size unknown bytes, entry9a.o(.ARM.Collect$$$$0000000B))
 
-<P><STRONG><a name="[12e]"></a>__rt_final_cpp</STRONG> (Thumb, 0 bytes, Stack size unknown bytes, entry10a.o(.ARM.Collect$$$$0000000D))
+<P><STRONG><a name="[12f]"></a>__rt_final_cpp</STRONG> (Thumb, 0 bytes, Stack size unknown bytes, entry10a.o(.ARM.Collect$$$$0000000D))
 
-<P><STRONG><a name="[12f]"></a>__rt_final_exit</STRONG> (Thumb, 0 bytes, Stack size unknown bytes, entry11a.o(.ARM.Collect$$$$0000000F))
+<P><STRONG><a name="[130]"></a>__rt_final_exit</STRONG> (Thumb, 0 bytes, Stack size unknown bytes, entry11a.o(.ARM.Collect$$$$0000000F))
 
 <P><STRONG><a name="[0]"></a>Reset_Handler</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, startup_n32g031.o(.text))
 <BR>[Address Reference Count : 1]<UL><LI> startup_n32g031.o(RESET)
@@ -185,9 +185,9 @@ Global Symbols
 <LI><a href="#[ad]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;term_append_chunk
 </UL>
 
-<P><STRONG><a name="[130]"></a>__aeabi_memcpy4</STRONG> (Thumb, 0 bytes, Stack size 0 bytes, memcpya.o(.text), UNUSED)
+<P><STRONG><a name="[131]"></a>__aeabi_memcpy4</STRONG> (Thumb, 0 bytes, Stack size 0 bytes, memcpya.o(.text), UNUSED)
 
-<P><STRONG><a name="[131]"></a>__aeabi_memcpy8</STRONG> (Thumb, 0 bytes, Stack size 0 bytes, memcpya.o(.text), UNUSED)
+<P><STRONG><a name="[132]"></a>__aeabi_memcpy8</STRONG> (Thumb, 0 bytes, Stack size 0 bytes, memcpya.o(.text), UNUSED)
 
 <P><STRONG><a name="[2d]"></a>__aeabi_memset</STRONG> (Thumb, 14 bytes, Stack size 0 bytes, memseta.o(.text))
 <BR><BR>[Called By]<UL><LI><a href="#[2e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;_memset$wrapper
@@ -195,9 +195,9 @@ Global Symbols
 <LI><a href="#[ad]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;term_append_chunk
 </UL>
 
-<P><STRONG><a name="[132]"></a>__aeabi_memset4</STRONG> (Thumb, 0 bytes, Stack size 0 bytes, memseta.o(.text), UNUSED)
+<P><STRONG><a name="[133]"></a>__aeabi_memset4</STRONG> (Thumb, 0 bytes, Stack size 0 bytes, memseta.o(.text), UNUSED)
 
-<P><STRONG><a name="[133]"></a>__aeabi_memset8</STRONG> (Thumb, 0 bytes, Stack size 0 bytes, memseta.o(.text), UNUSED)
+<P><STRONG><a name="[134]"></a>__aeabi_memset8</STRONG> (Thumb, 0 bytes, Stack size 0 bytes, memseta.o(.text), UNUSED)
 
 <P><STRONG><a name="[2c]"></a>__aeabi_memclr</STRONG> (Thumb, 4 bytes, Stack size 0 bytes, memseta.o(.text), UNUSED)
 <BR><BR>[Calls]<UL><LI><a href="#[2d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__aeabi_memset
@@ -209,7 +209,7 @@ Global Symbols
 <LI><a href="#[60]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;DMA_StructInit
 </UL>
 
-<P><STRONG><a name="[134]"></a>__aeabi_memclr8</STRONG> (Thumb, 0 bytes, Stack size 0 bytes, memseta.o(.text), UNUSED)
+<P><STRONG><a name="[135]"></a>__aeabi_memclr8</STRONG> (Thumb, 0 bytes, Stack size 0 bytes, memseta.o(.text), UNUSED)
 
 <P><STRONG><a name="[2e]"></a>_memset$wrapper</STRONG> (Thumb, 18 bytes, Stack size 8 bytes, memseta.o(.text), UNUSED)
 <BR><BR>[Calls]<UL><LI><a href="#[2d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__aeabi_memset
@@ -250,10 +250,10 @@ Global Symbols
 <LI><a href="#[41]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_MeasureConvertToVoltage
 <LI><a href="#[42]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_MeasureInit
 <LI><a href="#[88]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_draw_char
-<LI><a href="#[dc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_GetTimeRemaining
+<LI><a href="#[dd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_GetTimeRemaining
 <LI><a href="#[9b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;PWM_SetDutyCycle
 <LI><a href="#[9a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;PWM_Init
-<LI><a href="#[ef]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;USART_Init
+<LI><a href="#[f0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;USART_Init
 <LI><a href="#[9d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RTC_ConfigCalendar
 <LI><a href="#[9c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_GetClocksFreqValue
 </UL>
@@ -265,14 +265,14 @@ Global Symbols
 <LI><a href="#[ad]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;term_append_chunk
 <LI><a href="#[73]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Gallery_Update
 <LI><a href="#[70]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Gallery_Next
-<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[f1]"></a>__aeabi_idiv</STRONG> (Thumb, 0 bytes, Stack size 16 bytes, idiv_div0.o(.text))
+<P><STRONG><a name="[f2]"></a>__aeabi_idiv</STRONG> (Thumb, 0 bytes, Stack size 16 bytes, idiv_div0.o(.text))
 <BR><BR>[Stack]<UL><LI>Max Depth = 16<LI>Call Chain = __aeabi_idiv
 </UL>
-<BR>[Called By]<UL><LI><a href="#[f0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_UpdateReadings
-<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[f1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_UpdateReadings
+<LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[33]"></a>__aeabi_idivmod$div0</STRONG> (Thumb, 74 bytes, Stack size 16 bytes, idiv_div0.o(.text), UNUSED)
@@ -283,7 +283,7 @@ Global Symbols
 <BR><BR>[Calls]<UL><LI><a href="#[36]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__aeabi_llsr
 <LI><a href="#[37]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__aeabi_llsl
 </UL>
-<BR>[Called By]<UL><LI><a href="#[127]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;_printf_core
+<BR>[Called By]<UL><LI><a href="#[128]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;_printf_core
 </UL>
 
 <P><STRONG><a name="[31]"></a>__rt_ctype_table</STRONG> (Thumb, 4 bytes, Stack size 0 bytes, ctype_o.o(.text))
@@ -305,25 +305,25 @@ Global Symbols
 <BR>[Called By]<UL><LI><a href="#[2a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;_main_scatterload
 </UL>
 
-<P><STRONG><a name="[135]"></a>__scatterload_rt2</STRONG> (Thumb, 0 bytes, Stack size 0 bytes, init.o(.text), UNUSED)
+<P><STRONG><a name="[136]"></a>__scatterload_rt2</STRONG> (Thumb, 0 bytes, Stack size 0 bytes, init.o(.text), UNUSED)
 
 <P><STRONG><a name="[37]"></a>__aeabi_llsl</STRONG> (Thumb, 32 bytes, Stack size 8 bytes, llshl.o(.text), UNUSED)
 <BR><BR>[Called By]<UL><LI><a href="#[35]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__aeabi_uldivmod
 </UL>
 
-<P><STRONG><a name="[136]"></a>_ll_shift_l</STRONG> (Thumb, 0 bytes, Stack size 8 bytes, llshl.o(.text), UNUSED)
+<P><STRONG><a name="[137]"></a>_ll_shift_l</STRONG> (Thumb, 0 bytes, Stack size 8 bytes, llshl.o(.text), UNUSED)
 
 <P><STRONG><a name="[36]"></a>__aeabi_llsr</STRONG> (Thumb, 34 bytes, Stack size 8 bytes, llushr.o(.text), UNUSED)
 <BR><BR>[Called By]<UL><LI><a href="#[35]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__aeabi_uldivmod
 </UL>
 
-<P><STRONG><a name="[137]"></a>_ll_ushift_r</STRONG> (Thumb, 0 bytes, Stack size 8 bytes, llushr.o(.text), UNUSED)
+<P><STRONG><a name="[138]"></a>_ll_ushift_r</STRONG> (Thumb, 0 bytes, Stack size 8 bytes, llushr.o(.text), UNUSED)
 
 <P><STRONG><a name="[38]"></a>_chval</STRONG> (Thumb, 30 bytes, Stack size 0 bytes, _chval.o(.text))
 <BR><BR>[Called By]<UL><LI><a href="#[32]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;_strtoul
 </UL>
 
-<P><STRONG><a name="[f3]"></a>ADC_ClearFlag</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, n32g031_adc.o(.text.ADC_ClearFlag))
+<P><STRONG><a name="[f4]"></a>ADC_ClearFlag</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, n32g031_adc.o(.text.ADC_ClearFlag))
 <BR><BR>[Called By]<UL><LI><a href="#[4d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;adc_read_channel_trimmed
 </UL>
 
@@ -336,7 +336,7 @@ Global Symbols
 <BR>[Called By]<UL><LI><a href="#[42]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_MeasureInit
 </UL>
 
-<P><STRONG><a name="[f2]"></a>ADC_ConfigRegularChannel</STRONG> (Thumb, 92 bytes, Stack size 24 bytes, n32g031_adc.o(.text.ADC_ConfigRegularChannel))
+<P><STRONG><a name="[f3]"></a>ADC_ConfigRegularChannel</STRONG> (Thumb, 92 bytes, Stack size 24 bytes, n32g031_adc.o(.text.ADC_ConfigRegularChannel))
 <BR><BR>[Stack]<UL><LI>Max Depth = 24<LI>Call Chain = ADC_ConfigRegularChannel
 </UL>
 <BR>[Called By]<UL><LI><a href="#[4d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;adc_read_channel_trimmed
@@ -348,26 +348,26 @@ Global Symbols
 <BR>[Calls]<UL><LI><a href="#[3e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_EnableAHBPeriphReset
 </UL>
 <BR>[Called By]<UL><LI><a href="#[42]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_MeasureInit
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
 </UL>
 
 <P><STRONG><a name="[4b]"></a>ADC_Enable</STRONG> (Thumb, 16 bytes, Stack size 0 bytes, n32g031_adc.o(.text.ADC_Enable))
 <BR><BR>[Called By]<UL><LI><a href="#[42]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_MeasureInit
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
 </UL>
 
-<P><STRONG><a name="[f4]"></a>ADC_EnableSoftwareStartConv</STRONG> (Thumb, 22 bytes, Stack size 0 bytes, n32g031_adc.o(.text.ADC_EnableSoftwareStartConv))
+<P><STRONG><a name="[f5]"></a>ADC_EnableSoftwareStartConv</STRONG> (Thumb, 22 bytes, Stack size 0 bytes, n32g031_adc.o(.text.ADC_EnableSoftwareStartConv))
 <BR><BR>[Called By]<UL><LI><a href="#[4d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;adc_read_channel_trimmed
 </UL>
 
-<P><STRONG><a name="[d5]"></a>ADC_EnableTempSensor</STRONG> (Thumb, 24 bytes, Stack size 0 bytes, n32g031_adc.o(.text.ADC_EnableTempSensor))
-<BR><BR>[Called By]<UL><LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
-<LI><a href="#[ea]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_Init
+<P><STRONG><a name="[d6]"></a>ADC_EnableTempSensor</STRONG> (Thumb, 24 bytes, Stack size 0 bytes, n32g031_adc.o(.text.ADC_EnableTempSensor))
+<BR><BR>[Called By]<UL><LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[eb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_Init
 </UL>
 
 <P><STRONG><a name="[4a]"></a>ADC_EnableVrefint</STRONG> (Thumb, 20 bytes, Stack size 0 bytes, n32g031_adc.o(.text.ADC_EnableVrefint))
 <BR><BR>[Called By]<UL><LI><a href="#[42]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_MeasureInit
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
 </UL>
 
 <P><STRONG><a name="[3f]"></a>ADC_GetBatteryPercent</STRONG> (Thumb, 48 bytes, Stack size 8 bytes, adc.o(.text.ADC_GetBatteryPercent))
@@ -375,14 +375,14 @@ Global Symbols
 </UL>
 <BR>[Calls]<UL><LI><a href="#[40]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__aeabi_uidiv
 </UL>
-<BR>[Called By]<UL><LI><a href="#[f0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_UpdateReadings
+<BR>[Called By]<UL><LI><a href="#[f1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_UpdateReadings
 </UL>
 
-<P><STRONG><a name="[f6]"></a>ADC_GetDat</STRONG> (Thumb, 6 bytes, Stack size 0 bytes, n32g031_adc.o(.text.ADC_GetDat))
+<P><STRONG><a name="[f7]"></a>ADC_GetDat</STRONG> (Thumb, 6 bytes, Stack size 0 bytes, n32g031_adc.o(.text.ADC_GetDat))
 <BR><BR>[Called By]<UL><LI><a href="#[4d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;adc_read_channel_trimmed
 </UL>
 
-<P><STRONG><a name="[f5]"></a>ADC_GetFlagStatus</STRONG> (Thumb, 10 bytes, Stack size 0 bytes, n32g031_adc.o(.text.ADC_GetFlagStatus))
+<P><STRONG><a name="[f6]"></a>ADC_GetFlagStatus</STRONG> (Thumb, 10 bytes, Stack size 0 bytes, n32g031_adc.o(.text.ADC_GetFlagStatus))
 <BR><BR>[Called By]<UL><LI><a href="#[4d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;adc_read_channel_trimmed
 </UL>
 
@@ -405,7 +405,7 @@ Global Symbols
 </UL>
 <BR>[Calls]<UL><LI><a href="#[40]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__aeabi_uidiv
 </UL>
-<BR>[Called By]<UL><LI><a href="#[f0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_UpdateReadings
+<BR>[Called By]<UL><LI><a href="#[f1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_UpdateReadings
 </UL>
 
 <P><STRONG><a name="[42]"></a>ADC_MeasureInit</STRONG> (Thumb, 296 bytes, Stack size 72 bytes, adc.o(.text.ADC_MeasureInit))
@@ -426,7 +426,7 @@ Global Symbols
 <LI><a href="#[46]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_InitStruct
 <LI><a href="#[47]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_InitPeripheral
 </UL>
-<BR>[Called By]<UL><LI><a href="#[ea]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_Init
+<BR>[Called By]<UL><LI><a href="#[eb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_Init
 </UL>
 
 <P><STRONG><a name="[4e]"></a>ADC_MeasureReadChannel</STRONG> (Thumb, 26 bytes, Stack size 8 bytes, adc.o(.text.ADC_MeasureReadChannel))
@@ -434,8 +434,8 @@ Global Symbols
 </UL>
 <BR>[Calls]<UL><LI><a href="#[4d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;adc_read_channel_trimmed
 </UL>
-<BR>[Called By]<UL><LI><a href="#[f0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_UpdateReadings
-<LI><a href="#[ea]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_Init
+<BR>[Called By]<UL><LI><a href="#[f1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_UpdateReadings
+<LI><a href="#[eb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_Init
 </UL>
 
 <P><STRONG><a name="[4f]"></a>ADC_ReadBatteryMv</STRONG> (Thumb, 76 bytes, Stack size 24 bytes, adc.o(.text.ADC_ReadBatteryMv))
@@ -444,23 +444,23 @@ Global Symbols
 <BR>[Calls]<UL><LI><a href="#[40]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__aeabi_uidiv
 <LI><a href="#[4d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;adc_read_channel_trimmed
 </UL>
-<BR>[Called By]<UL><LI><a href="#[f0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_UpdateReadings
+<BR>[Called By]<UL><LI><a href="#[f1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_UpdateReadings
 </UL>
 
-<P><STRONG><a name="[107]"></a>Button_ClearAction</STRONG> (Thumb, 20 bytes, Stack size 0 bytes, button.o(.text.Button_ClearAction))
-<BR><BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<P><STRONG><a name="[108]"></a>Button_ClearAction</STRONG> (Thumb, 20 bytes, Stack size 0 bytes, button.o(.text.Button_ClearAction))
+<BR><BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[109]"></a>Button_ClearMultiClickCount</STRONG> (Thumb, 20 bytes, Stack size 0 bytes, button.o(.text.Button_ClearMultiClickCount))
-<BR><BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<P><STRONG><a name="[10a]"></a>Button_ClearMultiClickCount</STRONG> (Thumb, 20 bytes, Stack size 0 bytes, button.o(.text.Button_ClearMultiClickCount))
+<BR><BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[105]"></a>Button_GetLastAction</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, button.o(.text.Button_GetLastAction))
-<BR><BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<P><STRONG><a name="[106]"></a>Button_GetLastAction</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, button.o(.text.Button_GetLastAction))
+<BR><BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[108]"></a>Button_GetMultiClickCount</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, button.o(.text.Button_GetMultiClickCount))
-<BR><BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<P><STRONG><a name="[109]"></a>Button_GetMultiClickCount</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, button.o(.text.Button_GetMultiClickCount))
+<BR><BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[50]"></a>Button_GetPressDuration</STRONG> (Thumb, 60 bytes, Stack size 16 bytes, button.o(.text.Button_GetPressDuration))
@@ -469,7 +469,7 @@ Global Symbols
 <BR>[Calls]<UL><LI><a href="#[51]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_GetCnt
 </UL>
 <BR>[Called By]<UL><LI><a href="#[a8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_Poll
-<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[52]"></a>Button_GetTicks</STRONG> (Thumb, 40 bytes, Stack size 8 bytes, button.o(.text.Button_GetTicks))
@@ -478,18 +478,18 @@ Global Symbols
 <BR>[Calls]<UL><LI><a href="#[51]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_GetCnt
 </UL>
 <BR>[Called By]<UL><LI><a href="#[6b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;gallery_load_entry
-<LI><a href="#[dc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_GetTimeRemaining
+<LI><a href="#[dd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_GetTimeRemaining
 <LI><a href="#[73]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Gallery_Update
-<LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
-<LI><a href="#[d0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_CheckTimeout
-<LI><a href="#[ee]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_WakeUp
+<LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
+<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_CheckTimeout
+<LI><a href="#[ef]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_WakeUp
 <LI><a href="#[72]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Gallery_TogglePause
-<LI><a href="#[c6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnableTimeout
+<LI><a href="#[ca]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnableTimeout
 <LI><a href="#[ba]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_ServiceAuto2Wire
 <LI><a href="#[bb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_ServiceOneWire
 <LI><a href="#[b3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_ResetTimer
-<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
-<LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_Init
+<LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<LI><a href="#[e0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_Init
 </UL>
 
 <P><STRONG><a name="[53]"></a>Button_HandlePressInterrupt</STRONG> (Thumb, 184 bytes, Stack size 16 bytes, button.o(.text.Button_HandlePressInterrupt))
@@ -520,8 +520,8 @@ Global Symbols
 <LI><a href="#[56]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_EnableAPB1PeriphClk
 <LI><a href="#[5c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ReadInputDataBit
 </UL>
-<BR>[Called By]<UL><LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
-<LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
+<BR>[Called By]<UL><LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
+<LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
 </UL>
 
 <P><STRONG><a name="[5d]"></a>Button_IsPressed</STRONG> (Thumb, 32 bytes, Stack size 8 bytes, button.o(.text.Button_IsPressed))
@@ -530,7 +530,7 @@ Global Symbols
 <BR>[Calls]<UL><LI><a href="#[5c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ReadInputDataBit
 </UL>
 <BR>[Called By]<UL><LI><a href="#[ba]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_ServiceAuto2Wire
-<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[5e]"></a>Button_SetPressedOnWakeup</STRONG> (Thumb, 64 bytes, Stack size 8 bytes, button.o(.text.Button_SetPressedOnWakeup))
@@ -538,7 +538,7 @@ Global Symbols
 </UL>
 <BR>[Calls]<UL><LI><a href="#[51]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_GetCnt
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[5f]"></a>Button_Update</STRONG> (Thumb, 376 bytes, Stack size 16 bytes, button.o(.text.Button_Update))
@@ -547,11 +547,11 @@ Global Symbols
 <BR>[Calls]<UL><LI><a href="#[51]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_GetCnt
 <LI><a href="#[5c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ReadInputDataBit
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[10f]"></a>Button_WasPressedOnWakeup</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, button.o(.text.Button_WasPressedOnWakeup))
-<BR><BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<P><STRONG><a name="[110]"></a>Button_WasPressedOnWakeup</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, button.o(.text.Button_WasPressedOnWakeup))
+<BR><BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[84]"></a>DMA_ClearFlag</STRONG> (Thumb, 4 bytes, Stack size 0 bytes, n32g031_dma.o(.text.DMA_ClearFlag))
@@ -565,7 +565,7 @@ Global Symbols
 <LI><a href="#[6c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_StreamFromFlash
 </UL>
 
-<P><STRONG><a name="[f9]"></a>DMA_DeInit</STRONG> (Thumb, 88 bytes, Stack size 0 bytes, n32g031_dma.o(.text.DMA_DeInit))
+<P><STRONG><a name="[fa]"></a>DMA_DeInit</STRONG> (Thumb, 88 bytes, Stack size 0 bytes, n32g031_dma.o(.text.DMA_DeInit))
 <BR><BR>[Called By]<UL><LI><a href="#[80]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;dma_prepare_transfer
 <LI><a href="#[9f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;dma_start_transfer
 </UL>
@@ -583,7 +583,7 @@ Global Symbols
 <LI><a href="#[6c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_StreamFromFlash
 </UL>
 
-<P><STRONG><a name="[f8]"></a>DMA_GetCurrDataCounter</STRONG> (Thumb, 6 bytes, Stack size 0 bytes, n32g031_dma.o(.text.DMA_GetCurrDataCounter))
+<P><STRONG><a name="[f9]"></a>DMA_GetCurrDataCounter</STRONG> (Thumb, 6 bytes, Stack size 0 bytes, n32g031_dma.o(.text.DMA_GetCurrDataCounter))
 <BR><BR>[Called By]<UL><LI><a href="#[ab]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;dma_get_remaining_count
 </UL>
 
@@ -592,7 +592,7 @@ Global Symbols
 <LI><a href="#[a8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_Poll
 </UL>
 
-<P><STRONG><a name="[fa]"></a>DMA_Init</STRONG> (Thumb, 56 bytes, Stack size 16 bytes, n32g031_dma.o(.text.DMA_Init))
+<P><STRONG><a name="[fb]"></a>DMA_Init</STRONG> (Thumb, 56 bytes, Stack size 16 bytes, n32g031_dma.o(.text.DMA_Init))
 <BR><BR>[Stack]<UL><LI>Max Depth = 16<LI>Call Chain = DMA_Init
 </UL>
 <BR>[Called By]<UL><LI><a href="#[80]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;dma_prepare_transfer
@@ -620,8 +620,8 @@ Global Symbols
 <BR><BR>[Stack]<UL><LI>Max Depth = 8<LI>Call Chain = Delay
 </UL>
 <BR>[Called By]<UL><LI><a href="#[8d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;screen_Init
-<LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
 <LI><a href="#[8a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_init
 </UL>
 
@@ -657,9 +657,9 @@ Global Symbols
 <LI><a href="#[e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;EXTI4_15_IRQHandler
 <LI><a href="#[d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;EXTI2_3_IRQHandler
 <LI><a href="#[c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;EXTI0_1_IRQHandler
-<LI><a href="#[d6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
-<LI><a href="#[e0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitExternalInterrupts
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[d7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
+<LI><a href="#[e1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitExternalInterrupts
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
 </UL>
 
 <P><STRONG><a name="[62]"></a>EXTI_GetITStatus</STRONG> (Thumb, 24 bytes, Stack size 0 bytes, n32g031_exti.o(.text.EXTI_GetITStatus))
@@ -668,25 +668,25 @@ Global Symbols
 <LI><a href="#[c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;EXTI0_1_IRQHandler
 </UL>
 
-<P><STRONG><a name="[d9]"></a>EXTI_InitPeripheral</STRONG> (Thumb, 92 bytes, Stack size 8 bytes, n32g031_exti.o(.text.EXTI_InitPeripheral))
+<P><STRONG><a name="[da]"></a>EXTI_InitPeripheral</STRONG> (Thumb, 92 bytes, Stack size 8 bytes, n32g031_exti.o(.text.EXTI_InitPeripheral))
 <BR><BR>[Stack]<UL><LI>Max Depth = 8<LI>Call Chain = EXTI_InitPeripheral
 </UL>
-<BR>[Called By]<UL><LI><a href="#[d6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
-<LI><a href="#[e0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitExternalInterrupts
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<BR>[Called By]<UL><LI><a href="#[d7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
+<LI><a href="#[e1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitExternalInterrupts
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
 </UL>
 
-<P><STRONG><a name="[d8]"></a>EXTI_InitStruct</STRONG> (Thumb, 14 bytes, Stack size 0 bytes, n32g031_exti.o(.text.EXTI_InitStruct))
-<BR><BR>[Called By]<UL><LI><a href="#[d6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
-<LI><a href="#[e0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitExternalInterrupts
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<P><STRONG><a name="[d9]"></a>EXTI_InitStruct</STRONG> (Thumb, 14 bytes, Stack size 0 bytes, n32g031_exti.o(.text.EXTI_InitStruct))
+<BR><BR>[Called By]<UL><LI><a href="#[d7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
+<LI><a href="#[e1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitExternalInterrupts
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
 </UL>
 
-<P><STRONG><a name="[da]"></a>GPIO_ConfigEXTILine</STRONG> (Thumb, 32 bytes, Stack size 16 bytes, n32g031_gpio.o(.text.GPIO_ConfigEXTILine))
+<P><STRONG><a name="[db]"></a>GPIO_ConfigEXTILine</STRONG> (Thumb, 32 bytes, Stack size 16 bytes, n32g031_gpio.o(.text.GPIO_ConfigEXTILine))
 <BR><BR>[Stack]<UL><LI>Max Depth = 16<LI>Call Chain = GPIO_ConfigEXTILine
 </UL>
-<BR>[Called By]<UL><LI><a href="#[e0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitExternalInterrupts
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<BR>[Called By]<UL><LI><a href="#[e1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitExternalInterrupts
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
 </UL>
 
 <P><STRONG><a name="[64]"></a>GPIO_Init</STRONG> (Thumb, 76 bytes, Stack size 48 bytes, main.o(.text.GPIO_Init))
@@ -710,14 +710,14 @@ Global Symbols
 <LI><a href="#[42]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_MeasureInit
 <LI><a href="#[75]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;spi1_config
 <LI><a href="#[8c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;spi1_onewire_bitbang
-<LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
 <LI><a href="#[64]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_Init
 <LI><a href="#[9a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;PWM_Init
 <LI><a href="#[8a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_init
-<LI><a href="#[ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_Init
-<LI><a href="#[ea]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_Init
-<LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
+<LI><a href="#[ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_Init
+<LI><a href="#[eb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_Init
+<LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
 </UL>
 
 <P><STRONG><a name="[46]"></a>GPIO_InitStruct</STRONG> (Thumb, 24 bytes, Stack size 8 bytes, n32g031_gpio.o(.text.GPIO_InitStruct))
@@ -731,14 +731,14 @@ Global Symbols
 <LI><a href="#[42]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_MeasureInit
 <LI><a href="#[75]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;spi1_config
 <LI><a href="#[8c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;spi1_onewire_bitbang
-<LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
 <LI><a href="#[64]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_Init
 <LI><a href="#[9a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;PWM_Init
 <LI><a href="#[8a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_init
-<LI><a href="#[ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_Init
-<LI><a href="#[ea]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_Init
-<LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
+<LI><a href="#[ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_Init
+<LI><a href="#[eb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_Init
+<LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
 </UL>
 
 <P><STRONG><a name="[65]"></a>GPIO_Off</STRONG> (Thumb, 8 bytes, Stack size 8 bytes, main.o(.text.GPIO_Off))
@@ -746,8 +746,8 @@ Global Symbols
 </UL>
 <BR>[Calls]<UL><LI><a href="#[66]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ResetBits
 </UL>
-<BR>[Called By]<UL><LI><a href="#[c7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;settings_apply_outputs
-<LI><a href="#[c9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_ApplyOutputsOff
+<BR>[Called By]<UL><LI><a href="#[c5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;settings_apply_outputs
+<LI><a href="#[c7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_ApplyOutputsOff
 <LI><a href="#[8a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_init
 </UL>
 
@@ -756,22 +756,24 @@ Global Symbols
 </UL>
 <BR>[Calls]<UL><LI><a href="#[68]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_SetBits
 </UL>
-<BR>[Called By]<UL><LI><a href="#[c7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;settings_apply_outputs
+<BR>[Called By]<UL><LI><a href="#[c5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;settings_apply_outputs
 </UL>
 
 <P><STRONG><a name="[5c]"></a>GPIO_ReadInputDataBit</STRONG> (Thumb, 10 bytes, Stack size 0 bytes, n32g031_gpio.o(.text.GPIO_ReadInputDataBit))
-<BR><BR>[Called By]<UL><LI><a href="#[e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;EXTI4_15_IRQHandler
+<BR><BR>[Called By]<UL><LI><a href="#[c5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;settings_apply_outputs
+<LI><a href="#[e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;EXTI4_15_IRQHandler
 <LI><a href="#[8c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;spi1_onewire_bitbang
-<LI><a href="#[e9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_IsSWDConnected
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[ea]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_IsSWDConnected
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
 <LI><a href="#[5d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_IsPressed
 <LI><a href="#[a8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_Poll
 <LI><a href="#[ba]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_ServiceAuto2Wire
 <LI><a href="#[bb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_ServiceOneWire
+<LI><a href="#[cf]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_ServiceMicAuto
 <LI><a href="#[5f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_Update
-<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 <LI><a href="#[55]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_Init
-<LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
+<LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
 </UL>
 
 <P><STRONG><a name="[66]"></a>GPIO_ResetBits</STRONG> (Thumb, 4 bytes, Stack size 0 bytes, n32g031_gpio.o(.text.GPIO_ResetBits))
@@ -782,20 +784,20 @@ Global Symbols
 <LI><a href="#[8c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;spi1_onewire_bitbang
 <LI><a href="#[7f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_StartReadSequence
 <LI><a href="#[6a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_ReadBuffer
-<LI><a href="#[123]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WritePage
-<LI><a href="#[121]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WaitForWriteEnd
-<LI><a href="#[11f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WriteEnable
-<LI><a href="#[c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_EraseSector
-<LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_ReadID
+<LI><a href="#[124]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WritePage
+<LI><a href="#[122]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WaitForWriteEnd
+<LI><a href="#[120]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WriteEnable
+<LI><a href="#[cb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_EraseSector
+<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_ReadID
 <LI><a href="#[74]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_FillRect
-<LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
 <LI><a href="#[6e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_draw_string
 <LI><a href="#[6d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_fill_screen
 <LI><a href="#[6c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_StreamFromFlash
 <LI><a href="#[65]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_Off
 <LI><a href="#[8a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_init
-<LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
+<LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
 </UL>
 
 <P><STRONG><a name="[68]"></a>GPIO_SetBits</STRONG> (Thumb, 4 bytes, Stack size 0 bytes, n32g031_gpio.o(.text.GPIO_SetBits))
@@ -806,21 +808,21 @@ Global Symbols
 <LI><a href="#[86]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_cs_high
 <LI><a href="#[8c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;spi1_onewire_bitbang
 <LI><a href="#[6a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_ReadBuffer
-<LI><a href="#[123]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WritePage
-<LI><a href="#[121]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WaitForWriteEnd
-<LI><a href="#[11f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WriteEnable
-<LI><a href="#[c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_EraseSector
-<LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_ReadID
+<LI><a href="#[124]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WritePage
+<LI><a href="#[122]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WaitForWriteEnd
+<LI><a href="#[120]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WriteEnable
+<LI><a href="#[cb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_EraseSector
+<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_ReadID
 <LI><a href="#[74]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_FillRect
-<LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
 <LI><a href="#[6e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_draw_string
 <LI><a href="#[6d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_fill_screen
 <LI><a href="#[6c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_StreamFromFlash
 <LI><a href="#[67]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_On
 <LI><a href="#[8a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_init
-<LI><a href="#[ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_Init
-<LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
+<LI><a href="#[ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_Init
+<LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
 </UL>
 
 <P><STRONG><a name="[69]"></a>Gallery_Enter</STRONG> (Thumb, 152 bytes, Stack size 32 bytes, gallery.o(.text.Gallery_Enter))
@@ -832,7 +834,7 @@ Global Symbols
 <LI><a href="#[6d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_fill_screen
 <LI><a href="#[6c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_StreamFromFlash
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[6f]"></a>Gallery_Exit</STRONG> (Thumb, 24 bytes, Stack size 8 bytes, gallery.o(.text.Gallery_Exit))
@@ -840,11 +842,11 @@ Global Symbols
 </UL>
 <BR>[Calls]<UL><LI><a href="#[6d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_fill_screen
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[106]"></a>Gallery_IsActive</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, gallery.o(.text.Gallery_IsActive))
-<BR><BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<P><STRONG><a name="[107]"></a>Gallery_IsActive</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, gallery.o(.text.Gallery_IsActive))
+<BR><BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[70]"></a>Gallery_Next</STRONG> (Thumb, 76 bytes, Stack size 24 bytes, gallery.o(.text.Gallery_Next))
@@ -854,7 +856,7 @@ Global Symbols
 <LI><a href="#[6b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;gallery_load_entry
 <LI><a href="#[6c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_StreamFromFlash
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[71]"></a>Gallery_Prev</STRONG> (Thumb, 76 bytes, Stack size 24 bytes, gallery.o(.text.Gallery_Prev))
@@ -863,7 +865,7 @@ Global Symbols
 <BR>[Calls]<UL><LI><a href="#[6b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;gallery_load_entry
 <LI><a href="#[6c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_StreamFromFlash
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[72]"></a>Gallery_TogglePause</STRONG> (Thumb, 32 bytes, Stack size 8 bytes, gallery.o(.text.Gallery_TogglePause))
@@ -871,7 +873,7 @@ Global Symbols
 </UL>
 <BR>[Calls]<UL><LI><a href="#[52]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_GetTicks
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[73]"></a>Gallery_Update</STRONG> (Thumb, 152 bytes, Stack size 24 bytes, gallery.o(.text.Gallery_Update))
@@ -881,7 +883,7 @@ Global Symbols
 <LI><a href="#[52]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_GetTicks
 <LI><a href="#[6c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_StreamFromFlash
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[2]"></a>HardFault_Handler</STRONG> (Thumb, 2 bytes, Stack size 0 bytes, n32g031_it.o(.text.HardFault_Handler))
@@ -891,21 +893,21 @@ Global Symbols
 </UL>
 <BR>[Address Reference Count : 1]<UL><LI> startup_n32g031.o(RESET)
 </UL>
-<P><STRONG><a name="[d3]"></a>IWDG_Feed</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, iwdg.o(.text.IWDG_Feed))
+<P><STRONG><a name="[d4]"></a>IWDG_Feed</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, iwdg.o(.text.IWDG_Feed))
 <BR><BR>[Called By]<UL><LI><a href="#[26]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;main
-<LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
-<LI><a href="#[dd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_HandleUltraLowPowerWake
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
-<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
+<LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_HandleUltraLowPowerWake
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[d2]"></a>IWDG_IsEnabled</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, iwdg.o(.text.IWDG_IsEnabled))
+<P><STRONG><a name="[d3]"></a>IWDG_IsEnabled</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, iwdg.o(.text.IWDG_IsEnabled))
 <BR><BR>[Called By]<UL><LI><a href="#[26]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;main
-<LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
-<LI><a href="#[dd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_HandleUltraLowPowerWake
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
-<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
-<LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_Init
+<LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
+<LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_HandleUltraLowPowerWake
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<LI><a href="#[e0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_Init
 </UL>
 
 <P><STRONG><a name="[74]"></a>LCD_FillRect</STRONG> (Thumb, 100 bytes, Stack size 40 bytes, nv3029.o(.text.LCD_FillRect))
@@ -917,10 +919,10 @@ Global Symbols
 <LI><a href="#[66]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ResetBits
 <LI><a href="#[68]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_SetBits
 </UL>
-<BR>[Called By]<UL><LI><a href="#[c8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;draw_row
-<LI><a href="#[ca]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Enter
+<BR>[Called By]<UL><LI><a href="#[c6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;draw_row
+<LI><a href="#[c8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Enter
 <LI><a href="#[a8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_Poll
-<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[78]"></a>LCD_SendCommand_DMA</STRONG> (Thumb, 124 bytes, Stack size 24 bytes, nv3029.o(.text.LCD_SendCommand_DMA))
@@ -933,8 +935,8 @@ Global Symbols
 <BR>[Called By]<UL><LI><a href="#[b5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_GoToSleep
 <LI><a href="#[8d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;screen_Init
 <LI><a href="#[76]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_SetWindow
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
-<LI><a href="#[ee]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_WakeUp
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[ef]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_WakeUp
 <LI><a href="#[8a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_init
 </UL>
 
@@ -991,8 +993,8 @@ Global Symbols
 <LI><a href="#[71]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Gallery_Prev
 <LI><a href="#[70]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Gallery_Next
 <LI><a href="#[a8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_Poll
-<LI><a href="#[f7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;displayFullPhotoChunked
-<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<LI><a href="#[f8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;displayFullPhotoChunked
+<LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[85]"></a>LCD_animation</STRONG> (Thumb, 70 bytes, Stack size 40 bytes, nv3029.o(.text.LCD_animation))
@@ -1009,8 +1011,8 @@ Global Symbols
 <BR>[Calls]<UL><LI><a href="#[68]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_SetBits
 </UL>
 <BR>[Called By]<UL><LI><a href="#[b5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_GoToSleep
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
-<LI><a href="#[ee]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_WakeUp
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[ef]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_WakeUp
 </UL>
 
 <P><STRONG><a name="[87]"></a>LCD_cs_low</STRONG> (Thumb, 16 bytes, Stack size 8 bytes, nv3029.o(.text.LCD_cs_low))
@@ -1019,8 +1021,8 @@ Global Symbols
 <BR>[Calls]<UL><LI><a href="#[66]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ResetBits
 </UL>
 <BR>[Called By]<UL><LI><a href="#[b5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_GoToSleep
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
-<LI><a href="#[ee]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_WakeUp
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[ef]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_WakeUp
 </UL>
 
 <P><STRONG><a name="[88]"></a>LCD_draw_char</STRONG> (Thumb, 252 bytes, Stack size 56 bytes, nv3029.o(.text.LCD_draw_char))
@@ -1043,12 +1045,12 @@ Global Symbols
 <LI><a href="#[66]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ResetBits
 <LI><a href="#[68]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_SetBits
 </UL>
-<BR>[Called By]<UL><LI><a href="#[c8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;draw_row
+<BR>[Called By]<UL><LI><a href="#[c6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;draw_row
 <LI><a href="#[ad]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;term_append_chunk
 <LI><a href="#[69]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Gallery_Enter
-<LI><a href="#[ca]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Enter
+<LI><a href="#[c8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Enter
 <LI><a href="#[a8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_Poll
-<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[6d]"></a>LCD_fill_screen</STRONG> (Thumb, 80 bytes, Stack size 24 bytes, nv3029.o(.text.LCD_fill_screen))
@@ -1062,13 +1064,12 @@ Global Symbols
 </UL>
 <BR>[Called By]<UL><LI><a href="#[6b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;gallery_load_entry
 <LI><a href="#[69]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Gallery_Enter
-<LI><a href="#[ca]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Enter
-<LI><a href="#[c3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Adjust
+<LI><a href="#[c8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Enter
 <LI><a href="#[a8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_Poll
 <LI><a href="#[c0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_TermClear
-<LI><a href="#[cc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Exit
+<LI><a href="#[c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Exit
 <LI><a href="#[6f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Gallery_Exit
-<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[89]"></a>LCD_flash_dma_init</STRONG> (Thumb, 52 bytes, Stack size 16 bytes, nv3029.o(.text.LCD_flash_dma_init))
@@ -1076,8 +1077,8 @@ Global Symbols
 </UL>
 <BR>[Calls]<UL><LI><a href="#[7d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;DMA_RequestRemap
 </UL>
-<BR>[Called By]<UL><LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
-<LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
+<BR>[Called By]<UL><LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
+<LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
 </UL>
 
 <P><STRONG><a name="[8a]"></a>LCD_init</STRONG> (Thumb, 604 bytes, Stack size 72 bytes, nv3029.o(.text.LCD_init))
@@ -1099,8 +1100,8 @@ Global Symbols
 <LI><a href="#[46]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_InitStruct
 <LI><a href="#[47]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_InitPeripheral
 </UL>
-<BR>[Called By]<UL><LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
-<LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
+<BR>[Called By]<UL><LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
+<LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
 </UL>
 
 <P><STRONG><a name="[91]"></a>LPTIM_ClearFLAG_ARRM</STRONG> (Thumb, 10 bytes, Stack size 0 bytes, n32g031_lptim.o(.text.LPTIM_ClearFLAG_ARRM))
@@ -1116,21 +1117,21 @@ Global Symbols
 </UL>
 <BR>[Calls]<UL><LI><a href="#[8f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_EnableAPB1PeriphReset
 </UL>
-<BR>[Called By]<UL><LI><a href="#[d6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
+<BR>[Called By]<UL><LI><a href="#[d7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
 </UL>
 
-<P><STRONG><a name="[e5]"></a>LPTIM_Enable</STRONG> (Thumb, 10 bytes, Stack size 0 bytes, n32g031_lptim.o(.text.LPTIM_Enable))
-<BR><BR>[Called By]<UL><LI><a href="#[d6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
+<P><STRONG><a name="[e6]"></a>LPTIM_Enable</STRONG> (Thumb, 10 bytes, Stack size 0 bytes, n32g031_lptim.o(.text.LPTIM_Enable))
+<BR><BR>[Called By]<UL><LI><a href="#[d7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
 </UL>
 
-<P><STRONG><a name="[e7]"></a>LPTIM_EnableIT_ARRM</STRONG> (Thumb, 10 bytes, Stack size 0 bytes, n32g031_lptim.o(.text.LPTIM_EnableIT_ARRM))
-<BR><BR>[Called By]<UL><LI><a href="#[d6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
+<P><STRONG><a name="[e8]"></a>LPTIM_EnableIT_ARRM</STRONG> (Thumb, 10 bytes, Stack size 0 bytes, n32g031_lptim.o(.text.LPTIM_EnableIT_ARRM))
+<BR><BR>[Called By]<UL><LI><a href="#[d7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
 </UL>
 
-<P><STRONG><a name="[e4]"></a>LPTIM_Init</STRONG> (Thumb, 36 bytes, Stack size 16 bytes, n32g031_lptim.o(.text.LPTIM_Init))
+<P><STRONG><a name="[e5]"></a>LPTIM_Init</STRONG> (Thumb, 36 bytes, Stack size 16 bytes, n32g031_lptim.o(.text.LPTIM_Init))
 <BR><BR>[Stack]<UL><LI>Max Depth = 16<LI>Call Chain = LPTIM_Init
 </UL>
-<BR>[Called By]<UL><LI><a href="#[d6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
+<BR>[Called By]<UL><LI><a href="#[d7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
 </UL>
 
 <P><STRONG><a name="[90]"></a>LPTIM_IsActiveFlag_ARRM</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, n32g031_lptim.o(.text.LPTIM_IsActiveFlag_ARRM))
@@ -1141,12 +1142,12 @@ Global Symbols
 <BR><BR>[Called By]<UL><LI><a href="#[1a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LPTIM_TIM6_IRQHandler
 </UL>
 
-<P><STRONG><a name="[e6]"></a>LPTIM_SetAutoReload</STRONG> (Thumb, 6 bytes, Stack size 0 bytes, n32g031_lptim.o(.text.LPTIM_SetAutoReload))
-<BR><BR>[Called By]<UL><LI><a href="#[d6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
+<P><STRONG><a name="[e7]"></a>LPTIM_SetAutoReload</STRONG> (Thumb, 6 bytes, Stack size 0 bytes, n32g031_lptim.o(.text.LPTIM_SetAutoReload))
+<BR><BR>[Called By]<UL><LI><a href="#[d7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
 </UL>
 
-<P><STRONG><a name="[e8]"></a>LPTIM_StartCounter</STRONG> (Thumb, 12 bytes, Stack size 0 bytes, n32g031_lptim.o(.text.LPTIM_StartCounter))
-<BR><BR>[Called By]<UL><LI><a href="#[d6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
+<P><STRONG><a name="[e9]"></a>LPTIM_StartCounter</STRONG> (Thumb, 12 bytes, Stack size 0 bytes, n32g031_lptim.o(.text.LPTIM_StartCounter))
+<BR><BR>[Called By]<UL><LI><a href="#[d7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
 </UL>
 
 <P><STRONG><a name="[1a]"></a>LPTIM_TIM6_IRQHandler</STRONG> (Thumb, 60 bytes, Stack size 8 bytes, sleep_wake.o(.text.LPTIM_TIM6_IRQHandler))
@@ -1167,11 +1168,12 @@ Global Symbols
 <LI><a href="#[95]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_SetCmp1
 <LI><a href="#[96]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_EnableCtrlPwmOutputs
 </UL>
-<BR>[Called By]<UL><LI><a href="#[c7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;settings_apply_outputs
+<BR>[Called By]<UL><LI><a href="#[c5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;settings_apply_outputs
 <LI><a href="#[b5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_GoToSleep
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
-<LI><a href="#[c9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_ApplyOutputsOff
-<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[c7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_ApplyOutputsOff
+<LI><a href="#[cf]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_ServiceMicAuto
+<LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[98]"></a>MosfetPWM_Init</STRONG> (Thumb, 80 bytes, Stack size 16 bytes, mosfet_pwm.o(.text.MosfetPWM_Init))
@@ -1182,16 +1184,16 @@ Global Symbols
 <LI><a href="#[95]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_SetCmp1
 <LI><a href="#[96]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_EnableCtrlPwmOutputs
 </UL>
-<BR>[Called By]<UL><LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
-<LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
+<BR>[Called By]<UL><LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
+<LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
 </UL>
 
 <P><STRONG><a name="[1]"></a>NMI_Handler</STRONG> (Thumb, 2 bytes, Stack size 0 bytes, n32g031_it.o(.text.NMI_Handler))
 <BR>[Address Reference Count : 1]<UL><LI> startup_n32g031.o(RESET)
 </UL>
-<P><STRONG><a name="[d4]"></a>PWM_GetDutyCycle</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, pwm.o(.text.PWM_GetDutyCycle))
+<P><STRONG><a name="[d5]"></a>PWM_GetDutyCycle</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, pwm.o(.text.PWM_GetDutyCycle))
 <BR><BR>[Called By]<UL><LI><a href="#[b5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_GoToSleep
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
 </UL>
 
 <P><STRONG><a name="[9a]"></a>PWM_Init</STRONG> (Thumb, 232 bytes, Stack size 56 bytes, pwm.o(.text.PWM_Init))
@@ -1203,8 +1205,8 @@ Global Symbols
 <LI><a href="#[46]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_InitStruct
 <LI><a href="#[47]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_InitPeripheral
 </UL>
-<BR>[Called By]<UL><LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
-<LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
+<BR>[Called By]<UL><LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
+<LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
 </UL>
 
 <P><STRONG><a name="[9b]"></a>PWM_SetDutyCycle</STRONG> (Thumb, 56 bytes, Stack size 8 bytes, pwm.o(.text.PWM_SetDutyCycle))
@@ -1213,18 +1215,18 @@ Global Symbols
 <BR>[Calls]<UL><LI><a href="#[40]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__aeabi_uidiv
 </UL>
 <BR>[Called By]<UL><LI><a href="#[b5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_GoToSleep
-<LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
-<LI><a href="#[ee]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_WakeUp
+<LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[ef]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_WakeUp
 <LI><a href="#[c3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Adjust
 <LI><a href="#[a8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_Poll
-<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 <LI><a href="#[cd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Init
-<LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
+<LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
 </UL>
 
-<P><STRONG><a name="[db]"></a>PWR_EnterSTOPMode</STRONG> (Thumb, 48 bytes, Stack size 0 bytes, n32g031_pwr.o(.text.PWR_EnterSTOPMode))
-<BR><BR>[Called By]<UL><LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<P><STRONG><a name="[dc]"></a>PWR_EnterSTOPMode</STRONG> (Thumb, 48 bytes, Stack size 0 bytes, n32g031_pwr.o(.text.PWR_EnterSTOPMode))
+<BR><BR>[Called By]<UL><LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
 </UL>
 
 <P><STRONG><a name="[4]"></a>PendSV_Handler</STRONG> (Thumb, 2 bytes, Stack size 0 bytes, n32g031_it.o(.text.PendSV_Handler))
@@ -1242,20 +1244,20 @@ Global Symbols
 <BR><BR>[Called By]<UL><LI><a href="#[3a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_ConfigClk
 </UL>
 
-<P><STRONG><a name="[e3]"></a>RCC_ConfigLPTIMClk</STRONG> (Thumb, 20 bytes, Stack size 0 bytes, n32g031_rcc.o(.text.RCC_ConfigLPTIMClk))
-<BR><BR>[Called By]<UL><LI><a href="#[d6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
+<P><STRONG><a name="[e4]"></a>RCC_ConfigLPTIMClk</STRONG> (Thumb, 20 bytes, Stack size 0 bytes, n32g031_rcc.o(.text.RCC_ConfigLPTIMClk))
+<BR><BR>[Called By]<UL><LI><a href="#[d7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
 </UL>
 
-<P><STRONG><a name="[11d]"></a>RCC_ConfigRtcClk</STRONG> (Thumb, 20 bytes, Stack size 0 bytes, n32g031_rcc.o(.text.RCC_ConfigRtcClk))
-<BR><BR>[Called By]<UL><LI><a href="#[11b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetup
+<P><STRONG><a name="[11e]"></a>RCC_ConfigRtcClk</STRONG> (Thumb, 20 bytes, Stack size 0 bytes, n32g031_rcc.o(.text.RCC_ConfigRtcClk))
+<BR><BR>[Called By]<UL><LI><a href="#[11c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetup
 </UL>
 
 <P><STRONG><a name="[43]"></a>RCC_EnableAHBPeriphClk</STRONG> (Thumb, 24 bytes, Stack size 0 bytes, n32g031_rcc.o(.text.RCC_EnableAHBPeriphClk))
 <BR><BR>[Called By]<UL><LI><a href="#[a4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;srpc_start_usart_dma
 <LI><a href="#[42]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_MeasureInit
-<LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
-<LI><a href="#[eb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;dma_init
+<LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;dma_init
 </UL>
 
 <P><STRONG><a name="[3e]"></a>RCC_EnableAHBPeriphReset</STRONG> (Thumb, 24 bytes, Stack size 0 bytes, n32g031_rcc.o(.text.RCC_EnableAHBPeriphReset))
@@ -1263,11 +1265,11 @@ Global Symbols
 </UL>
 
 <P><STRONG><a name="[56]"></a>RCC_EnableAPB1PeriphClk</STRONG> (Thumb, 24 bytes, Stack size 0 bytes, n32g031_rcc.o(.text.RCC_EnableAPB1PeriphClk))
-<BR><BR>[Called By]<UL><LI><a href="#[d6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<BR><BR>[Called By]<UL><LI><a href="#[d7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
 <LI><a href="#[55]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_Init
 <LI><a href="#[9a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;PWM_Init
-<LI><a href="#[11b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetup
+<LI><a href="#[11c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetup
 <LI><a href="#[b0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetDateTime
 </UL>
 
@@ -1282,15 +1284,15 @@ Global Symbols
 <LI><a href="#[a4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;srpc_start_usart_dma
 <LI><a href="#[42]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_MeasureInit
 <LI><a href="#[bc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_Suspend
-<LI><a href="#[e0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitExternalInterrupts
+<LI><a href="#[e1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitExternalInterrupts
 <LI><a href="#[75]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;spi1_config
-<LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
 <LI><a href="#[64]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_Init
 <LI><a href="#[9a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;PWM_Init
 <LI><a href="#[8a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_init
-<LI><a href="#[ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_Init
-<LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
+<LI><a href="#[ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_Init
+<LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
 </UL>
 
 <P><STRONG><a name="[a2]"></a>RCC_EnableAPB2PeriphReset</STRONG> (Thumb, 24 bytes, Stack size 0 bytes, n32g031_rcc.o(.text.RCC_EnableAPB2PeriphReset))
@@ -1298,13 +1300,13 @@ Global Symbols
 <LI><a href="#[a1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_DeInit
 </UL>
 
-<P><STRONG><a name="[e1]"></a>RCC_EnableLsi</STRONG> (Thumb, 20 bytes, Stack size 0 bytes, n32g031_rcc.o(.text.RCC_EnableLsi))
-<BR><BR>[Called By]<UL><LI><a href="#[d6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
-<LI><a href="#[11b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetup
+<P><STRONG><a name="[e2]"></a>RCC_EnableLsi</STRONG> (Thumb, 20 bytes, Stack size 0 bytes, n32g031_rcc.o(.text.RCC_EnableLsi))
+<BR><BR>[Called By]<UL><LI><a href="#[d7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
+<LI><a href="#[11c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetup
 </UL>
 
-<P><STRONG><a name="[11e]"></a>RCC_EnableRtcClk</STRONG> (Thumb, 24 bytes, Stack size 0 bytes, n32g031_rcc.o(.text.RCC_EnableRtcClk))
-<BR><BR>[Called By]<UL><LI><a href="#[11b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetup
+<P><STRONG><a name="[11f]"></a>RCC_EnableRtcClk</STRONG> (Thumb, 24 bytes, Stack size 0 bytes, n32g031_rcc.o(.text.RCC_EnableRtcClk))
+<BR><BR>[Called By]<UL><LI><a href="#[11c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetup
 </UL>
 
 <P><STRONG><a name="[9c]"></a>RCC_GetClocksFreqValue</STRONG> (Thumb, 180 bytes, Stack size 24 bytes, n32g031_rcc.o(.text.RCC_GetClocksFreqValue))
@@ -1312,16 +1314,16 @@ Global Symbols
 </UL>
 <BR>[Calls]<UL><LI><a href="#[40]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__aeabi_uidiv
 </UL>
-<BR>[Called By]<UL><LI><a href="#[ef]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;USART_Init
+<BR>[Called By]<UL><LI><a href="#[f0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;USART_Init
 </UL>
 
-<P><STRONG><a name="[e2]"></a>RCC_GetFlagStatus</STRONG> (Thumb, 32 bytes, Stack size 0 bytes, n32g031_rcc.o(.text.RCC_GetFlagStatus))
-<BR><BR>[Called By]<UL><LI><a href="#[d6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
-<LI><a href="#[11b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetup
+<P><STRONG><a name="[e3]"></a>RCC_GetFlagStatus</STRONG> (Thumb, 32 bytes, Stack size 0 bytes, n32g031_rcc.o(.text.RCC_GetFlagStatus))
+<BR><BR>[Called By]<UL><LI><a href="#[d7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
+<LI><a href="#[11c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetup
 </UL>
 
-<P><STRONG><a name="[11c]"></a>RCC_GetRTCClkSrc</STRONG> (Thumb, 12 bytes, Stack size 0 bytes, n32g031_rcc.o(.text.RCC_GetRTCClkSrc))
-<BR><BR>[Called By]<UL><LI><a href="#[11b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetup
+<P><STRONG><a name="[11d]"></a>RCC_GetRTCClkSrc</STRONG> (Thumb, 12 bytes, Stack size 0 bytes, n32g031_rcc.o(.text.RCC_GetRTCClkSrc))
+<BR><BR>[Called By]<UL><LI><a href="#[11c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetup
 </UL>
 
 <P><STRONG><a name="[9d]"></a>RTC_ConfigCalendar</STRONG> (Thumb, 700 bytes, Stack size 56 bytes, n32g031_rtc.o(.text.RTC_ConfigCalendar))
@@ -1332,27 +1334,27 @@ Global Symbols
 <BR>[Called By]<UL><LI><a href="#[b0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetDateTime
 </UL>
 
-<P><STRONG><a name="[11a]"></a>RTC_EnableBypassShadow</STRONG> (Thumb, 40 bytes, Stack size 0 bytes, n32g031_rtc.o(.text.RTC_EnableBypassShadow))
-<BR><BR>[Called By]<UL><LI><a href="#[11b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetup
+<P><STRONG><a name="[11b]"></a>RTC_EnableBypassShadow</STRONG> (Thumb, 40 bytes, Stack size 0 bytes, n32g031_rtc.o(.text.RTC_EnableBypassShadow))
+<BR><BR>[Called By]<UL><LI><a href="#[11c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetup
 <LI><a href="#[b0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetDateTime
 </UL>
 
-<P><STRONG><a name="[119]"></a>RTC_EnableWriteProtection</STRONG> (Thumb, 24 bytes, Stack size 0 bytes, n32g031_rtc.o(.text.RTC_EnableWriteProtection))
-<BR><BR>[Called By]<UL><LI><a href="#[11b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetup
+<P><STRONG><a name="[11a]"></a>RTC_EnableWriteProtection</STRONG> (Thumb, 24 bytes, Stack size 0 bytes, n32g031_rtc.o(.text.RTC_EnableWriteProtection))
+<BR><BR>[Called By]<UL><LI><a href="#[11c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetup
 <LI><a href="#[b0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetDateTime
 </UL>
 
-<P><STRONG><a name="[111]"></a>RTC_GetDate</STRONG> (Thumb, 68 bytes, Stack size 16 bytes, n32g031_rtc.o(.text.RTC_GetDate))
+<P><STRONG><a name="[112]"></a>RTC_GetDate</STRONG> (Thumb, 68 bytes, Stack size 16 bytes, n32g031_rtc.o(.text.RTC_GetDate))
 <BR><BR>[Stack]<UL><LI>Max Depth = 16<LI>Call Chain = RTC_GetDate
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 <LI><a href="#[b1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcGetDateTime
 </UL>
 
-<P><STRONG><a name="[110]"></a>RTC_GetTime</STRONG> (Thumb, 72 bytes, Stack size 16 bytes, n32g031_rtc.o(.text.RTC_GetTime))
+<P><STRONG><a name="[111]"></a>RTC_GetTime</STRONG> (Thumb, 72 bytes, Stack size 16 bytes, n32g031_rtc.o(.text.RTC_GetTime))
 <BR><BR>[Stack]<UL><LI>Max Depth = 16<LI>Call Chain = RTC_GetTime
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 <LI><a href="#[b1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcGetDateTime
 </UL>
 
@@ -1392,8 +1394,8 @@ Global Symbols
 <BR><BR>[Called By]<UL><LI><a href="#[75]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;spi1_config
 <LI><a href="#[7c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI1_tx_dma_mode
 <LI><a href="#[8c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;spi1_onewire_bitbang
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
-<LI><a href="#[ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_Init
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_Init
 </UL>
 
 <P><STRONG><a name="[a1]"></a>SPI_I2S_DeInit</STRONG> (Thumb, 40 bytes, Stack size 8 bytes, n32g031_spi.o(.text.SPI_I2S_DeInit))
@@ -1401,7 +1403,7 @@ Global Symbols
 </UL>
 <BR>[Calls]<UL><LI><a href="#[a2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_EnableAPB2PeriphReset
 </UL>
-<BR>[Called By]<UL><LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<BR>[Called By]<UL><LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
 </UL>
 
 <P><STRONG><a name="[82]"></a>SPI_I2S_EnableDma</STRONG> (Thumb, 20 bytes, Stack size 0 bytes, n32g031_spi.o(.text.SPI_I2S_EnableDma))
@@ -1420,23 +1422,23 @@ Global Symbols
 <LI><a href="#[7e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;spi2_flush_rx_ovr
 <LI><a href="#[7f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_StartReadSequence
 <LI><a href="#[6a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_ReadBuffer
-<LI><a href="#[123]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WritePage
-<LI><a href="#[121]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WaitForWriteEnd
-<LI><a href="#[11f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WriteEnable
-<LI><a href="#[c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_EraseSector
-<LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_ReadID
+<LI><a href="#[124]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WritePage
+<LI><a href="#[122]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WaitForWriteEnd
+<LI><a href="#[120]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WriteEnable
+<LI><a href="#[cb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_EraseSector
+<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_ReadID
 <LI><a href="#[6c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_StreamFromFlash
 </UL>
 
-<P><STRONG><a name="[120]"></a>SPI_I2S_ReceiveData</STRONG> (Thumb, 4 bytes, Stack size 0 bytes, n32g031_spi.o(.text.SPI_I2S_ReceiveData))
+<P><STRONG><a name="[121]"></a>SPI_I2S_ReceiveData</STRONG> (Thumb, 4 bytes, Stack size 0 bytes, n32g031_spi.o(.text.SPI_I2S_ReceiveData))
 <BR><BR>[Called By]<UL><LI><a href="#[7e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;spi2_flush_rx_ovr
 <LI><a href="#[7f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_StartReadSequence
 <LI><a href="#[6a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_ReadBuffer
-<LI><a href="#[123]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WritePage
-<LI><a href="#[121]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WaitForWriteEnd
-<LI><a href="#[11f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WriteEnable
-<LI><a href="#[c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_EraseSector
-<LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_ReadID
+<LI><a href="#[124]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WritePage
+<LI><a href="#[122]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WaitForWriteEnd
+<LI><a href="#[120]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WriteEnable
+<LI><a href="#[cb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_EraseSector
+<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_ReadID
 </UL>
 
 <P><STRONG><a name="[7a]"></a>SPI_I2S_TransmitData</STRONG> (Thumb, 4 bytes, Stack size 0 bytes, n32g031_spi.o(.text.SPI_I2S_TransmitData))
@@ -1445,29 +1447,29 @@ Global Symbols
 <LI><a href="#[78]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_SendCommand_DMA
 <LI><a href="#[7f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_StartReadSequence
 <LI><a href="#[6a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_ReadBuffer
-<LI><a href="#[123]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WritePage
-<LI><a href="#[121]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WaitForWriteEnd
-<LI><a href="#[11f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WriteEnable
-<LI><a href="#[c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_EraseSector
-<LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_ReadID
+<LI><a href="#[124]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WritePage
+<LI><a href="#[122]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WaitForWriteEnd
+<LI><a href="#[120]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WriteEnable
+<LI><a href="#[cb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_EraseSector
+<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_ReadID
 </UL>
 
-<P><STRONG><a name="[122]"></a>SPI_Init</STRONG> (Thumb, 56 bytes, Stack size 0 bytes, n32g031_spi.o(.text.SPI_Init))
+<P><STRONG><a name="[123]"></a>SPI_Init</STRONG> (Thumb, 56 bytes, Stack size 0 bytes, n32g031_spi.o(.text.SPI_Init))
 <BR><BR>[Called By]<UL><LI><a href="#[75]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;spi1_config
-<LI><a href="#[ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_Init
+<LI><a href="#[ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_Init
 </UL>
 
-<P><STRONG><a name="[124]"></a>SPI_InitStruct</STRONG> (Thumb, 24 bytes, Stack size 0 bytes, n32g031_spi.o(.text.SPI_InitStruct))
+<P><STRONG><a name="[125]"></a>SPI_InitStruct</STRONG> (Thumb, 24 bytes, Stack size 0 bytes, n32g031_spi.o(.text.SPI_InitStruct))
 <BR><BR>[Called By]<UL><LI><a href="#[75]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;spi1_config
 </UL>
 
 <P><STRONG><a name="[3]"></a>SVC_Handler</STRONG> (Thumb, 2 bytes, Stack size 0 bytes, n32g031_it.o(.text.SVC_Handler))
 <BR>[Address Reference Count : 1]<UL><LI> startup_n32g031.o(RESET)
 </UL>
-<P><STRONG><a name="[cb]"></a>SerialRPC_GetWireMode</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, serial_rpc.o(.text.SerialRPC_GetWireMode))
-<BR><BR>[Called By]<UL><LI><a href="#[c8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;draw_row
-<LI><a href="#[cf]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Update
-<LI><a href="#[ca]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Enter
+<P><STRONG><a name="[c9]"></a>SerialRPC_GetWireMode</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, serial_rpc.o(.text.SerialRPC_GetWireMode))
+<BR><BR>[Called By]<UL><LI><a href="#[c6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;draw_row
+<LI><a href="#[d0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Update
+<LI><a href="#[c8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Enter
 </UL>
 
 <P><STRONG><a name="[a3]"></a>SerialRPC_InitOneWire</STRONG> (Thumb, 40 bytes, Stack size 8 bytes, serial_rpc.o(.text.SerialRPC_InitOneWire))
@@ -1479,10 +1481,10 @@ Global Symbols
 <BR>[Called By]<UL><LI><a href="#[bb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_ServiceOneWire
 </UL>
 
-<P><STRONG><a name="[d7]"></a>SerialRPC_IsActive</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, serial_rpc.o(.text.SerialRPC_IsActive))
-<BR><BR>[Called By]<UL><LI><a href="#[e9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_IsSWDConnected
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
-<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<P><STRONG><a name="[d8]"></a>SerialRPC_IsActive</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, serial_rpc.o(.text.SerialRPC_IsActive))
+<BR><BR>[Called By]<UL><LI><a href="#[ea]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_IsSWDConnected
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[a6]"></a>SerialRPC_OnPwmCommand</STRONG> (Thumb, 60 bytes, Stack size 16 bytes, mosfet_pwm.o(.text.SerialRPC_OnPwmCommand))
@@ -1490,12 +1492,13 @@ Global Symbols
 </UL>
 <BR>[Calls]<UL><LI><a href="#[a7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mosfet_apply_single
 </UL>
-<BR>[Called By]<UL><LI><a href="#[c7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;settings_apply_outputs
+<BR>[Called By]<UL><LI><a href="#[c5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;settings_apply_outputs
 <LI><a href="#[a8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_Poll
+<LI><a href="#[cf]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_ServiceMicAuto
 </UL>
 
-<P><STRONG><a name="[ed]"></a>SerialRPC_OnWakeFromSleep</STRONG> (Thumb, 24 bytes, Stack size 0 bytes, serial_rpc.o(.text.SerialRPC_OnWakeFromSleep))
-<BR><BR>[Called By]<UL><LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
+<P><STRONG><a name="[ee]"></a>SerialRPC_OnWakeFromSleep</STRONG> (Thumb, 24 bytes, Stack size 0 bytes, serial_rpc.o(.text.SerialRPC_OnWakeFromSleep))
+<BR><BR>[Called By]<UL><LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
 </UL>
 
 <P><STRONG><a name="[a8]"></a>SerialRPC_Poll</STRONG> (Thumb, 2204 bytes, Stack size 216 bytes, serial_rpc.o(.text.SerialRPC_Poll))
@@ -1528,7 +1531,7 @@ Global Symbols
 <LI><a href="#[81]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;DMA_EnableChannel
 <LI><a href="#[5c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ReadInputDataBit
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[b6]"></a>SerialRPC_ReleaseToSWD</STRONG> (Thumb, 10 bytes, Stack size 8 bytes, serial_rpc.o(.text.SerialRPC_ReleaseToSWD))
@@ -1569,11 +1572,11 @@ Global Symbols
 <LI><a href="#[52]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_GetTicks
 <LI><a href="#[5c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ReadInputDataBit
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[100]"></a>SerialRPC_ServiceBootGuard</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, serial_rpc.o(.text.SerialRPC_ServiceBootGuard))
-<BR><BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<P><STRONG><a name="[101]"></a>SerialRPC_ServiceBootGuard</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, serial_rpc.o(.text.SerialRPC_ServiceBootGuard))
+<BR><BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[bb]"></a>SerialRPC_ServiceOneWire</STRONG> (Thumb, 324 bytes, Stack size 24 bytes, serial_rpc.o(.text.SerialRPC_ServiceOneWire))
@@ -1584,7 +1587,7 @@ Global Symbols
 <LI><a href="#[52]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_GetTicks
 <LI><a href="#[5c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ReadInputDataBit
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[bc]"></a>SerialRPC_Suspend</STRONG> (Thumb, 88 bytes, Stack size 24 bytes, serial_rpc.o(.text.SerialRPC_Suspend))
@@ -1597,7 +1600,7 @@ Global Symbols
 <LI><a href="#[81]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;DMA_EnableChannel
 <LI><a href="#[44]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_EnableAPB2PeriphClk
 </UL>
-<BR>[Called By]<UL><LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<BR>[Called By]<UL><LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
 </UL>
 
 <P><STRONG><a name="[c0]"></a>SerialRPC_TermClear</STRONG> (Thumb, 36 bytes, Stack size 8 bytes, serial_rpc.o(.text.SerialRPC_TermClear))
@@ -1606,7 +1609,7 @@ Global Symbols
 <BR>[Calls]<UL><LI><a href="#[61]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__aeabi_memclr4
 <LI><a href="#[6d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_fill_screen
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[c1]"></a>SerialRPC_ToggleMode</STRONG> (Thumb, 48 bytes, Stack size 8 bytes, serial_rpc.o(.text.SerialRPC_ToggleMode))
@@ -1616,7 +1619,7 @@ Global Symbols
 <LI><a href="#[a9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;srpc_release_internal
 <LI><a href="#[a4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;srpc_start_usart_dma
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[b4]"></a>SerialRPC_WaitTxDone</STRONG> (Thumb, 152 bytes, Stack size 48 bytes, serial_rpc.o(.text.SerialRPC_WaitTxDone))
@@ -1635,157 +1638,163 @@ Global Symbols
 <LI><a href="#[a8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_Poll
 </UL>
 
-<P><STRONG><a name="[c3]"></a>Settings_Adjust</STRONG> (Thumb, 444 bytes, Stack size 16 bytes, settings.o(.text.Settings_Adjust))
-<BR><BR>[Stack]<UL><LI>Max Depth = 408<LI>Call Chain = Settings_Adjust &rArr; draw_row &rArr; LCD_draw_string &rArr; LCD_draw_char &rArr; LCD_SetWindow &rArr; LCD_SendData_DMA &rArr; SPI1_tx_dma_mode &rArr; dma_start_transfer &rArr; DMA_Init
+<P><STRONG><a name="[c3]"></a>Settings_Adjust</STRONG> (Thumb, 416 bytes, Stack size 8 bytes, settings.o(.text.Settings_Adjust))
+<BR><BR>[Stack]<UL><LI>Max Depth = 400<LI>Call Chain = Settings_Adjust &rArr; draw_row &rArr; LCD_draw_string &rArr; LCD_draw_char &rArr; LCD_SetWindow &rArr; LCD_SendData_DMA &rArr; SPI1_tx_dma_mode &rArr; dma_start_transfer &rArr; DMA_Init
 </UL>
-<BR>[Calls]<UL><LI><a href="#[c7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;settings_apply_outputs
-<LI><a href="#[c8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;draw_row
+<BR>[Calls]<UL><LI><a href="#[c5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;settings_apply_outputs
+<LI><a href="#[c6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;draw_row
 <LI><a href="#[b6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_ReleaseToSWD
-<LI><a href="#[c5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WriteBuffer
-<LI><a href="#[c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_EraseSector
-<LI><a href="#[c6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnableTimeout
-<LI><a href="#[b3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_ResetTimer
-<LI><a href="#[6d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_fill_screen
+<LI><a href="#[c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Exit
 <LI><a href="#[9b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;PWM_SetDutyCycle
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[c9]"></a>Settings_ApplyOutputsOff</STRONG> (Thumb, 44 bytes, Stack size 8 bytes, settings.o(.text.Settings_ApplyOutputsOff))
+<P><STRONG><a name="[c7]"></a>Settings_ApplyOutputsOff</STRONG> (Thumb, 68 bytes, Stack size 8 bytes, settings.o(.text.Settings_ApplyOutputsOff))
 <BR><BR>[Stack]<UL><LI>Max Depth = 32<LI>Call Chain = Settings_ApplyOutputsOff &rArr; MosfetPWM_AllOff &rArr; TIM_EnableCtrlPwmOutputs
 </UL>
 <BR>[Calls]<UL><LI><a href="#[94]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;MosfetPWM_AllOff
 <LI><a href="#[65]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_Off
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[ca]"></a>Settings_Enter</STRONG> (Thumb, 140 bytes, Stack size 24 bytes, settings.o(.text.Settings_Enter))
+<P><STRONG><a name="[c8]"></a>Settings_Enter</STRONG> (Thumb, 140 bytes, Stack size 24 bytes, settings.o(.text.Settings_Enter))
 <BR><BR>[Stack]<UL><LI>Max Depth = 416<LI>Call Chain = Settings_Enter &rArr; draw_row &rArr; LCD_draw_string &rArr; LCD_draw_char &rArr; LCD_SetWindow &rArr; LCD_SendData_DMA &rArr; SPI1_tx_dma_mode &rArr; dma_start_transfer &rArr; DMA_Init
 </UL>
-<BR>[Calls]<UL><LI><a href="#[c8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;draw_row
-<LI><a href="#[cb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_GetWireMode
+<BR>[Calls]<UL><LI><a href="#[c6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;draw_row
+<LI><a href="#[c9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_GetWireMode
 <LI><a href="#[74]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_FillRect
 <LI><a href="#[6e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_draw_string
-<LI><a href="#[c6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnableTimeout
+<LI><a href="#[ca]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnableTimeout
 <LI><a href="#[b3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_ResetTimer
 <LI><a href="#[6d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_fill_screen
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[cc]"></a>Settings_Exit</STRONG> (Thumb, 72 bytes, Stack size 16 bytes, settings.o(.text.Settings_Exit))
+<P><STRONG><a name="[c4]"></a>Settings_Exit</STRONG> (Thumb, 100 bytes, Stack size 16 bytes, settings.o(.text.Settings_Exit))
 <BR><BR>[Stack]<UL><LI>Max Depth = 264<LI>Call Chain = Settings_Exit &rArr; LCD_fill_screen &rArr; LCD_SetWindow &rArr; LCD_SendData_DMA &rArr; SPI1_tx_dma_mode &rArr; dma_start_transfer &rArr; DMA_Init
 </UL>
-<BR>[Calls]<UL><LI><a href="#[c5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WriteBuffer
-<LI><a href="#[c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_EraseSector
-<LI><a href="#[c6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnableTimeout
+<BR>[Calls]<UL><LI><a href="#[cc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WriteBuffer
+<LI><a href="#[cb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_EraseSector
+<LI><a href="#[ca]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnableTimeout
 <LI><a href="#[b3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_ResetTimer
 <LI><a href="#[6d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_fill_screen
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[c3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Adjust
+<LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[10e]"></a>Settings_GetBrightnessPct</STRONG> (Thumb, 12 bytes, Stack size 0 bytes, settings.o(.text.Settings_GetBrightnessPct))
-<BR><BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<P><STRONG><a name="[10f]"></a>Settings_GetBrightnessPct</STRONG> (Thumb, 12 bytes, Stack size 0 bytes, settings.o(.text.Settings_GetBrightnessPct))
+<BR><BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[10a]"></a>Settings_GetGallerySleepSec</STRONG> (Thumb, 12 bytes, Stack size 0 bytes, settings.o(.text.Settings_GetGallerySleepSec))
-<BR><BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<P><STRONG><a name="[10b]"></a>Settings_GetGallerySleepSec</STRONG> (Thumb, 12 bytes, Stack size 0 bytes, settings.o(.text.Settings_GetGallerySleepSec))
+<BR><BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[104]"></a>Settings_GetMainSleepSec</STRONG> (Thumb, 12 bytes, Stack size 0 bytes, settings.o(.text.Settings_GetMainSleepSec))
-<BR><BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<P><STRONG><a name="[105]"></a>Settings_GetMainSleepSec</STRONG> (Thumb, 12 bytes, Stack size 0 bytes, settings.o(.text.Settings_GetMainSleepSec))
+<BR><BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[103]"></a>Settings_GetSerialSleepSec</STRONG> (Thumb, 20 bytes, Stack size 0 bytes, settings.o(.text.Settings_GetSerialSleepSec))
-<BR><BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<P><STRONG><a name="[104]"></a>Settings_GetSerialSleepSec</STRONG> (Thumb, 20 bytes, Stack size 0 bytes, settings.o(.text.Settings_GetSerialSleepSec))
+<BR><BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[cd]"></a>Settings_Init</STRONG> (Thumb, 180 bytes, Stack size 32 bytes, settings.o(.text.Settings_Init))
+<P><STRONG><a name="[cd]"></a>Settings_Init</STRONG> (Thumb, 220 bytes, Stack size 32 bytes, settings.o(.text.Settings_Init))
 <BR><BR>[Stack]<UL><LI>Max Depth = 56<LI>Call Chain = Settings_Init &rArr; sFLASH_ReadBuffer
 </UL>
 <BR>[Calls]<UL><LI><a href="#[6a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_ReadBuffer
-<LI><a href="#[c6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnableTimeout
+<LI><a href="#[ca]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnableTimeout
 <LI><a href="#[9b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;PWM_SetDutyCycle
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
+<BR>[Called By]<UL><LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
 </UL>
 
-<P><STRONG><a name="[102]"></a>Settings_IsActive</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, settings.o(.text.Settings_IsActive))
-<BR><BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<P><STRONG><a name="[103]"></a>Settings_IsActive</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, settings.o(.text.Settings_IsActive))
+<BR><BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[101]"></a>Settings_IsBoot2WireEnabled</STRONG> (Thumb, 12 bytes, Stack size 0 bytes, settings.o(.text.Settings_IsBoot2WireEnabled))
-<BR><BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<P><STRONG><a name="[102]"></a>Settings_IsBoot2WireEnabled</STRONG> (Thumb, 12 bytes, Stack size 0 bytes, settings.o(.text.Settings_IsBoot2WireEnabled))
+<BR><BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[ff]"></a>Settings_IsOneWireEnabled</STRONG> (Thumb, 12 bytes, Stack size 0 bytes, settings.o(.text.Settings_IsOneWireEnabled))
-<BR><BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<P><STRONG><a name="[100]"></a>Settings_IsOneWireEnabled</STRONG> (Thumb, 12 bytes, Stack size 0 bytes, settings.o(.text.Settings_IsOneWireEnabled))
+<BR><BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[ce]"></a>Settings_NextItem</STRONG> (Thumb, 44 bytes, Stack size 8 bytes, settings.o(.text.Settings_NextItem))
 <BR><BR>[Stack]<UL><LI>Max Depth = 400<LI>Call Chain = Settings_NextItem &rArr; draw_row &rArr; LCD_draw_string &rArr; LCD_draw_char &rArr; LCD_SetWindow &rArr; LCD_SendData_DMA &rArr; SPI1_tx_dma_mode &rArr; dma_start_transfer &rArr; DMA_Init
 </UL>
-<BR>[Calls]<UL><LI><a href="#[c8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;draw_row
+<BR>[Calls]<UL><LI><a href="#[c6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;draw_row
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[cf]"></a>Settings_Update</STRONG> (Thumb, 32 bytes, Stack size 8 bytes, settings.o(.text.Settings_Update))
+<P><STRONG><a name="[cf]"></a>Settings_ServiceMicAuto</STRONG> (Thumb, 228 bytes, Stack size 24 bytes, settings.o(.text.Settings_ServiceMicAuto))
+<BR><BR>[Stack]<UL><LI>Max Depth = 236<LI>Call Chain = Settings_ServiceMicAuto &rArr; SerialRPC_OnPwmCommand &rArr; mosfet_apply_single &rArr; mosfet_init_single &rArr; GPIO_InitPeripheral
+</UL>
+<BR>[Calls]<UL><LI><a href="#[a6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_OnPwmCommand
+<LI><a href="#[94]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;MosfetPWM_AllOff
+<LI><a href="#[5c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ReadInputDataBit
+</UL>
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+</UL>
+
+<P><STRONG><a name="[d0]"></a>Settings_Update</STRONG> (Thumb, 32 bytes, Stack size 8 bytes, settings.o(.text.Settings_Update))
 <BR><BR>[Stack]<UL><LI>Max Depth = 400<LI>Call Chain = Settings_Update &rArr; draw_row &rArr; LCD_draw_string &rArr; LCD_draw_char &rArr; LCD_SetWindow &rArr; LCD_SendData_DMA &rArr; SPI1_tx_dma_mode &rArr; dma_start_transfer &rArr; DMA_Init
 </UL>
-<BR>[Calls]<UL><LI><a href="#[c8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;draw_row
-<LI><a href="#[cb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_GetWireMode
+<BR>[Calls]<UL><LI><a href="#[c6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;draw_row
+<LI><a href="#[c9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_GetWireMode
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[d0]"></a>SleepWake_CheckTimeout</STRONG> (Thumb, 52 bytes, Stack size 16 bytes, sleep_wake.o(.text.SleepWake_CheckTimeout))
+<P><STRONG><a name="[d1]"></a>SleepWake_CheckTimeout</STRONG> (Thumb, 52 bytes, Stack size 16 bytes, sleep_wake.o(.text.SleepWake_CheckTimeout))
 <BR><BR>[Stack]<UL><LI>Max Depth = 24<LI>Call Chain = SleepWake_CheckTimeout &rArr; Button_GetTicks
 </UL>
 <BR>[Calls]<UL><LI><a href="#[52]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_GetTicks
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[10d]"></a>SleepWake_ClearWakeInterrupt</STRONG> (Thumb, 12 bytes, Stack size 0 bytes, sleep_wake.o(.text.SleepWake_ClearWakeInterrupt))
-<BR><BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<P><STRONG><a name="[10e]"></a>SleepWake_ClearWakeInterrupt</STRONG> (Thumb, 12 bytes, Stack size 0 bytes, sleep_wake.o(.text.SleepWake_ClearWakeInterrupt))
+<BR><BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[c6]"></a>SleepWake_EnableTimeout</STRONG> (Thumb, 16 bytes, Stack size 8 bytes, sleep_wake.o(.text.SleepWake_EnableTimeout))
+<P><STRONG><a name="[ca]"></a>SleepWake_EnableTimeout</STRONG> (Thumb, 16 bytes, Stack size 8 bytes, sleep_wake.o(.text.SleepWake_EnableTimeout))
 <BR><BR>[Stack]<UL><LI>Max Depth = 16<LI>Call Chain = SleepWake_EnableTimeout &rArr; Button_GetTicks
 </UL>
 <BR>[Calls]<UL><LI><a href="#[52]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_GetTicks
 </UL>
-<BR>[Called By]<UL><LI><a href="#[ca]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Enter
-<LI><a href="#[c3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Adjust
-<LI><a href="#[cc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Exit
-<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[c8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Enter
+<LI><a href="#[c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Exit
+<LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 <LI><a href="#[cd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Init
 </UL>
 
-<P><STRONG><a name="[d1]"></a>SleepWake_EnterUltraLowPower</STRONG> (Thumb, 1120 bytes, Stack size 64 bytes, sleep_wake.o(.text.SleepWake_EnterUltraLowPower))
+<P><STRONG><a name="[d2]"></a>SleepWake_EnterUltraLowPower</STRONG> (Thumb, 1120 bytes, Stack size 64 bytes, sleep_wake.o(.text.SleepWake_EnterUltraLowPower))
 <BR><BR>[Stack]<UL><LI>Max Depth = 188<LI>Call Chain = SleepWake_EnterUltraLowPower &rArr; SerialRPC_Suspend &rArr; SerialRPC_WaitTxDone &rArr; GPIO_InitPeripheral
 </UL>
 <BR>[Calls]<UL><LI><a href="#[bc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_Suspend
-<LI><a href="#[d6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
-<LI><a href="#[d4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;PWM_GetDutyCycle
+<LI><a href="#[d7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
+<LI><a href="#[d5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;PWM_GetDutyCycle
 <LI><a href="#[78]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_SendCommand_DMA
 <LI><a href="#[86]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_cs_high
 <LI><a href="#[87]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_cs_low
 <LI><a href="#[94]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;MosfetPWM_AllOff
-<LI><a href="#[d7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_IsActive
-<LI><a href="#[d3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;IWDG_Feed
-<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;IWDG_IsEnabled
+<LI><a href="#[d8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_IsActive
+<LI><a href="#[d4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;IWDG_Feed
+<LI><a href="#[d3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;IWDG_IsEnabled
 <LI><a href="#[8b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Delay
 <LI><a href="#[9b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;PWM_SetDutyCycle
-<LI><a href="#[db]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;PWR_EnterSTOPMode
+<LI><a href="#[dc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;PWR_EnterSTOPMode
 <LI><a href="#[63]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;EXTI_ClrITPendBit
-<LI><a href="#[d8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;EXTI_InitStruct
-<LI><a href="#[d9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;EXTI_InitPeripheral
+<LI><a href="#[d9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;EXTI_InitStruct
+<LI><a href="#[da]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;EXTI_InitPeripheral
 <LI><a href="#[4a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_EnableVrefint
-<LI><a href="#[d5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_EnableTempSensor
+<LI><a href="#[d6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_EnableTempSensor
 <LI><a href="#[4b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_Enable
 <LI><a href="#[3d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_DeInit
 <LI><a href="#[57]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_Enable
@@ -1794,7 +1803,7 @@ Global Symbols
 <LI><a href="#[43]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_EnableAHBPeriphClk
 <LI><a href="#[a0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_Enable
 <LI><a href="#[a1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_DeInit
-<LI><a href="#[da]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ConfigEXTILine
+<LI><a href="#[db]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ConfigEXTILine
 <LI><a href="#[66]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ResetBits
 <LI><a href="#[68]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_SetBits
 <LI><a href="#[5c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ReadInputDataBit
@@ -1802,22 +1811,22 @@ Global Symbols
 <LI><a href="#[47]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_InitPeripheral
 <LI><a href="#[27]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SystemInit
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[dc]"></a>SleepWake_GetTimeRemaining</STRONG> (Thumb, 56 bytes, Stack size 16 bytes, sleep_wake.o(.text.SleepWake_GetTimeRemaining))
+<P><STRONG><a name="[dd]"></a>SleepWake_GetTimeRemaining</STRONG> (Thumb, 56 bytes, Stack size 16 bytes, sleep_wake.o(.text.SleepWake_GetTimeRemaining))
 <BR><BR>[Stack]<UL><LI>Max Depth = 32<LI>Call Chain = SleepWake_GetTimeRemaining &rArr; __aeabi_uidiv
 </UL>
 <BR>[Calls]<UL><LI><a href="#[40]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__aeabi_uidiv
 <LI><a href="#[52]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_GetTicks
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[b5]"></a>SleepWake_GoToSleep</STRONG> (Thumb, 48 bytes, Stack size 8 bytes, sleep_wake.o(.text.SleepWake_GoToSleep))
 <BR><BR>[Stack]<UL><LI>Max Depth = 32<LI>Call Chain = SleepWake_GoToSleep &rArr; LCD_SendCommand_DMA
 </UL>
-<BR>[Calls]<UL><LI><a href="#[d4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;PWM_GetDutyCycle
+<BR>[Calls]<UL><LI><a href="#[d5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;PWM_GetDutyCycle
 <LI><a href="#[78]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_SendCommand_DMA
 <LI><a href="#[86]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_cs_high
 <LI><a href="#[87]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_cs_low
@@ -1827,76 +1836,76 @@ Global Symbols
 <BR>[Called By]<UL><LI><a href="#[a8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_Poll
 </UL>
 
-<P><STRONG><a name="[dd]"></a>SleepWake_HandleUltraLowPowerWake</STRONG> (Thumb, 80 bytes, Stack size 16 bytes, sleep_wake.o(.text.SleepWake_HandleUltraLowPowerWake))
+<P><STRONG><a name="[de]"></a>SleepWake_HandleUltraLowPowerWake</STRONG> (Thumb, 80 bytes, Stack size 16 bytes, sleep_wake.o(.text.SleepWake_HandleUltraLowPowerWake))
 <BR><BR>[Stack]<UL><LI>Max Depth = 368<LI>Call Chain = SleepWake_HandleUltraLowPowerWake &rArr; SleepWake_RestoreFullPower &rArr; LCD_init &rArr; LCD_SetWindow &rArr; LCD_SendData_DMA &rArr; SPI1_tx_dma_mode &rArr; dma_start_transfer &rArr; DMA_Init
 </UL>
-<BR>[Calls]<UL><LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
-<LI><a href="#[d3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;IWDG_Feed
-<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;IWDG_IsEnabled
+<BR>[Calls]<UL><LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
+<LI><a href="#[d4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;IWDG_Feed
+<LI><a href="#[d3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;IWDG_IsEnabled
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[df]"></a>SleepWake_Init</STRONG> (Thumb, 64 bytes, Stack size 8 bytes, sleep_wake.o(.text.SleepWake_Init))
+<P><STRONG><a name="[e0]"></a>SleepWake_Init</STRONG> (Thumb, 64 bytes, Stack size 8 bytes, sleep_wake.o(.text.SleepWake_Init))
 <BR><BR>[Stack]<UL><LI>Max Depth = 72<LI>Call Chain = SleepWake_Init &rArr; SleepWake_InitLPTIM &rArr; LPTIM_Init
 </UL>
-<BR>[Calls]<UL><LI><a href="#[d6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
-<LI><a href="#[e0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitExternalInterrupts
+<BR>[Calls]<UL><LI><a href="#[d7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitLPTIM
+<LI><a href="#[e1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitExternalInterrupts
 <LI><a href="#[52]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_GetTicks
-<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;IWDG_IsEnabled
+<LI><a href="#[d3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;IWDG_IsEnabled
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
+<BR>[Called By]<UL><LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
 </UL>
 
-<P><STRONG><a name="[e0]"></a>SleepWake_InitExternalInterrupts</STRONG> (Thumb, 204 bytes, Stack size 48 bytes, sleep_wake.o(.text.SleepWake_InitExternalInterrupts))
+<P><STRONG><a name="[e1]"></a>SleepWake_InitExternalInterrupts</STRONG> (Thumb, 204 bytes, Stack size 48 bytes, sleep_wake.o(.text.SleepWake_InitExternalInterrupts))
 <BR><BR>[Stack]<UL><LI>Max Depth = 64<LI>Call Chain = SleepWake_InitExternalInterrupts &rArr; GPIO_ConfigEXTILine
 </UL>
 <BR>[Calls]<UL><LI><a href="#[63]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;EXTI_ClrITPendBit
-<LI><a href="#[d8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;EXTI_InitStruct
-<LI><a href="#[d9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;EXTI_InitPeripheral
+<LI><a href="#[d9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;EXTI_InitStruct
+<LI><a href="#[da]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;EXTI_InitPeripheral
 <LI><a href="#[44]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_EnableAPB2PeriphClk
-<LI><a href="#[da]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ConfigEXTILine
+<LI><a href="#[db]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ConfigEXTILine
 </UL>
-<BR>[Called By]<UL><LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
-<LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_Init
+<BR>[Called By]<UL><LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
+<LI><a href="#[e0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_Init
 </UL>
 
-<P><STRONG><a name="[d6]"></a>SleepWake_InitLPTIM</STRONG> (Thumb, 196 bytes, Stack size 48 bytes, sleep_wake.o(.text.SleepWake_InitLPTIM))
+<P><STRONG><a name="[d7]"></a>SleepWake_InitLPTIM</STRONG> (Thumb, 196 bytes, Stack size 48 bytes, sleep_wake.o(.text.SleepWake_InitLPTIM))
 <BR><BR>[Stack]<UL><LI>Max Depth = 64<LI>Call Chain = SleepWake_InitLPTIM &rArr; LPTIM_Init
 </UL>
-<BR>[Calls]<UL><LI><a href="#[e7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LPTIM_EnableIT_ARRM
-<LI><a href="#[e6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LPTIM_SetAutoReload
-<LI><a href="#[e8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LPTIM_StartCounter
-<LI><a href="#[e5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LPTIM_Enable
-<LI><a href="#[e4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LPTIM_Init
+<BR>[Calls]<UL><LI><a href="#[e8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LPTIM_EnableIT_ARRM
+<LI><a href="#[e7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LPTIM_SetAutoReload
+<LI><a href="#[e9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LPTIM_StartCounter
+<LI><a href="#[e6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LPTIM_Enable
+<LI><a href="#[e5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LPTIM_Init
 <LI><a href="#[8e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LPTIM_DeInit
 <LI><a href="#[63]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;EXTI_ClrITPendBit
-<LI><a href="#[d8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;EXTI_InitStruct
-<LI><a href="#[d9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;EXTI_InitPeripheral
+<LI><a href="#[d9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;EXTI_InitStruct
+<LI><a href="#[da]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;EXTI_InitPeripheral
 <LI><a href="#[56]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_EnableAPB1PeriphClk
-<LI><a href="#[e1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_EnableLsi
-<LI><a href="#[e3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_ConfigLPTIMClk
-<LI><a href="#[e2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_GetFlagStatus
+<LI><a href="#[e2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_EnableLsi
+<LI><a href="#[e4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_ConfigLPTIMClk
+<LI><a href="#[e3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_GetFlagStatus
 </UL>
-<BR>[Called By]<UL><LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
-<LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_Init
+<BR>[Called By]<UL><LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[e0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_Init
 </UL>
 
-<P><STRONG><a name="[e9]"></a>SleepWake_IsSWDConnected</STRONG> (Thumb, 128 bytes, Stack size 32 bytes, sleep_wake.o(.text.SleepWake_IsSWDConnected))
+<P><STRONG><a name="[ea]"></a>SleepWake_IsSWDConnected</STRONG> (Thumb, 128 bytes, Stack size 32 bytes, sleep_wake.o(.text.SleepWake_IsSWDConnected))
 <BR><BR>[Stack]<UL><LI>Max Depth = 32<LI>Call Chain = SleepWake_IsSWDConnected
 </UL>
-<BR>[Calls]<UL><LI><a href="#[d7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_IsActive
+<BR>[Calls]<UL><LI><a href="#[d8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_IsActive
 <LI><a href="#[5c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ReadInputDataBit
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[10c]"></a>SleepWake_IsSleeping</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, sleep_wake.o(.text.SleepWake_IsSleeping))
-<BR><BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<P><STRONG><a name="[10d]"></a>SleepWake_IsSleeping</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, sleep_wake.o(.text.SleepWake_IsSleeping))
+<BR><BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[10b]"></a>SleepWake_IsWakeInterruptTriggered</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, sleep_wake.o(.text.SleepWake_IsWakeInterruptTriggered))
-<BR><BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<P><STRONG><a name="[10c]"></a>SleepWake_IsWakeInterruptTriggered</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, sleep_wake.o(.text.SleepWake_IsWakeInterruptTriggered))
+<BR><BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[b3]"></a>SleepWake_ResetTimer</STRONG> (Thumb, 20 bytes, Stack size 8 bytes, sleep_wake.o(.text.SleepWake_ResetTimer))
@@ -1904,31 +1913,30 @@ Global Symbols
 </UL>
 <BR>[Calls]<UL><LI><a href="#[52]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_GetTicks
 </UL>
-<BR>[Called By]<UL><LI><a href="#[ca]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Enter
-<LI><a href="#[c3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Adjust
+<BR>[Called By]<UL><LI><a href="#[c8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Enter
 <LI><a href="#[a8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_Poll
-<LI><a href="#[cc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Exit
-<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<LI><a href="#[c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Exit
+<LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[de]"></a>SleepWake_RestoreFullPower</STRONG> (Thumb, 364 bytes, Stack size 56 bytes, sleep_wake.o(.text.SleepWake_RestoreFullPower))
+<P><STRONG><a name="[df]"></a>SleepWake_RestoreFullPower</STRONG> (Thumb, 364 bytes, Stack size 56 bytes, sleep_wake.o(.text.SleepWake_RestoreFullPower))
 <BR><BR>[Stack]<UL><LI>Max Depth = 352<LI>Call Chain = SleepWake_RestoreFullPower &rArr; LCD_init &rArr; LCD_SetWindow &rArr; LCD_SendData_DMA &rArr; SPI1_tx_dma_mode &rArr; dma_start_transfer &rArr; DMA_Init
 </UL>
-<BR>[Calls]<UL><LI><a href="#[ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_OnWakeFromSleep
-<LI><a href="#[e0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitExternalInterrupts
+<BR>[Calls]<UL><LI><a href="#[ee]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_OnWakeFromSleep
+<LI><a href="#[e1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_InitExternalInterrupts
 <LI><a href="#[52]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_GetTicks
-<LI><a href="#[d3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;IWDG_Feed
-<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;IWDG_IsEnabled
+<LI><a href="#[d4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;IWDG_Feed
+<LI><a href="#[d3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;IWDG_IsEnabled
 <LI><a href="#[8b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Delay
 <LI><a href="#[55]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_Init
 <LI><a href="#[98]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;MosfetPWM_Init
 <LI><a href="#[9b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;PWM_SetDutyCycle
 <LI><a href="#[9a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;PWM_Init
 <LI><a href="#[8a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_init
-<LI><a href="#[ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_Init
+<LI><a href="#[ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_Init
 <LI><a href="#[89]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_flash_dma_init
-<LI><a href="#[eb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;dma_init
-<LI><a href="#[ea]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_Init
+<LI><a href="#[ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;dma_init
+<LI><a href="#[eb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_Init
 <LI><a href="#[44]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_EnableAPB2PeriphClk
 <LI><a href="#[43]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_EnableAHBPeriphClk
 <LI><a href="#[66]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ResetBits
@@ -1936,26 +1944,26 @@ Global Symbols
 <LI><a href="#[46]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_InitStruct
 <LI><a href="#[47]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_InitPeripheral
 </UL>
-<BR>[Called By]<UL><LI><a href="#[dd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_HandleUltraLowPowerWake
-<LI><a href="#[ee]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_WakeUp
-<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_HandleUltraLowPowerWake
+<LI><a href="#[ef]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_WakeUp
+<LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[fe]"></a>SleepWake_SetDebugMode</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, sleep_wake.o(.text.SleepWake_SetDebugMode))
-<BR><BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<P><STRONG><a name="[ff]"></a>SleepWake_SetDebugMode</STRONG> (Thumb, 8 bytes, Stack size 0 bytes, sleep_wake.o(.text.SleepWake_SetDebugMode))
+<BR><BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[ee]"></a>SleepWake_WakeUp</STRONG> (Thumb, 60 bytes, Stack size 8 bytes, sleep_wake.o(.text.SleepWake_WakeUp))
+<P><STRONG><a name="[ef]"></a>SleepWake_WakeUp</STRONG> (Thumb, 60 bytes, Stack size 8 bytes, sleep_wake.o(.text.SleepWake_WakeUp))
 <BR><BR>[Stack]<UL><LI>Max Depth = 360<LI>Call Chain = SleepWake_WakeUp &rArr; SleepWake_RestoreFullPower &rArr; LCD_init &rArr; LCD_SetWindow &rArr; LCD_SendData_DMA &rArr; SPI1_tx_dma_mode &rArr; dma_start_transfer &rArr; DMA_Init
 </UL>
 <BR>[Calls]<UL><LI><a href="#[78]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_SendCommand_DMA
 <LI><a href="#[86]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_cs_high
 <LI><a href="#[87]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_cs_low
-<LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
+<LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
 <LI><a href="#[52]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_GetTicks
 <LI><a href="#[9b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;PWM_SetDutyCycle
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[5]"></a>SysTick_Handler</STRONG> (Thumb, 2 bytes, Stack size 0 bytes, n32g031_it.o(.text.SysTick_Handler))
@@ -1964,7 +1972,7 @@ Global Symbols
 <P><STRONG><a name="[27]"></a>SystemInit</STRONG> (Thumb, 188 bytes, Stack size 20 bytes, system_n32g031.o(.text.SystemInit))
 <BR><BR>[Stack]<UL><LI>Max Depth = 20<LI>Call Chain = SystemInit
 </UL>
-<BR>[Called By]<UL><LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<BR>[Called By]<UL><LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
 </UL>
 <BR>[Address Reference Count : 1]<UL><LI> startup_n32g031.o(.text)
 </UL>
@@ -1972,7 +1980,7 @@ Global Symbols
 <BR><BR>[Called By]<UL><LI><a href="#[55]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_Init
 </UL>
 
-<P><STRONG><a name="[118]"></a>TIM_ConfigArPreload</STRONG> (Thumb, 18 bytes, Stack size 0 bytes, n32g031_tim.o(.text.TIM_ConfigArPreload))
+<P><STRONG><a name="[119]"></a>TIM_ConfigArPreload</STRONG> (Thumb, 18 bytes, Stack size 0 bytes, n32g031_tim.o(.text.TIM_ConfigArPreload))
 <BR><BR>[Called By]<UL><LI><a href="#[99]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mosfet_init_single
 </UL>
 
@@ -1980,22 +1988,22 @@ Global Symbols
 <BR><BR>[Called By]<UL><LI><a href="#[55]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_Init
 </UL>
 
-<P><STRONG><a name="[117]"></a>TIM_ConfigOc1Preload</STRONG> (Thumb, 12 bytes, Stack size 0 bytes, n32g031_tim.o(.text.TIM_ConfigOc1Preload))
+<P><STRONG><a name="[118]"></a>TIM_ConfigOc1Preload</STRONG> (Thumb, 12 bytes, Stack size 0 bytes, n32g031_tim.o(.text.TIM_ConfigOc1Preload))
 <BR><BR>[Called By]<UL><LI><a href="#[99]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mosfet_init_single
 </UL>
 
-<P><STRONG><a name="[115]"></a>TIM_ConfigOc3Preload</STRONG> (Thumb, 12 bytes, Stack size 0 bytes, n32g031_tim.o(.text.TIM_ConfigOc3Preload))
+<P><STRONG><a name="[116]"></a>TIM_ConfigOc3Preload</STRONG> (Thumb, 12 bytes, Stack size 0 bytes, n32g031_tim.o(.text.TIM_ConfigOc3Preload))
 <BR><BR>[Called By]<UL><LI><a href="#[99]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mosfet_init_single
 </UL>
 
-<P><STRONG><a name="[112]"></a>TIM_ConfigPrescaler</STRONG> (Thumb, 6 bytes, Stack size 0 bytes, n32g031_tim.o(.text.TIM_ConfigPrescaler))
+<P><STRONG><a name="[113]"></a>TIM_ConfigPrescaler</STRONG> (Thumb, 6 bytes, Stack size 0 bytes, n32g031_tim.o(.text.TIM_ConfigPrescaler))
 <BR><BR>[Called By]<UL><LI><a href="#[a7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mosfet_apply_single
 <LI><a href="#[99]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mosfet_init_single
 </UL>
 
 <P><STRONG><a name="[57]"></a>TIM_Enable</STRONG> (Thumb, 16 bytes, Stack size 0 bytes, n32g031_tim.o(.text.TIM_Enable))
 <BR><BR>[Called By]<UL><LI><a href="#[99]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mosfet_init_single
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
 <LI><a href="#[55]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_Init
 </UL>
 
@@ -2018,19 +2026,19 @@ Global Symbols
 <LI><a href="#[55]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_Init
 </UL>
 
-<P><STRONG><a name="[116]"></a>TIM_InitOc1</STRONG> (Thumb, 92 bytes, Stack size 20 bytes, n32g031_tim.o(.text.TIM_InitOc1))
+<P><STRONG><a name="[117]"></a>TIM_InitOc1</STRONG> (Thumb, 92 bytes, Stack size 20 bytes, n32g031_tim.o(.text.TIM_InitOc1))
 <BR><BR>[Stack]<UL><LI>Max Depth = 20<LI>Call Chain = TIM_InitOc1
 </UL>
 <BR>[Called By]<UL><LI><a href="#[99]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mosfet_init_single
 </UL>
 
-<P><STRONG><a name="[114]"></a>TIM_InitOc3</STRONG> (Thumb, 112 bytes, Stack size 24 bytes, n32g031_tim.o(.text.TIM_InitOc3))
+<P><STRONG><a name="[115]"></a>TIM_InitOc3</STRONG> (Thumb, 112 bytes, Stack size 24 bytes, n32g031_tim.o(.text.TIM_InitOc3))
 <BR><BR>[Stack]<UL><LI>Max Depth = 24<LI>Call Chain = TIM_InitOc3
 </UL>
 <BR>[Called By]<UL><LI><a href="#[99]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mosfet_init_single
 </UL>
 
-<P><STRONG><a name="[113]"></a>TIM_InitOcStruct</STRONG> (Thumb, 20 bytes, Stack size 0 bytes, n32g031_tim.o(.text.TIM_InitOcStruct))
+<P><STRONG><a name="[114]"></a>TIM_InitOcStruct</STRONG> (Thumb, 20 bytes, Stack size 0 bytes, n32g031_tim.o(.text.TIM_InitOcStruct))
 <BR><BR>[Called By]<UL><LI><a href="#[99]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mosfet_init_single
 </UL>
 
@@ -2089,7 +2097,7 @@ Global Symbols
 <BR><BR>[Called By]<UL><LI><a href="#[b4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_WaitTxDone
 </UL>
 
-<P><STRONG><a name="[ef]"></a>USART_Init</STRONG> (Thumb, 128 bytes, Stack size 48 bytes, n32g031_usart.o(.text.USART_Init))
+<P><STRONG><a name="[f0]"></a>USART_Init</STRONG> (Thumb, 128 bytes, Stack size 48 bytes, n32g031_usart.o(.text.USART_Init))
 <BR><BR>[Stack]<UL><LI>Max Depth = 88<LI>Call Chain = USART_Init &rArr; RCC_GetClocksFreqValue &rArr; __aeabi_uidiv
 </UL>
 <BR>[Calls]<UL><LI><a href="#[40]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__aeabi_uidiv
@@ -2098,41 +2106,41 @@ Global Symbols
 <BR>[Called By]<UL><LI><a href="#[a4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;srpc_start_usart_dma
 </UL>
 
-<P><STRONG><a name="[125]"></a>USART_StructInit</STRONG> (Thumb, 20 bytes, Stack size 0 bytes, n32g031_usart.o(.text.USART_StructInit))
+<P><STRONG><a name="[126]"></a>USART_StructInit</STRONG> (Thumb, 20 bytes, Stack size 0 bytes, n32g031_usart.o(.text.USART_StructInit))
 <BR><BR>[Called By]<UL><LI><a href="#[a4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;srpc_start_usart_dma
 </UL>
 
-<P><STRONG><a name="[ea]"></a>VoltageMonitor_Init</STRONG> (Thumb, 48 bytes, Stack size 40 bytes, voltage_monitor.o(.text.VoltageMonitor_Init))
+<P><STRONG><a name="[eb]"></a>VoltageMonitor_Init</STRONG> (Thumb, 48 bytes, Stack size 40 bytes, voltage_monitor.o(.text.VoltageMonitor_Init))
 <BR><BR>[Stack]<UL><LI>Max Depth = 184<LI>Call Chain = VoltageMonitor_Init &rArr; ADC_MeasureInit &rArr; adc_read_channel_trimmed &rArr; ADC_ConfigRegularChannel
 </UL>
 <BR>[Calls]<UL><LI><a href="#[4e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_MeasureReadChannel
 <LI><a href="#[42]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_MeasureInit
-<LI><a href="#[d5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_EnableTempSensor
+<LI><a href="#[d6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_EnableTempSensor
 <LI><a href="#[46]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_InitStruct
 <LI><a href="#[47]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_InitPeripheral
 </UL>
-<BR>[Called By]<UL><LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
-<LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
+<BR>[Called By]<UL><LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
+<LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
 </UL>
 
-<P><STRONG><a name="[f0]"></a>VoltageMonitor_UpdateReadings</STRONG> (Thumb, 144 bytes, Stack size 16 bytes, voltage_monitor.o(.text.VoltageMonitor_UpdateReadings))
+<P><STRONG><a name="[f1]"></a>VoltageMonitor_UpdateReadings</STRONG> (Thumb, 144 bytes, Stack size 16 bytes, voltage_monitor.o(.text.VoltageMonitor_UpdateReadings))
 <BR><BR>[Stack]<UL><LI>Max Depth = 112<LI>Call Chain = VoltageMonitor_UpdateReadings &rArr; ADC_ReadBatteryMv &rArr; adc_read_channel_trimmed &rArr; ADC_ConfigRegularChannel
 </UL>
-<BR>[Calls]<UL><LI><a href="#[f1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__aeabi_idiv
+<BR>[Calls]<UL><LI><a href="#[f2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__aeabi_idiv
 <LI><a href="#[3f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_GetBatteryPercent
 <LI><a href="#[4f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_ReadBatteryMv
 <LI><a href="#[41]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_MeasureConvertToVoltage
 <LI><a href="#[4e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_MeasureReadChannel
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
-<P><STRONG><a name="[f7]"></a>displayFullPhotoChunked</STRONG> (Thumb, 22 bytes, Stack size 16 bytes, nv3029.o(.text.displayFullPhotoChunked))
+<P><STRONG><a name="[f8]"></a>displayFullPhotoChunked</STRONG> (Thumb, 22 bytes, Stack size 16 bytes, nv3029.o(.text.displayFullPhotoChunked))
 <BR><BR>[Stack]<UL><LI>Max Depth = 344<LI>Call Chain = displayFullPhotoChunked &rArr; LCD_StreamFromFlash &rArr; LCD_SetWindow &rArr; LCD_SendData_DMA &rArr; SPI1_tx_dma_mode &rArr; dma_start_transfer &rArr; DMA_Init
 </UL>
 <BR>[Calls]<UL><LI><a href="#[6c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_StreamFromFlash
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<BR>[Called By]<UL><LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[9e]"></a>dma_clear_flags</STRONG> (Thumb, 8 bytes, Stack size 8 bytes, dma.o(.text.dma_clear_flags))
@@ -2147,18 +2155,18 @@ Global Symbols
 <P><STRONG><a name="[ab]"></a>dma_get_remaining_count</STRONG> (Thumb, 8 bytes, Stack size 8 bytes, dma.o(.text.dma_get_remaining_count))
 <BR><BR>[Stack]<UL><LI>Max Depth = 8<LI>Call Chain = dma_get_remaining_count
 </UL>
-<BR>[Calls]<UL><LI><a href="#[f8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;DMA_GetCurrDataCounter
+<BR>[Calls]<UL><LI><a href="#[f9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;DMA_GetCurrDataCounter
 </UL>
 <BR>[Called By]<UL><LI><a href="#[a8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_Poll
 </UL>
 
-<P><STRONG><a name="[eb]"></a>dma_init</STRONG> (Thumb, 12 bytes, Stack size 8 bytes, dma.o(.text.dma_init))
+<P><STRONG><a name="[ec]"></a>dma_init</STRONG> (Thumb, 12 bytes, Stack size 8 bytes, dma.o(.text.dma_init))
 <BR><BR>[Stack]<UL><LI>Max Depth = 8<LI>Call Chain = dma_init
 </UL>
 <BR>[Calls]<UL><LI><a href="#[43]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_EnableAHBPeriphClk
 </UL>
-<BR>[Called By]<UL><LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
-<LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
+<BR>[Called By]<UL><LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
+<LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
 </UL>
 
 <P><STRONG><a name="[80]"></a>dma_prepare_transfer</STRONG> (Thumb, 108 bytes, Stack size 72 bytes, dma.o(.text.dma_prepare_transfer))
@@ -2166,8 +2174,8 @@ Global Symbols
 </UL>
 <BR>[Calls]<UL><LI><a href="#[84]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;DMA_ClearFlag
 <LI><a href="#[60]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;DMA_StructInit
-<LI><a href="#[fa]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;DMA_Init
-<LI><a href="#[f9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;DMA_DeInit
+<LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;DMA_Init
+<LI><a href="#[fa]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;DMA_DeInit
 </UL>
 <BR>[Called By]<UL><LI><a href="#[a4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;srpc_start_usart_dma
 <LI><a href="#[6c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_StreamFromFlash
@@ -2188,8 +2196,8 @@ Global Symbols
 <BR>[Calls]<UL><LI><a href="#[84]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;DMA_ClearFlag
 <LI><a href="#[81]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;DMA_EnableChannel
 <LI><a href="#[60]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;DMA_StructInit
-<LI><a href="#[fa]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;DMA_Init
-<LI><a href="#[f9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;DMA_DeInit
+<LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;DMA_Init
+<LI><a href="#[fa]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;DMA_DeInit
 </UL>
 <BR>[Called By]<UL><LI><a href="#[77]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI1_tx_dma_fill
 <LI><a href="#[7c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI1_tx_dma_mode
@@ -2207,86 +2215,87 @@ Global Symbols
 </UL>
 
 <P><STRONG><a name="[26]"></a>main</STRONG> (Thumb, 132 bytes, Stack size 8 bytes, main.o(.text.main))
-<BR><BR>[Stack]<UL><LI>Max Depth = 784<LI>Call Chain = main &rArr; mainScreen &rArr; SerialRPC_Poll &rArr; term_append_chunk &rArr; LCD_draw_string &rArr; LCD_draw_char &rArr; LCD_SetWindow &rArr; LCD_SendData_DMA &rArr; SPI1_tx_dma_mode &rArr; dma_start_transfer &rArr; DMA_Init
+<BR><BR>[Stack]<UL><LI>Max Depth = 776<LI>Call Chain = main &rArr; mainScreen &rArr; SerialRPC_Poll &rArr; term_append_chunk &rArr; LCD_draw_string &rArr; LCD_draw_char &rArr; LCD_SetWindow &rArr; LCD_SendData_DMA &rArr; SPI1_tx_dma_mode &rArr; dma_start_transfer &rArr; DMA_Init
 </UL>
 <BR>[Calls]<UL><LI><a href="#[85]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_animation
-<LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_ReadID
-<LI><a href="#[d3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;IWDG_Feed
-<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;IWDG_IsEnabled
-<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
-<LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
+<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_ReadID
+<LI><a href="#[d4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;IWDG_Feed
+<LI><a href="#[d3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;IWDG_IsEnabled
+<LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
 </UL>
 <BR>[Address Reference Count : 1]<UL><LI> entry9a.o(.ARM.Collect$$$$0000000B)
 </UL>
-<P><STRONG><a name="[fd]"></a>mainScreen</STRONG> (Thumb, 2216 bytes, Stack size 160 bytes, main.o(.text.mainScreen))
-<BR><BR>[Stack]<UL><LI>Max Depth = 776<LI>Call Chain = mainScreen &rArr; SerialRPC_Poll &rArr; term_append_chunk &rArr; LCD_draw_string &rArr; LCD_draw_char &rArr; LCD_SetWindow &rArr; LCD_SendData_DMA &rArr; SPI1_tx_dma_mode &rArr; dma_start_transfer &rArr; DMA_Init
+<P><STRONG><a name="[fe]"></a>mainScreen</STRONG> (Thumb, 2308 bytes, Stack size 152 bytes, main.o(.text.mainScreen))
+<BR><BR>[Stack]<UL><LI>Max Depth = 768<LI>Call Chain = mainScreen &rArr; SerialRPC_Poll &rArr; term_append_chunk &rArr; LCD_draw_string &rArr; LCD_draw_char &rArr; LCD_SetWindow &rArr; LCD_SendData_DMA &rArr; SPI1_tx_dma_mode &rArr; dma_start_transfer &rArr; DMA_Init
 </UL>
-<BR>[Calls]<UL><LI><a href="#[f1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__aeabi_idiv
+<BR>[Calls]<UL><LI><a href="#[f2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__aeabi_idiv
 <LI><a href="#[34]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__aeabi_uidivmod
 <LI><a href="#[b2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__2snprintf
-<LI><a href="#[dc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_GetTimeRemaining
-<LI><a href="#[10f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_WasPressedOnWakeup
+<LI><a href="#[dd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_GetTimeRemaining
+<LI><a href="#[110]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_WasPressedOnWakeup
 <LI><a href="#[74]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_FillRect
 <LI><a href="#[94]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;MosfetPWM_AllOff
-<LI><a href="#[e9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_IsSWDConnected
-<LI><a href="#[f0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_UpdateReadings
-<LI><a href="#[cf]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Update
+<LI><a href="#[ea]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_IsSWDConnected
+<LI><a href="#[f1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_UpdateReadings
+<LI><a href="#[d0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Update
 <LI><a href="#[73]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Gallery_Update
-<LI><a href="#[10e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_GetBrightnessPct
-<LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
-<LI><a href="#[dd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_HandleUltraLowPowerWake
-<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
-<LI><a href="#[c9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_ApplyOutputsOff
-<LI><a href="#[d0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_CheckTimeout
-<LI><a href="#[10d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_ClearWakeInterrupt
+<LI><a href="#[10f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_GetBrightnessPct
+<LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
+<LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_HandleUltraLowPowerWake
+<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnterUltraLowPower
+<LI><a href="#[c7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_ApplyOutputsOff
+<LI><a href="#[d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_CheckTimeout
+<LI><a href="#[10e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_ClearWakeInterrupt
 <LI><a href="#[5e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_SetPressedOnWakeup
-<LI><a href="#[ee]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_WakeUp
-<LI><a href="#[10c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_IsSleeping
-<LI><a href="#[10b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_IsWakeInterruptTriggered
-<LI><a href="#[10a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_GetGallerySleepSec
+<LI><a href="#[ef]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_WakeUp
+<LI><a href="#[10d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_IsSleeping
+<LI><a href="#[10c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_IsWakeInterruptTriggered
+<LI><a href="#[10b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_GetGallerySleepSec
 <LI><a href="#[69]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Gallery_Enter
 <LI><a href="#[71]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Gallery_Prev
 <LI><a href="#[72]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Gallery_TogglePause
-<LI><a href="#[ca]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Enter
-<LI><a href="#[d7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_IsActive
+<LI><a href="#[c8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Enter
+<LI><a href="#[d8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_IsActive
 <LI><a href="#[70]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Gallery_Next
 <LI><a href="#[c3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Adjust
-<LI><a href="#[109]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_ClearMultiClickCount
-<LI><a href="#[108]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_GetMultiClickCount
-<LI><a href="#[107]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_ClearAction
-<LI><a href="#[106]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Gallery_IsActive
+<LI><a href="#[10a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_ClearMultiClickCount
+<LI><a href="#[109]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_GetMultiClickCount
+<LI><a href="#[108]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_ClearAction
+<LI><a href="#[107]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Gallery_IsActive
 <LI><a href="#[ce]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_NextItem
-<LI><a href="#[105]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_GetLastAction
+<LI><a href="#[106]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_GetLastAction
 <LI><a href="#[6e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_draw_string
 <LI><a href="#[c1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_ToggleMode
 <LI><a href="#[50]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_GetPressDuration
 <LI><a href="#[5d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_IsPressed
 <LI><a href="#[a8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_Poll
-<LI><a href="#[104]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_GetMainSleepSec
+<LI><a href="#[105]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_GetMainSleepSec
 <LI><a href="#[c0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_TermClear
-<LI><a href="#[c6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnableTimeout
-<LI><a href="#[103]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_GetSerialSleepSec
-<LI><a href="#[cc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Exit
-<LI><a href="#[102]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_IsActive
+<LI><a href="#[ca]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_EnableTimeout
+<LI><a href="#[104]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_GetSerialSleepSec
+<LI><a href="#[c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Exit
+<LI><a href="#[103]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_IsActive
 <LI><a href="#[6f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Gallery_Exit
 <LI><a href="#[ba]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_ServiceAuto2Wire
-<LI><a href="#[101]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_IsBoot2WireEnabled
-<LI><a href="#[100]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_ServiceBootGuard
+<LI><a href="#[102]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_IsBoot2WireEnabled
+<LI><a href="#[101]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_ServiceBootGuard
 <LI><a href="#[bb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_ServiceOneWire
-<LI><a href="#[ff]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_IsOneWireEnabled
+<LI><a href="#[100]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_IsOneWireEnabled
+<LI><a href="#[cf]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_ServiceMicAuto
 <LI><a href="#[5f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_Update
 <LI><a href="#[52]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_GetTicks
 <LI><a href="#[b3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_ResetTimer
-<LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_SetDebugMode
+<LI><a href="#[ff]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_SetDebugMode
 <LI><a href="#[6d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_fill_screen
-<LI><a href="#[d3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;IWDG_Feed
-<LI><a href="#[d2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;IWDG_IsEnabled
-<LI><a href="#[f7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;displayFullPhotoChunked
+<LI><a href="#[d4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;IWDG_Feed
+<LI><a href="#[d3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;IWDG_IsEnabled
+<LI><a href="#[f8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;displayFullPhotoChunked
 <LI><a href="#[6c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_StreamFromFlash
 <LI><a href="#[9b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;PWM_SetDutyCycle
 <LI><a href="#[b0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetDateTime
-<LI><a href="#[111]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RTC_GetDate
-<LI><a href="#[110]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RTC_GetTime
+<LI><a href="#[112]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RTC_GetDate
+<LI><a href="#[111]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RTC_GetTime
 <LI><a href="#[5c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ReadInputDataBit
 </UL>
 <BR>[Called By]<UL><LI><a href="#[26]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;main
@@ -2295,8 +2304,8 @@ Global Symbols
 <P><STRONG><a name="[b1]"></a>rtcGetDateTime</STRONG> (Thumb, 98 bytes, Stack size 32 bytes, main.o(.text.rtcGetDateTime))
 <BR><BR>[Stack]<UL><LI>Max Depth = 48<LI>Call Chain = rtcGetDateTime &rArr; RTC_GetDate
 </UL>
-<BR>[Calls]<UL><LI><a href="#[111]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RTC_GetDate
-<LI><a href="#[110]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RTC_GetTime
+<BR>[Calls]<UL><LI><a href="#[112]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RTC_GetDate
+<LI><a href="#[111]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RTC_GetTime
 </UL>
 <BR>[Called By]<UL><LI><a href="#[a8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_Poll
 </UL>
@@ -2305,65 +2314,64 @@ Global Symbols
 <BR><BR>[Stack]<UL><LI>Max Depth = 128<LI>Call Chain = rtcSetDateTime &rArr; RTC_ConfigCalendar &rArr; __aeabi_uidiv
 </UL>
 <BR>[Calls]<UL><LI><a href="#[9d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RTC_ConfigCalendar
-<LI><a href="#[11a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RTC_EnableBypassShadow
-<LI><a href="#[119]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RTC_EnableWriteProtection
+<LI><a href="#[11b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RTC_EnableBypassShadow
+<LI><a href="#[11a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RTC_EnableWriteProtection
 <LI><a href="#[56]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_EnableAPB1PeriphClk
 </UL>
 <BR>[Called By]<UL><LI><a href="#[a8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_Poll
-<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
-<LI><a href="#[11b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetup
+<LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<LI><a href="#[11c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetup
 </UL>
 
-<P><STRONG><a name="[11b]"></a>rtcSetup</STRONG> (Thumb, 120 bytes, Stack size 32 bytes, main.o(.text.rtcSetup))
+<P><STRONG><a name="[11c]"></a>rtcSetup</STRONG> (Thumb, 120 bytes, Stack size 32 bytes, main.o(.text.rtcSetup))
 <BR><BR>[Stack]<UL><LI>Max Depth = 160<LI>Call Chain = rtcSetup &rArr; rtcSetDateTime &rArr; RTC_ConfigCalendar &rArr; __aeabi_uidiv
 </UL>
 <BR>[Calls]<UL><LI><a href="#[b0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetDateTime
-<LI><a href="#[11a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RTC_EnableBypassShadow
-<LI><a href="#[119]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RTC_EnableWriteProtection
+<LI><a href="#[11b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RTC_EnableBypassShadow
+<LI><a href="#[11a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RTC_EnableWriteProtection
 <LI><a href="#[56]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_EnableAPB1PeriphClk
-<LI><a href="#[11e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_EnableRtcClk
-<LI><a href="#[11c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_GetRTCClkSrc
-<LI><a href="#[11d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_ConfigRtcClk
-<LI><a href="#[e1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_EnableLsi
-<LI><a href="#[e2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_GetFlagStatus
+<LI><a href="#[11f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_EnableRtcClk
+<LI><a href="#[11d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_GetRTCClkSrc
+<LI><a href="#[11e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_ConfigRtcClk
+<LI><a href="#[e2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_EnableLsi
+<LI><a href="#[e3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_GetFlagStatus
 </UL>
-<BR>[Called By]<UL><LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
+<BR>[Called By]<UL><LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
 </UL>
 
-<P><STRONG><a name="[c4]"></a>sFLASH_EraseSector</STRONG> (Thumb, 200 bytes, Stack size 24 bytes, spi_flash.o(.text.sFLASH_EraseSector))
+<P><STRONG><a name="[cb]"></a>sFLASH_EraseSector</STRONG> (Thumb, 200 bytes, Stack size 24 bytes, spi_flash.o(.text.sFLASH_EraseSector))
 <BR><BR>[Stack]<UL><LI>Max Depth = 40<LI>Call Chain = sFLASH_EraseSector &rArr; sFLASH_WaitForWriteEnd
 </UL>
-<BR>[Calls]<UL><LI><a href="#[121]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WaitForWriteEnd
-<LI><a href="#[11f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WriteEnable
+<BR>[Calls]<UL><LI><a href="#[122]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WaitForWriteEnd
+<LI><a href="#[120]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WriteEnable
 <LI><a href="#[79]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_GetStatus
-<LI><a href="#[120]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_ReceiveData
+<LI><a href="#[121]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_ReceiveData
 <LI><a href="#[7a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_TransmitData
 <LI><a href="#[66]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ResetBits
 <LI><a href="#[68]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_SetBits
 </UL>
-<BR>[Called By]<UL><LI><a href="#[c3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Adjust
-<LI><a href="#[cc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Exit
+<BR>[Called By]<UL><LI><a href="#[c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Exit
 </UL>
 
-<P><STRONG><a name="[ec]"></a>sFLASH_Init</STRONG> (Thumb, 156 bytes, Stack size 56 bytes, spi_flash.o(.text.sFLASH_Init))
+<P><STRONG><a name="[ed]"></a>sFLASH_Init</STRONG> (Thumb, 156 bytes, Stack size 56 bytes, spi_flash.o(.text.sFLASH_Init))
 <BR><BR>[Stack]<UL><LI>Max Depth = 108<LI>Call Chain = sFLASH_Init &rArr; GPIO_InitPeripheral
 </UL>
 <BR>[Calls]<UL><LI><a href="#[44]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_EnableAPB2PeriphClk
 <LI><a href="#[a0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_Enable
-<LI><a href="#[122]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_Init
+<LI><a href="#[123]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_Init
 <LI><a href="#[68]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_SetBits
 <LI><a href="#[46]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_InitStruct
 <LI><a href="#[47]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_InitPeripheral
 </UL>
-<BR>[Called By]<UL><LI><a href="#[de]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
-<LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
+<BR>[Called By]<UL><LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_RestoreFullPower
+<LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;setup
 </UL>
 
 <P><STRONG><a name="[6a]"></a>sFLASH_ReadBuffer</STRONG> (Thumb, 244 bytes, Stack size 24 bytes, spi_flash.o(.text.sFLASH_ReadBuffer))
 <BR><BR>[Stack]<UL><LI>Max Depth = 24<LI>Call Chain = sFLASH_ReadBuffer
 </UL>
 <BR>[Calls]<UL><LI><a href="#[79]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_GetStatus
-<LI><a href="#[120]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_ReceiveData
+<LI><a href="#[121]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_ReceiveData
 <LI><a href="#[7a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_TransmitData
 <LI><a href="#[66]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ResetBits
 <LI><a href="#[68]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_SetBits
@@ -2373,11 +2381,11 @@ Global Symbols
 <LI><a href="#[cd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Init
 </UL>
 
-<P><STRONG><a name="[fc]"></a>sFLASH_ReadID</STRONG> (Thumb, 204 bytes, Stack size 24 bytes, spi_flash.o(.text.sFLASH_ReadID))
+<P><STRONG><a name="[fd]"></a>sFLASH_ReadID</STRONG> (Thumb, 204 bytes, Stack size 24 bytes, spi_flash.o(.text.sFLASH_ReadID))
 <BR><BR>[Stack]<UL><LI>Max Depth = 24<LI>Call Chain = sFLASH_ReadID
 </UL>
 <BR>[Calls]<UL><LI><a href="#[79]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_GetStatus
-<LI><a href="#[120]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_ReceiveData
+<LI><a href="#[121]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_ReceiveData
 <LI><a href="#[7a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_TransmitData
 <LI><a href="#[66]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ResetBits
 <LI><a href="#[68]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_SetBits
@@ -2389,60 +2397,59 @@ Global Symbols
 <BR><BR>[Stack]<UL><LI>Max Depth = 16<LI>Call Chain = sFLASH_StartReadSequence
 </UL>
 <BR>[Calls]<UL><LI><a href="#[79]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_GetStatus
-<LI><a href="#[120]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_ReceiveData
+<LI><a href="#[121]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_ReceiveData
 <LI><a href="#[7a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_TransmitData
 <LI><a href="#[66]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ResetBits
 </UL>
 <BR>[Called By]<UL><LI><a href="#[6c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_StreamFromFlash
 </UL>
 
-<P><STRONG><a name="[121]"></a>sFLASH_WaitForWriteEnd</STRONG> (Thumb, 108 bytes, Stack size 16 bytes, spi_flash.o(.text.sFLASH_WaitForWriteEnd))
+<P><STRONG><a name="[122]"></a>sFLASH_WaitForWriteEnd</STRONG> (Thumb, 108 bytes, Stack size 16 bytes, spi_flash.o(.text.sFLASH_WaitForWriteEnd))
 <BR><BR>[Stack]<UL><LI>Max Depth = 16<LI>Call Chain = sFLASH_WaitForWriteEnd
 </UL>
 <BR>[Calls]<UL><LI><a href="#[79]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_GetStatus
-<LI><a href="#[120]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_ReceiveData
+<LI><a href="#[121]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_ReceiveData
 <LI><a href="#[7a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_TransmitData
 <LI><a href="#[66]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ResetBits
 <LI><a href="#[68]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_SetBits
 </UL>
-<BR>[Called By]<UL><LI><a href="#[123]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WritePage
-<LI><a href="#[c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_EraseSector
+<BR>[Called By]<UL><LI><a href="#[124]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WritePage
+<LI><a href="#[cb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_EraseSector
 </UL>
 
-<P><STRONG><a name="[c5]"></a>sFLASH_WriteBuffer</STRONG> (Thumb, 156 bytes, Stack size 24 bytes, spi_flash.o(.text.sFLASH_WriteBuffer))
+<P><STRONG><a name="[cc]"></a>sFLASH_WriteBuffer</STRONG> (Thumb, 156 bytes, Stack size 24 bytes, spi_flash.o(.text.sFLASH_WriteBuffer))
 <BR><BR>[Stack]<UL><LI>Max Depth = 64<LI>Call Chain = sFLASH_WriteBuffer &rArr; sFLASH_WritePage &rArr; sFLASH_WaitForWriteEnd
 </UL>
-<BR>[Calls]<UL><LI><a href="#[123]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WritePage
+<BR>[Calls]<UL><LI><a href="#[124]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WritePage
 </UL>
-<BR>[Called By]<UL><LI><a href="#[c3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Adjust
-<LI><a href="#[cc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Exit
+<BR>[Called By]<UL><LI><a href="#[c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Exit
 </UL>
 
-<P><STRONG><a name="[11f]"></a>sFLASH_WriteEnable</STRONG> (Thumb, 68 bytes, Stack size 16 bytes, spi_flash.o(.text.sFLASH_WriteEnable))
+<P><STRONG><a name="[120]"></a>sFLASH_WriteEnable</STRONG> (Thumb, 68 bytes, Stack size 16 bytes, spi_flash.o(.text.sFLASH_WriteEnable))
 <BR><BR>[Stack]<UL><LI>Max Depth = 16<LI>Call Chain = sFLASH_WriteEnable
 </UL>
 <BR>[Calls]<UL><LI><a href="#[79]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_GetStatus
-<LI><a href="#[120]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_ReceiveData
+<LI><a href="#[121]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_ReceiveData
 <LI><a href="#[7a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_TransmitData
 <LI><a href="#[66]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ResetBits
 <LI><a href="#[68]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_SetBits
 </UL>
-<BR>[Called By]<UL><LI><a href="#[123]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WritePage
-<LI><a href="#[c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_EraseSector
+<BR>[Called By]<UL><LI><a href="#[124]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WritePage
+<LI><a href="#[cb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_EraseSector
 </UL>
 
-<P><STRONG><a name="[123]"></a>sFLASH_WritePage</STRONG> (Thumb, 252 bytes, Stack size 24 bytes, spi_flash.o(.text.sFLASH_WritePage))
+<P><STRONG><a name="[124]"></a>sFLASH_WritePage</STRONG> (Thumb, 252 bytes, Stack size 24 bytes, spi_flash.o(.text.sFLASH_WritePage))
 <BR><BR>[Stack]<UL><LI>Max Depth = 40<LI>Call Chain = sFLASH_WritePage &rArr; sFLASH_WaitForWriteEnd
 </UL>
-<BR>[Calls]<UL><LI><a href="#[121]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WaitForWriteEnd
-<LI><a href="#[11f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WriteEnable
+<BR>[Calls]<UL><LI><a href="#[122]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WaitForWriteEnd
+<LI><a href="#[120]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WriteEnable
 <LI><a href="#[79]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_GetStatus
-<LI><a href="#[120]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_ReceiveData
+<LI><a href="#[121]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_ReceiveData
 <LI><a href="#[7a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_TransmitData
 <LI><a href="#[66]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ResetBits
 <LI><a href="#[68]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_SetBits
 </UL>
-<BR>[Called By]<UL><LI><a href="#[c5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WriteBuffer
+<BR>[Called By]<UL><LI><a href="#[cc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_WriteBuffer
 </UL>
 
 <P><STRONG><a name="[8d]"></a>screen_Init</STRONG> (Thumb, 248 bytes, Stack size 16 bytes, nv3029.o(.text.screen_Init))
@@ -2455,21 +2462,21 @@ Global Symbols
 <BR>[Called By]<UL><LI><a href="#[8a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_init
 </UL>
 
-<P><STRONG><a name="[fb]"></a>setup</STRONG> (Thumb, 536 bytes, Stack size 64 bytes, main.o(.text.setup))
+<P><STRONG><a name="[fc]"></a>setup</STRONG> (Thumb, 536 bytes, Stack size 64 bytes, main.o(.text.setup))
 <BR><BR>[Stack]<UL><LI>Max Depth = 360<LI>Call Chain = setup &rArr; LCD_init &rArr; LCD_SetWindow &rArr; LCD_SendData_DMA &rArr; SPI1_tx_dma_mode &rArr; dma_start_transfer &rArr; DMA_Init
 </UL>
 <BR>[Calls]<UL><LI><a href="#[cd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Init
-<LI><a href="#[df]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_Init
+<LI><a href="#[e0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SleepWake_Init
 <LI><a href="#[55]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Button_Init
 <LI><a href="#[98]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;MosfetPWM_Init
 <LI><a href="#[9b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;PWM_SetDutyCycle
 <LI><a href="#[9a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;PWM_Init
 <LI><a href="#[8a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_init
-<LI><a href="#[ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_Init
+<LI><a href="#[ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sFLASH_Init
 <LI><a href="#[89]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_flash_dma_init
-<LI><a href="#[eb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;dma_init
-<LI><a href="#[ea]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_Init
-<LI><a href="#[11b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetup
+<LI><a href="#[ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;dma_init
+<LI><a href="#[eb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;VoltageMonitor_Init
+<LI><a href="#[11c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rtcSetup
 <LI><a href="#[44]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_EnableAPB2PeriphClk
 <LI><a href="#[66]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ResetBits
 <LI><a href="#[68]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_SetBits
@@ -2486,8 +2493,8 @@ Global Symbols
 <BR>[Calls]<UL><LI><a href="#[44]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_EnableAPB2PeriphClk
 <LI><a href="#[79]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_GetStatus
 <LI><a href="#[a0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_Enable
-<LI><a href="#[124]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_InitStruct
-<LI><a href="#[122]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_Init
+<LI><a href="#[125]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_InitStruct
+<LI><a href="#[123]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_Init
 <LI><a href="#[46]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_InitStruct
 <LI><a href="#[47]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_InitPeripheral
 </UL>
@@ -2499,18 +2506,18 @@ Global Symbols
 <LI><a href="#[8a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_init
 </UL>
 
-<P><STRONG><a name="[126]"></a>__0snprintf$8</STRONG> (Thumb, 50 bytes, Stack size 40 bytes, printf8.o(i.__0snprintf$8), UNUSED)
-<BR><BR>[Calls]<UL><LI><a href="#[127]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;_printf_core
+<P><STRONG><a name="[127]"></a>__0snprintf$8</STRONG> (Thumb, 50 bytes, Stack size 40 bytes, printf8.o(i.__0snprintf$8), UNUSED)
+<BR><BR>[Calls]<UL><LI><a href="#[128]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;_printf_core
 </UL>
 
-<P><STRONG><a name="[138]"></a>__1snprintf$8</STRONG> (Thumb, 0 bytes, Stack size 40 bytes, printf8.o(i.__0snprintf$8), UNUSED)
+<P><STRONG><a name="[139]"></a>__1snprintf$8</STRONG> (Thumb, 0 bytes, Stack size 40 bytes, printf8.o(i.__0snprintf$8), UNUSED)
 
 <P><STRONG><a name="[b2]"></a>__2snprintf</STRONG> (Thumb, 0 bytes, Stack size 40 bytes, printf8.o(i.__0snprintf$8))
 <BR><BR>[Stack]<UL><LI>Max Depth = 40<LI>Call Chain = __2snprintf
 </UL>
-<BR>[Called By]<UL><LI><a href="#[c8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;draw_row
+<BR>[Called By]<UL><LI><a href="#[c6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;draw_row
 <LI><a href="#[a8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_Poll
-<LI><a href="#[fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
+<LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mainScreen
 </UL>
 
 <P><STRONG><a name="[30]"></a>__aeabi_errno_addr</STRONG> (Thumb, 4 bytes, Stack size 0 bytes, errno.o(i.__aeabi_errno_addr))
@@ -2518,13 +2525,13 @@ Global Symbols
 <LI><a href="#[2f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;strtoul
 </UL>
 
-<P><STRONG><a name="[139]"></a>__rt_errno_addr</STRONG> (Thumb, 0 bytes, Stack size 0 bytes, errno.o(i.__aeabi_errno_addr), UNUSED)
+<P><STRONG><a name="[13a]"></a>__rt_errno_addr</STRONG> (Thumb, 0 bytes, Stack size 0 bytes, errno.o(i.__aeabi_errno_addr), UNUSED)
 
-<P><STRONG><a name="[13a]"></a>__scatterload_copy</STRONG> (Thumb, 14 bytes, Stack size unknown bytes, handlers.o(i.__scatterload_copy), UNUSED)
+<P><STRONG><a name="[13b]"></a>__scatterload_copy</STRONG> (Thumb, 14 bytes, Stack size unknown bytes, handlers.o(i.__scatterload_copy), UNUSED)
 
-<P><STRONG><a name="[13b]"></a>__scatterload_null</STRONG> (Thumb, 2 bytes, Stack size unknown bytes, handlers.o(i.__scatterload_null), UNUSED)
+<P><STRONG><a name="[13c]"></a>__scatterload_null</STRONG> (Thumb, 2 bytes, Stack size unknown bytes, handlers.o(i.__scatterload_null), UNUSED)
 
-<P><STRONG><a name="[13c]"></a>__scatterload_zeroinit</STRONG> (Thumb, 14 bytes, Stack size unknown bytes, handlers.o(i.__scatterload_zeroinit), UNUSED)
+<P><STRONG><a name="[13d]"></a>__scatterload_zeroinit</STRONG> (Thumb, 14 bytes, Stack size unknown bytes, handlers.o(i.__scatterload_zeroinit), UNUSED)
 <P>
 <H3>
 Local Symbols
@@ -2546,7 +2553,7 @@ Local Symbols
 <BR><BR>[Stack]<UL><LI>Max Depth = 8<LI>Call Chain = spi2_flush_rx_ovr
 </UL>
 <BR>[Calls]<UL><LI><a href="#[79]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_GetStatus
-<LI><a href="#[120]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_ReceiveData
+<LI><a href="#[121]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SPI_I2S_ReceiveData
 </UL>
 <BR>[Called By]<UL><LI><a href="#[6c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_StreamFromFlash
 </UL>
@@ -2555,11 +2562,11 @@ Local Symbols
 <BR><BR>[Stack]<UL><LI>Max Depth = 72<LI>Call Chain = adc_read_channel_trimmed &rArr; ADC_ConfigRegularChannel
 </UL>
 <BR>[Calls]<UL><LI><a href="#[40]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__aeabi_uidiv
-<LI><a href="#[f3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_ClearFlag
-<LI><a href="#[f5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_GetFlagStatus
-<LI><a href="#[f6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_GetDat
-<LI><a href="#[f2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_ConfigRegularChannel
-<LI><a href="#[f4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_EnableSoftwareStartConv
+<LI><a href="#[f4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_ClearFlag
+<LI><a href="#[f6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_GetFlagStatus
+<LI><a href="#[f7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_GetDat
+<LI><a href="#[f3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_ConfigRegularChannel
+<LI><a href="#[f5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_EnableSoftwareStartConv
 </UL>
 <BR>[Called By]<UL><LI><a href="#[4f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_ReadBatteryMv
 <LI><a href="#[4e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ADC_MeasureReadChannel
@@ -2572,8 +2579,8 @@ Local Symbols
 <BR>[Calls]<UL><LI><a href="#[80]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;dma_prepare_transfer
 <LI><a href="#[bd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;USART_EnableDMA
 <LI><a href="#[be]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;USART_Enable
-<LI><a href="#[125]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;USART_StructInit
-<LI><a href="#[ef]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;USART_Init
+<LI><a href="#[126]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;USART_StructInit
+<LI><a href="#[f0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;USART_Init
 <LI><a href="#[bf]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;USART_DeInit
 <LI><a href="#[7d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;DMA_RequestRemap
 <LI><a href="#[81]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;DMA_EnableChannel
@@ -2629,16 +2636,16 @@ Local Symbols
 <BR><BR>[Stack]<UL><LI>Max Depth = 156<LI>Call Chain = mosfet_init_single &rArr; GPIO_InitPeripheral
 </UL>
 <BR>[Calls]<UL><LI><a href="#[40]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__aeabi_uidiv
-<LI><a href="#[115]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_ConfigOc3Preload
-<LI><a href="#[117]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_ConfigOc1Preload
-<LI><a href="#[118]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_ConfigArPreload
-<LI><a href="#[112]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_ConfigPrescaler
+<LI><a href="#[116]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_ConfigOc3Preload
+<LI><a href="#[118]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_ConfigOc1Preload
+<LI><a href="#[119]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_ConfigArPreload
+<LI><a href="#[113]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_ConfigPrescaler
 <LI><a href="#[96]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_EnableCtrlPwmOutputs
 <LI><a href="#[57]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_Enable
-<LI><a href="#[113]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_InitOcStruct
+<LI><a href="#[114]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_InitOcStruct
 <LI><a href="#[58]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_InitTimBaseStruct
-<LI><a href="#[114]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_InitOc3
-<LI><a href="#[116]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_InitOc1
+<LI><a href="#[115]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_InitOc3
+<LI><a href="#[117]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_InitOc1
 <LI><a href="#[59]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_InitTimeBase
 <LI><a href="#[44]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;RCC_EnableAPB2PeriphClk
 <LI><a href="#[46]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_InitStruct
@@ -2655,7 +2662,7 @@ Local Symbols
 <LI><a href="#[99]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;mosfet_init_single
 <LI><a href="#[97]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_SetCmp3
 <LI><a href="#[95]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_SetCmp1
-<LI><a href="#[112]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_ConfigPrescaler
+<LI><a href="#[113]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_ConfigPrescaler
 <LI><a href="#[96]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TIM_EnableCtrlPwmOutputs
 </UL>
 <BR>[Called By]<UL><LI><a href="#[a6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_OnPwmCommand
@@ -2674,45 +2681,46 @@ Local Symbols
 <LI><a href="#[70]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Gallery_Next
 </UL>
 
-<P><STRONG><a name="[c8]"></a>draw_row</STRONG> (Thumb, 660 bytes, Stack size 64 bytes, settings.o(.text.draw_row))
+<P><STRONG><a name="[c6]"></a>draw_row</STRONG> (Thumb, 732 bytes, Stack size 64 bytes, settings.o(.text.draw_row))
 <BR><BR>[Stack]<UL><LI>Max Depth = 392<LI>Call Chain = draw_row &rArr; LCD_draw_string &rArr; LCD_draw_char &rArr; LCD_SetWindow &rArr; LCD_SendData_DMA &rArr; SPI1_tx_dma_mode &rArr; dma_start_transfer &rArr; DMA_Init
 </UL>
 <BR>[Calls]<UL><LI><a href="#[b2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__2snprintf
-<LI><a href="#[cb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_GetWireMode
+<LI><a href="#[c9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_GetWireMode
 <LI><a href="#[74]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_FillRect
 <LI><a href="#[6e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;LCD_draw_string
 </UL>
-<BR>[Called By]<UL><LI><a href="#[cf]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Update
-<LI><a href="#[ca]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Enter
+<BR>[Called By]<UL><LI><a href="#[d0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Update
+<LI><a href="#[c8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Enter
 <LI><a href="#[c3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Adjust
 <LI><a href="#[ce]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_NextItem
 </UL>
 
-<P><STRONG><a name="[c7]"></a>settings_apply_outputs</STRONG> (Thumb, 144 bytes, Stack size 24 bytes, settings.o(.text.settings_apply_outputs))
-<BR><BR>[Stack]<UL><LI>Max Depth = 236<LI>Call Chain = settings_apply_outputs &rArr; SerialRPC_OnPwmCommand &rArr; mosfet_apply_single &rArr; mosfet_init_single &rArr; GPIO_InitPeripheral
+<P><STRONG><a name="[c5]"></a>settings_apply_outputs</STRONG> (Thumb, 244 bytes, Stack size 32 bytes, settings.o(.text.settings_apply_outputs))
+<BR><BR>[Stack]<UL><LI>Max Depth = 244<LI>Call Chain = settings_apply_outputs &rArr; SerialRPC_OnPwmCommand &rArr; mosfet_apply_single &rArr; mosfet_init_single &rArr; GPIO_InitPeripheral
 </UL>
 <BR>[Calls]<UL><LI><a href="#[a6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SerialRPC_OnPwmCommand
 <LI><a href="#[94]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;MosfetPWM_AllOff
 <LI><a href="#[67]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_On
 <LI><a href="#[65]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_Off
+<LI><a href="#[5c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;GPIO_ReadInputDataBit
 </UL>
 <BR>[Called By]<UL><LI><a href="#[c3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Settings_Adjust
 </UL>
 
-<P><STRONG><a name="[127]"></a>_printf_core</STRONG> (Thumb, 1020 bytes, Stack size 104 bytes, printf8.o(i._printf_core), UNUSED)
+<P><STRONG><a name="[128]"></a>_printf_core</STRONG> (Thumb, 1020 bytes, Stack size 104 bytes, printf8.o(i._printf_core), UNUSED)
 <BR><BR>[Calls]<UL><LI><a href="#[35]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__aeabi_uldivmod
-<LI><a href="#[128]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;_printf_pre_padding
-<LI><a href="#[129]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;_printf_post_padding
+<LI><a href="#[129]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;_printf_pre_padding
+<LI><a href="#[12a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;_printf_post_padding
 </UL>
-<BR>[Called By]<UL><LI><a href="#[126]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__0snprintf$8
-</UL>
-
-<P><STRONG><a name="[129]"></a>_printf_post_padding</STRONG> (Thumb, 32 bytes, Stack size 24 bytes, printf8.o(i._printf_post_padding), UNUSED)
-<BR><BR>[Called By]<UL><LI><a href="#[127]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;_printf_core
+<BR>[Called By]<UL><LI><a href="#[127]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__0snprintf$8
 </UL>
 
-<P><STRONG><a name="[128]"></a>_printf_pre_padding</STRONG> (Thumb, 44 bytes, Stack size 40 bytes, printf8.o(i._printf_pre_padding), UNUSED)
-<BR><BR>[Called By]<UL><LI><a href="#[127]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;_printf_core
+<P><STRONG><a name="[12a]"></a>_printf_post_padding</STRONG> (Thumb, 32 bytes, Stack size 24 bytes, printf8.o(i._printf_post_padding), UNUSED)
+<BR><BR>[Called By]<UL><LI><a href="#[128]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;_printf_core
+</UL>
+
+<P><STRONG><a name="[129]"></a>_printf_pre_padding</STRONG> (Thumb, 44 bytes, Stack size 40 bytes, printf8.o(i._printf_pre_padding), UNUSED)
+<BR><BR>[Called By]<UL><LI><a href="#[128]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;_printf_core
 </UL>
 
 <P><STRONG><a name="[29]"></a>_snputc</STRONG> (Thumb, 22 bytes, Stack size 0 bytes, printf8.o(i._snputc))

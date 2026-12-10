@@ -1,6 +1,6 @@
 /**
  * @file settings.c
- * @brief Single-page 128x160 Settings UI with SPI Flash persistence & manual output/PWM control
+ * @brief Single-page 128x160 Settings UI with SPI Flash persistence & manual/MIC-auto output control
  */
 
 #include "settings.h"
@@ -15,6 +15,9 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifndef MIC_PIN
+  #define MIC_PIN           GPIOA, GPIO_PIN_3
+#endif
 #ifndef GPIO_PA4
   #define GPIO_PA4          GPIOA, GPIO_PIN_4
 #endif
@@ -37,7 +40,6 @@ static const uint16_t k_inf_glyph[5] = {
     0x038EU  /* .###...###. */
 };
 
-
 typedef enum {
     SET_BRIGHT = 0,
     SET_MAIN_SLEEP,
@@ -56,28 +58,31 @@ typedef enum {
 } SettingItem_t;
 
 typedef struct __attribute__((packed)) {
-    uint32_t magic;
-    uint16_t version;
-    uint8_t  bright_lvl;      /* 1..10 -> 10%..100% */
-    uint8_t  main_sleep_idx;  /* 0..9 */
-    uint8_t  gal_sleep_idx;   /* 0..9 */
-    uint8_t  ser_sleep_idx;   /* 0..9 = 10..60s, 10 = NEVER (infinity) */
-    uint8_t  onewire_en;      /* 0 or 1 */
-    uint8_t  tv1_pwm_lvl;     /* 1..10 -> 10%..100% */
-    uint8_t  tv2_pwm_lvl;     /* 1..10 -> 10%..100% */
-    uint8_t  pwm_freq_idx;    /* 0..5 */
-    uint8_t  boot_2wire_en;   /* offset 14: 0 = OFF, 1 = auto-start 2-wire UART after 3s boot */
-    uint8_t  reserved;        /* offset 15: 0 */
+    uint32_t magic;           /* offset 0..3:  SETTINGS_MAGIC ("SET1") */
+    uint16_t version;         /* offset 4..5:  SETTINGS_VERSION (1) */
+    uint8_t  bright_lvl;      /* offset 6:     1..10 -> 10%..100% */
+    uint8_t  main_sleep_idx;  /* offset 7:     0..9 */
+    uint8_t  gal_sleep_idx;   /* offset 8:     0..9 */
+    uint8_t  ser_sleep_idx;   /* offset 9:     0..9 = 10..60s, 10 = NEVER (infinity) */
+    uint8_t  onewire_en;      /* offset 10:    0 or 1 */
+    uint8_t  tv1_pwm_lvl;     /* offset 11:    1..10 -> 10%..100% */
+    uint8_t  tv2_pwm_lvl;     /* offset 12:    1..10 -> 10%..100% */
+    uint8_t  pwm_freq_idx;    /* offset 13:    0..5 */
+    uint8_t  boot_2wire_en;   /* offset 14:    0 = OFF, 1 = auto-start 2-wire UART after boot guard */
+    uint8_t  tv_auto_mask;    /* offset 15:    bit 0 = TV1 AUTO, bit 1 = TV2 AUTO */
 } SettingsPersist_t;
 
 static SettingsPersist_t s_cfg;
 static bool              s_active         = false;
 static uint8_t           s_cursor         = 0U;
-static bool              s_tv1_on         = false;
-static bool              s_tv2_on         = false;
 static bool              s_pa4_on         = false;
 static bool              s_chrg_pause     = false;
 static SerialWireMode_t  s_last_wire_mode = SRPC_WIRE_OFF;
+
+static TvOutMode_t       s_tv1_mode       = TV_MODE_OFF;
+static TvOutMode_t       s_tv2_mode       = TV_MODE_OFF;
+static bool              s_tv1_auto_live  = false;
+static bool              s_tv2_auto_live  = false;
 
 static void settings_load_defaults(void)
 {
@@ -92,29 +97,36 @@ static void settings_load_defaults(void)
     s_cfg.tv1_pwm_lvl    = 2U;  /* 20% */
     s_cfg.tv2_pwm_lvl    = 2U;  /* 20% */
     s_cfg.pwm_freq_idx   = 2U;  /* 1 kHz */
+    s_cfg.boot_2wire_en  = 0U;  /* OFF */
+    s_cfg.tv_auto_mask   = 0U;  /* Both OFF */
 }
 
 static void settings_apply_outputs(void)
 {
-    uint32_t freq = k_pwm_freq[s_cfg.pwm_freq_idx];
+    uint32_t freq     = k_pwm_freq[s_cfg.pwm_freq_idx];
+    bool     mic_high = (GPIO_ReadInputDataBit(MIC_PIN) == SET);
+    bool     tv1_act  = (s_tv1_mode == TV_MODE_ON) || ((s_tv1_mode == TV_MODE_AUTO) && mic_high);
+    bool     tv2_act  = (s_tv2_mode == TV_MODE_ON) || ((s_tv2_mode == TV_MODE_AUTO) && mic_high);
 
-    if (s_tv1_on) {
+    if (tv1_act) {
         SerialRPC_OnPwmCommand(1U, freq, (uint8_t)(s_cfg.tv1_pwm_lvl * 10U));
     } else {
         SerialRPC_OnPwmCommand(1U, freq, 0U);
     }
+    s_tv1_auto_live = (s_tv1_mode == TV_MODE_AUTO) && mic_high;
 
-    if (s_tv2_on) {
+    if (tv2_act) {
         SerialRPC_OnPwmCommand(2U, freq, (uint8_t)(s_cfg.tv2_pwm_lvl * 10U));
     } else {
         SerialRPC_OnPwmCommand(2U, freq, 0U);
     }
+    s_tv2_auto_live = (s_tv2_mode == TV_MODE_AUTO) && mic_high;
 
-    if (!s_tv1_on && !s_tv2_on) {
+    if (!tv1_act && !tv2_act) {
         MosfetPWM_AllOff();
     }
 
-    if (s_pa4_on) GPIO_On(GPIO_PA4);  else GPIO_Off(GPIO_PA4);
+    if (s_pa4_on)     GPIO_On(GPIO_PA4);        else GPIO_Off(GPIO_PA4);
     if (s_chrg_pause) GPIO_On(LP4086_ISET_PIN); else GPIO_Off(LP4086_ISET_PIN);
 }
 
@@ -133,7 +145,7 @@ static void draw_infinity_symbol(uint8_t x, uint8_t y, uint16_t fg, uint16_t bg)
 
 static void draw_row(uint8_t idx)
 {
-    static const char *k_names[SET_ITEM_COUNT] = {
+    static const char * const k_names[SET_ITEM_COUNT] = {
         "BRIGHT   :",
         "MAIN SLP :",
         "GAL SLP  :",
@@ -148,6 +160,8 @@ static void draw_row(uint8_t idx)
         "CHRG PAUS:",
         "SAVE&EXIT "
     };
+    static const char * const k_tv_labels[3] = { "OFF   ", "AUTO  ", "ON!   " };
+    static const uint16_t     k_tv_colors[3] = { COLOR_DARKGREY, COLOR_CYAN, COLOR_RED };
 
     uint16_t y   = (uint16_t)(11U + (idx * 10U));
     bool     sel = (idx == s_cursor);
@@ -190,15 +204,15 @@ static void draw_row(uint8_t idx)
         }
         break;
     case SET_TV1_EN:
-        snprintf(val, sizeof(val), s_tv1_on ? "ON!   " : "OFF   ");
-        vfg = s_tv1_on ? COLOR_RED : COLOR_DARKGREY;
+        snprintf(val, sizeof(val), "%s", k_tv_labels[(uint8_t)s_tv1_mode % 3U]);
+        vfg = k_tv_colors[(uint8_t)s_tv1_mode % 3U];
         break;
     case SET_TV1_PWM:
         snprintf(val, sizeof(val), "%3u%%  ", (unsigned int)(s_cfg.tv1_pwm_lvl * 10U));
         break;
     case SET_TV2_EN:
-        snprintf(val, sizeof(val), s_tv2_on ? "ON!   " : "OFF   ");
-        vfg = s_tv2_on ? COLOR_RED : COLOR_DARKGREY;
+        snprintf(val, sizeof(val), "%s", k_tv_labels[(uint8_t)s_tv2_mode % 3U]);
+        vfg = k_tv_colors[(uint8_t)s_tv2_mode % 3U];
         break;
     case SET_TV2_PWM:
         snprintf(val, sizeof(val), "%3u%%  ", (unsigned int)(s_cfg.tv2_pwm_lvl * 10U));
@@ -262,16 +276,24 @@ void Settings_Init(void)
         tmp.tv2_pwm_lvl >= 1U && tmp.tv2_pwm_lvl <= 10U &&
         tmp.pwm_freq_idx < 6U) {
         s_cfg = tmp;
+        if (s_cfg.boot_2wire_en > 1U) {
+            s_cfg.boot_2wire_en = 0U;
+        }
+        if (s_cfg.tv_auto_mask == 0xFFU) {
+            s_cfg.tv_auto_mask = 0U;
+        }
     } else {
         settings_load_defaults();
     }
 
-    /* Always boot with manual power outputs OFF */
-    s_tv1_on     = false;
-    s_tv2_on     = false;
-    s_pa4_on     = false;
-    s_chrg_pause = false;
-    s_active     = false;
+    /* Restore persisted AUTO modes; static ON and manual GPIOs always boot OFF */
+    s_tv1_mode      = (s_cfg.tv_auto_mask & 0x01U) ? TV_MODE_AUTO : TV_MODE_OFF;
+    s_tv2_mode      = (s_cfg.tv_auto_mask & 0x02U) ? TV_MODE_AUTO : TV_MODE_OFF;
+    s_tv1_auto_live = false;
+    s_tv2_auto_live = false;
+    s_pa4_on        = false;
+    s_chrg_pause    = false;
+    s_active        = false;
 
     PWM_SetDutyCycle(Settings_GetBrightnessPct());
     SleepWake_EnableTimeout(Settings_GetMainSleepSec());
@@ -279,8 +301,11 @@ void Settings_Init(void)
 
 void Settings_Save(void)
 {
+    s_cfg.tv_auto_mask = ((s_tv1_mode == TV_MODE_AUTO) ? 0x01U : 0x00U) |
+                         ((s_tv2_mode == TV_MODE_AUTO) ? 0x02U : 0x00U);
     s_cfg.magic   = SETTINGS_MAGIC;
     s_cfg.version = SETTINGS_VERSION;
+
     sFLASH_EraseSector(SETTINGS_FLASH_ADDR);
     sFLASH_WriteBuffer((uint8_t *)&s_cfg, SETTINGS_FLASH_ADDR, (uint16_t)sizeof(s_cfg));
 }
@@ -355,7 +380,7 @@ void Settings_Adjust(int8_t delta)
         break;
 
     case SET_TV1_EN:
-        s_tv1_on = (delta > 0);
+        s_tv1_mode = (TvOutMode_t)(((uint8_t)s_tv1_mode + ((delta > 0) ? 1U : 2U)) % 3U);
         settings_apply_outputs();
         break;
 
@@ -366,7 +391,7 @@ void Settings_Adjust(int8_t delta)
         break;
 
     case SET_TV2_EN:
-        s_tv2_on = (delta > 0);
+        s_tv2_mode = (TvOutMode_t)(((uint8_t)s_tv2_mode + ((delta > 0) ? 1U : 2U)) % 3U);
         settings_apply_outputs();
         break;
 
@@ -413,20 +438,66 @@ void Settings_Update(void)
     }
 }
 
+void Settings_ServiceMicAuto(bool low_batt_lockout)
+{
+    bool     mic_high = (GPIO_ReadInputDataBit(MIC_PIN) == SET);
+    bool     want_on  = mic_high && !low_batt_lockout;
+    uint32_t freq     = k_pwm_freq[s_cfg.pwm_freq_idx];
+    bool     turned_off_any = false;
+
+    if (s_tv1_mode == TV_MODE_AUTO) {
+        if (want_on && !s_tv1_auto_live) {
+            SerialRPC_OnPwmCommand(1U, freq, (uint8_t)(s_cfg.tv1_pwm_lvl * 10U));
+            s_tv1_auto_live = true;
+        } else if (!want_on && s_tv1_auto_live) {
+            SerialRPC_OnPwmCommand(1U, freq, 0U);
+            s_tv1_auto_live = false;
+            turned_off_any  = true;
+        }
+    } else if (s_tv1_auto_live) {
+        s_tv1_auto_live = false;
+    }
+
+    if (s_tv2_mode == TV_MODE_AUTO) {
+        if (want_on && !s_tv2_auto_live) {
+            SerialRPC_OnPwmCommand(2U, freq, (uint8_t)(s_cfg.tv2_pwm_lvl * 10U));
+            s_tv2_auto_live = true;
+        } else if (!want_on && s_tv2_auto_live) {
+            SerialRPC_OnPwmCommand(2U, freq, 0U);
+            s_tv2_auto_live = false;
+            turned_off_any  = true;
+        }
+    } else if (s_tv2_auto_live) {
+        s_tv2_auto_live = false;
+    }
+
+    if (turned_off_any &&
+        s_tv1_mode != TV_MODE_ON && !s_tv1_auto_live &&
+        s_tv2_mode != TV_MODE_ON && !s_tv2_auto_live) {
+        MosfetPWM_AllOff();
+    }
+}
+
 void Settings_ApplyOutputsOff(void)
 {
-    s_tv1_on     = false;
-    s_tv2_on     = false;
-    s_pa4_on     = false;
-    s_chrg_pause = false;
+    /* Keep AUTO armed across sleep; reset static ON! and manual GPIOs to OFF */
+    if (s_tv1_mode == TV_MODE_ON) s_tv1_mode = TV_MODE_OFF;
+    if (s_tv2_mode == TV_MODE_ON) s_tv2_mode = TV_MODE_OFF;
+    s_tv1_auto_live = false;
+    s_tv2_auto_live = false;
+    s_pa4_on        = false;
+    s_chrg_pause    = false;
+
     MosfetPWM_AllOff();
     GPIO_Off(GPIO_PA4);
     GPIO_Off(LP4086_ISET_PIN);
 }
 
-uint8_t  Settings_GetBrightnessPct(void)   { return (uint8_t)(s_cfg.bright_lvl * 10U); }
-uint16_t Settings_GetMainSleepSec(void)    { return k_sleep_sec[s_cfg.main_sleep_idx]; }
-uint16_t Settings_GetGallerySleepSec(void) { return k_sleep_sec[s_cfg.gal_sleep_idx]; }
-uint16_t Settings_GetSerialSleepSec(void)  { return (s_cfg.ser_sleep_idx >= 10U) ? 0U : k_sleep_sec[s_cfg.ser_sleep_idx]; }
-bool     Settings_IsOneWireEnabled(void)   { return (s_cfg.onewire_en != 0U); }
-bool     Settings_IsBoot2WireEnabled(void) { return (s_cfg.boot_2wire_en != 0U); }
+TvOutMode_t Settings_GetTv1Mode(void)        { return s_tv1_mode; }
+TvOutMode_t Settings_GetTv2Mode(void)        { return s_tv2_mode; }
+uint8_t     Settings_GetBrightnessPct(void)  { return (uint8_t)(s_cfg.bright_lvl * 10U); }
+uint16_t    Settings_GetMainSleepSec(void)   { return k_sleep_sec[s_cfg.main_sleep_idx]; }
+uint16_t    Settings_GetGallerySleepSec(void){ return k_sleep_sec[s_cfg.gal_sleep_idx]; }
+uint16_t    Settings_GetSerialSleepSec(void) { return (s_cfg.ser_sleep_idx >= 10U) ? 0U : k_sleep_sec[s_cfg.ser_sleep_idx]; }
+bool        Settings_IsOneWireEnabled(void)  { return (s_cfg.onewire_en != 0U); }
+bool        Settings_IsBoot2WireEnabled(void){ return (s_cfg.boot_2wire_en != 0U); }

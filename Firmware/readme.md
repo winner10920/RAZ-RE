@@ -13,7 +13,7 @@ Custom bare-metal C firmware for repurposing the **XD0011 / XD0011V5** disposabl
 | **Display** | **128 × 160** RGB565 IPS TFT (NV3029 / ST7735S-compatible; observed ID `333025-C00000`) on `SPI1` |
 | **Backlight** | Active-LOW PWM on `PA6` (`TIM3_CH1`, 20 kHz, PWM Mode 2) |
 | **Power Outputs** | Dual high-side MOSFETs on `PA5` (`TV1`) and `PB8` (`TV2`) (~25 mΩ $R_{DS(\text{on})}$) with 1:1 sense dividers (`PA1`, `PA2`) |
-| **Power / Charging** | 3.0 V system LDO (`VDD`), LP4086/LP4068 Li-ion charger (`PB0` `ISET`, `PB1` `CHRG`), switched LCD+Flash rail (`PB4`), low-voltage cutoff (`PA12`) |
+| **Power / Charging** | 3.0 V system LDO (`VDD`), LP4086/LP4068 Li-ion charger (`PB0` `ISET`, `PB1` `CHRG`), switched LCD+Flash rail (`PB4`), switched battery-sense divider enable (`PA12`) |
 | **Airflow / Pressure** | Directional capacitive differential-pressure switch on `PA3` (`MIC`, active-HIGH, `EXTI3`) |
 | **RTC** | Internal hardware RTC clocked from 30 kHz LSI (`99` / `299` prescalers = 1 Hz), stays running through `STOP` mode |
 | **Host Interface** | Shared SWD (`AF0`) / `USART1` (`AF4`, 115200 8N1) on `PA13`/`PA14` (USB-C `CC1`/`CC2` with onboard 5.1 kΩ pulldowns) |
@@ -60,7 +60,7 @@ Power-On / Reset
   ▼
 setup()
   ├─ Check PC15 (VPSW): if held LOW at boot, pause indefinitely for safe SWD recovery
-  ├─ Enable LCD+Flash rail (PB4 LOW) & LV Cutoff (PA12 HIGH); hold MOSFETs OFF
+  ├─ Enable LCD+Flash rail (PB4 LOW) & Batt Divider (`PA12` HIGH); hold MOSFETs OFF
   ├─ VoltageMonitor_Init()  ──► ADC clocks, calibration, VREFINT, Temp sensor
   ├─ dma_init() / LCD_flash_dma_init() / sFLASH_Init() / LCD_init()
   ├─ PWM_Init(20 kHz, 50%) & MosfetPWM_Init() (TIM8 PA5 & TIM1 PB8 at 0%)
@@ -116,7 +116,7 @@ main()
 | `PA9` | `AF0` (`SPI2_SCK`) | `FLASH_SCK` | `SPI2` Flash clock |
 | `PA10` | `AF0` (`SPI2_MISO`) | `FLASH_MISO` | `SPI2` Flash MISO |
 | `PA11` | `AF0` (`SPI2_MOSI`) | `FLASH_MOSI` | `SPI2` Flash MOSI |
-| `PA12` | Output PP (HIGH) | `LV_CUTOFF_EN` | Low-voltage cutoff enable (LOW in STOP) |
+| `PA12` | Output PP (HIGH) | `BATT_DIV_EN` *(legacy `lV_CUTOFF_EN`)* | Active-HIGH enable for the `PB2` (`BATT_V_DIV`) resistor divider (driven LOW in STOP to stop leakage) |
 | `PA13` | `AF0` → `AF4` | `SWDIO` / `USART1_RX` | SWD Data at boot → UART RX / 1-Wire CC1 (5.1 kΩ pulldown) |
 | `PA14` | `AF0` (`EXTI14`) → `AF4` | `SWCLK` / `USART1_TX` | SWD Clock / STOP wake → UART TX / 1-Wire CC2 (5.1 kΩ pulldown) |
 | `PA15` | Output PP (HIGH) | `LCD_CS` | `SPI1` LCD chip select (active-LOW) |
