@@ -177,10 +177,22 @@ static void draw_row(uint8_t idx)
         snprintf(val, sizeof(val), "%3u%%  ", (unsigned int)(s_cfg.bright_lvl * 10U));
         break;
     case SET_MAIN_SLEEP:
+        if (s_cfg.main_sleep_idx >= 10U) {
+            snprintf(val, sizeof(val), "      ");
+            draw_inf = true;
+            vfg = COLOR_GREEN;
+        } else {
         snprintf(val, sizeof(val), "%3us  ", (unsigned int)k_sleep_sec[s_cfg.main_sleep_idx]);
+        }
         break;
     case SET_GAL_SLEEP:
+        if (s_cfg.gal_sleep_idx >= 10U) {
+            snprintf(val, sizeof(val), "      ");
+            draw_inf = true;
+            vfg = COLOR_GREEN;
+        } else {
         snprintf(val, sizeof(val), "%3us  ", (unsigned int)k_sleep_sec[s_cfg.gal_sleep_idx]);
+        }
         break;
     case SET_ONEWIRE_EN:
         if (!s_cfg.onewire_en) {
@@ -358,12 +370,12 @@ void Settings_Adjust(int8_t delta)
         break;
 
     case SET_MAIN_SLEEP:
-        if (delta > 0 && s_cfg.main_sleep_idx < 9U) s_cfg.main_sleep_idx++;
+        if (delta > 0 && s_cfg.main_sleep_idx < 10U) s_cfg.main_sleep_idx++;
         else if (delta < 0 && s_cfg.main_sleep_idx > 0U) s_cfg.main_sleep_idx--;
         break;
 
     case SET_GAL_SLEEP:
-        if (delta > 0 && s_cfg.gal_sleep_idx < 9U) s_cfg.gal_sleep_idx++;
+        if (delta > 0 && s_cfg.gal_sleep_idx < 10U) s_cfg.gal_sleep_idx++;
         else if (delta < 0 && s_cfg.gal_sleep_idx > 0U) s_cfg.gal_sleep_idx--;
         break;
 
