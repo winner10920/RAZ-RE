@@ -292,7 +292,7 @@ interval:
   - interval: 5s
     then:
       - lambda: |-
-          if (n32_swd::remote_debugger_active || n32_swd::uart_mode_active) return;
+          if (n32_swd::remote_debugger_active || n32_swd::uart_mode_active || n32_swd::spi_loader_running) return;
 
           if (n32_swd::swd_connect_and_init_dap()) {
             id(n32_connected).publish_state(true);

@@ -1175,7 +1175,7 @@ async function flashItems(items) {
     await spiFinish();
     active = false;
     setProgress(100);
-    log(`FLASHED ${items.length} pattern(s) in ${((Date.now() - t0) / 1000).toFixed(1)}s! Rebooted — 10× click for Gallery Mode (1× click cycles).`);
+    log(`FLASHED ${items.length} pattern(s) in ${((Date.now() - t0) / 1000).toFixed(1)}s! Rebooted — 5× click for Gallery Mode (1× click cycles).`);
   } catch (e) {
     log(`Flash Error: ${e.message || e}`);
   } finally {
