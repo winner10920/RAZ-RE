@@ -1,6 +1,6 @@
-# RAZ-RE Custom Firmware (XD0011 Board Variant)
+# RAZ-RE Custom Firmware (`XD0011` Board Variant)
 
-Custom bare-metal C firmware for repurposing the **XD0011 / XD0011V5** disposable vape PCB as a compact, battery-powered display, sensor, RTC clock, media gallery, and dual-MOSFET PWM controller—supporting both a **SPI-staged serial self-updater** (works with any 3.3 V USB-TTL adapter) and a wireless **ESP32-C6 Wi-Fi SWD Programmer & Web Studio**.
+Custom bare-metal C firmware for repurposing the **`XD0011` / `XD0011V5`** disposable vape PCB as a compact, battery-powered display, telemetry monitor, RTC clock, media gallery, serial RPC terminal, and dual-MOSFET PWM controller—supporting both a **SPI-staged serial self-updater** (works with any 3.3 V USB-TTL adapter) and a wireless **ESP32-C6 Wi-Fi SWD Programmer & Web Studio**.
 
 ---
 
@@ -9,11 +9,11 @@ Custom bare-metal C firmware for repurposing the **XD0011 / XD0011V5** disposabl
 | Subsystem | Specification |
 | :--- | :--- |
 | **MCU** | Nations Tech **N32G031K8** (ARM Cortex-M0 @ 48 MHz PLL from HSI, 64 KB Flash, 8 KB SRAM) |
-| **External Flash** | **4 MB (32 Mbit)** SPI NOR Flash on `SPI2` (e.g., JEDEC `0xC46016` / W25Q / GD25Q / Puya variants) |
+| **External Flash** | **4 MB (32 Mbit)** SPI NOR Flash on `SPI2` (e.g., JEDEC `0xC46016` / `0x856016` / W25Q / GD25Q / Puya variants) |
 | **Display** | **128 × 160** RGB565 IPS TFT (NV3029 / ST7735S-compatible; observed ID `333025-C00000`) on `SPI1` |
 | **Backlight** | Active-LOW PWM on `PA6` (`TIM3_CH1`, 20 kHz, PWM Mode 2) |
 | **Power Outputs** | Dual high-side MOSFETs on `PA5` (`TV1`) and `PB8` (`TV2`) (~25 mΩ $R_{DS(\text{on})}$) with 1:1 sense dividers (`PA1`, `PA2`) |
-| **Power / Charging** | 3.0 V system LDO (`VDD`), LP4086/LP4068 Li-ion charger (`PB0` `ISET`, `PB1` `CHRG`), switched LCD+Flash rail (`PB4`), switched battery-sense divider enable (`PA12`) |
+| **Power / Charging** | 3.0 V system LDO (`VDD`), LP4086/LP4068 Li-ion charger (`PB0` `ISET`, `PB1` `CHRG`), switched LCD+Flash rail (`PB4`), switched battery-sense divider enable (`PA12` `BATT_DIV_EN`) |
 | **Airflow / Pressure** | Directional capacitive differential-pressure switch on `PA3` (`MIC`, active-HIGH, `EXTI3`) |
 | **RTC** | Internal hardware RTC clocked from 30 kHz LSI (`99` / `299` prescalers = 1 Hz), stays running through `STOP` mode |
 | **Host Interface** | Shared SWD (`AF0`) / `USART1` (`AF4`, 115200 8N1) on `PA13`/`PA14` (USB-C `CC1`/`CC2` with onboard 5.1 kΩ pulldowns) |
@@ -23,35 +23,37 @@ Custom bare-metal C firmware for repurposing the **XD0011 / XD0011V5** disposabl
 ## Current Feature Status
 
 * **Display, DMA Streaming & Gallery Mode (`nv3029.c`, `dma.c`, `gallery.c`)**
-  * Fast polled 16-bit `SPI1` text rendering (`5×8` font) for responsive dashboard, settings, and terminal UI.
-  * Non-overlapped 4 KB chunked DMA streaming (`SPI2` Flash → SRAM → `SPI1` LCD) with `SPI2` RX overrun flushing to eliminate pixel artifacts.
-  * SPI Flash **Gallery Mode** reads a custom Table of Contents (TOC) built by **RAZ Studio**, or falls back to the stock 4 MB backgrounds and 42-frame animations.
+  * Fast polled 8-bit `SPI1` text rendering (`5×8` font) for responsive dashboard, settings, and terminal UI.
+  * Non-overlapped **1 KB (`BUFFER_SIZE = 1024`)** chunked DMA streaming (`SPI2` Flash → SRAM → `SPI1` LCD) with `SPI2` RX overrun flushing to eliminate pixel artifacts.
+  * SPI Flash **Gallery Mode** reads a custom Table of Contents (`GRAZ` TOC at `0x3FE000`) built by **RAZ Studio** or **SLM Optics Lab**, or falls back to the stock 4 MB backgrounds and 42-frame animations.
 * **Single-Page On-Device Settings & Persistence (`settings.c`)**
   * All 13 settings fit on a single `128×160` screen without scrolling and save persistently to the final 4 KB SPI Flash sector (**`0x3FF000`**, 16-byte `SET1` struct).
-  * Controls brightness, Main/Gallery/Serial sleep timers (including **`∞` Never** in serial mode), 1-Wire/2-Wire serial boot options, and 3-state **`OFF` / `AUTO` / `ON!`** MOSFET output control (`AUTO` persists across sleep/reboots and fires `TV1`/`TV2` instantaneously while `PA3` `MIC` is HIGH).
+  * Controls brightness, **`MAIN` / `GAL` / `SER` sleep timers** (each supporting `10–60 s` or **`∞` Never**), 1-Wire/2-Wire serial boot options, and 3-state **`OFF` / `AUTO` / `ON!`** MOSFET output control (`AUTO` persists across sleep/reboots and fires `TV1`/`TV2` instantaneously while `PA3` `MIC` is HIGH).
 * **SPI-Staged Serial Self-Updater (`serial_boot.c`, `serial_flash.py`, `verify_sram_copier.py`)**
   * Allows reflashing internal 64 KB MCU Flash over a standard 2-wire 3.3 V USB-TTL adapter—no SWD debugger required.
   * Stages images (15 KB – 64 KB) into SPI Flash (`0x3E0000 – 0x3EFFFF`) using 512 B CRC16 Request/ACK framing (`57600 8N1` default, 60 s auto-reset, `≥ 3.40 V` battery guard), verifies SPI readback **CRC32 + vector table**, then executes a build-audited **336-byte position-independent SRAM copier** (`sram_spi_to_flash_copier`) to flash `0x08000000` and reboot.
+  * *SPI Flash layout note:* `0x3E0000–0x3EFFFF` leaves `0x3FE000` (`GRAZ` TOC) and `0x3FF000` (`SET1`) untouched, but overlaps the final 1–3 frames of stock `Boost_Puff_Anim` (up to `0x3FAA68` on `XD0011V5`) and stock `XD0011V9` theme icons (`0x3E4A68–0x3E5C68`).
 * **Hardware RTC & Live Time Sync (`main.c`, `serial_rpc.c`)**
   * Displays live `YYYY-MM-DD HH:MM:SS` on the main dashboard and persists across soft resets and `STOP` sleep.
   * Uses `RTC_DelayCmd = DISABLE` (preventing `n32g031_rtc.c` from resetting `TIM6` or clashing with `LPTIM`) and enables shadow bypass after calendar writes so `STOP`-mode wakes never stall reads.
   * Settable via Serial (`!TIME`) or live over SWD via the 16-byte `"RTCSYNC!"` SRAM mailbox (`g_rtc_sync`) without halting or rebooting.
 * **Smoothed Ratiometric Telemetry (`adc.c`, `voltage_monitor.c`)**
-  * Uses N32G031 StdPeriph `ADC` (`0x40020800`) with hardware self-calibration, 239.5-cycle sampling, channel-switch settling discards, an 18-sample trimmed mean (canceling 20 kHz backlight ripple), and Q3 EMA smoothing ($\alpha = 1/8$).
+  * Uses N32G031 StdPeriph `ADC` (`0x40020800`) with hardware self-calibration, 239.5-cycle sampling, 2 channel-switch settling discards, and an **18-sample trimmed mean** (drops min/max, averages 16 samples across >10 cycles of the 20 kHz backlight PWM).
   * Measures `VDD` and `VBAT` ratiometrically against the internal `1.20 V` `VREFINT`, plus `PA0`, `TV1`/`TV2` sense taps, and internal die temperature.
 * **Button Engine (`button.c`)**
-  * Polled **`TIM6`** (1 ms timebase, no IRQ) + `EXTI7` (`PA7`) for debounced press duration, short/long/very-long holds, and multi-click sequences (1–10+ clicks) with zero `LPTIM`/`TIM1`/`TIM8` conflicts.
+  * Polled **`TIM6`** (1 ms timebase, no IRQ) + `EXTI7` (`PA7`) for debounced press duration, short/long/very-long holds, and multi-click sequences (1–10 clicks) with zero `LPTIM`/`TIM1`/`TIM8` conflicts.
 * **Independent Dual-MOSFET PWM (`mosfet_pwm.c`)**
   * `PA5` (`TIM8_CH1`, `AF3`) and `PB8` (`TIM1_CH3`, `AF5`) run at independent frequencies (`10 Hz–100 kHz`) and glitch-free `0–100%` duty cycles.
 * **Multi-Mode Serial Terminal & `!` RPC Engine (`serial_rpc.c`)**
   * Dedicated `DMA_CH1` (circular RX) and `DMA_CH2` (TX) on `USART1` (`PA13`/`PA14`), isolated from LCD/Flash DMA (`DMA_CH3/4/5`).
   * Supports **2-Wire Normal Serial** (`PA13` RX / `PA14` TX) and **1-Wire Auto-Detect** on either USB-C CC line (`PA14` hardware `HDSEL` half-duplex or `PA13` DMA RX + cycle-accurate bit-bang TX).
-  * Includes a boot-time SWD guard window, `!SWD` release command, `!MAIN`/`!GALLERY`/`!BOOT` mode controls, and 7-second button toggle.
+  * Includes a boot-time SWD guard window (5 s for 2-Wire, 3 s for 1-Wire), `!SWD` release command, `!MAIN`/`!GALLERY`/`!BOOT` mode controls, and 7-second button toggle.
 * **Zero-Backfeed Sleep, Battery Protection & Watchdog (`sleep_wake.c`, `iwdg.c`)**
-  * Cuts the switched LCD+Flash rail (`PB4` HIGH) and battery-sense divider (`PA12` LOW) and drives SPI/LCD/analog/spare pins LOW before entering **STOP mode** (or Headless SWD-Ready light sleep when SWD is connected).
-  * **Tier 1 Low-Battery Saver (`≤ 5%`, exit `> 8%` or charging):** Disables manual & `AUTO` outputs, exits Gallery, dims backlight to `10%`, and shortens sleep timeout to `3 s`.
+  * Cuts the switched LCD+Flash rail (`PB4` HIGH/Hi-Z) and battery-sense divider (`PA12` LOW) and drives SPI/LCD/analog/spare pins LOW before entering **STOP mode** (or Headless SWD-Ready light sleep when SWD is connected).
+  * When `MAIN SLP` or `GAL SLP` is set to **`∞` Never** (`0U`), `SleepWake_CheckTimeout()` stays disabled (dashboard displays cyan `--`), while battery safety overrides remain active:
+  * **Tier 1 Low-Battery Saver (`≤ 5%`, exit `> 8%` or charging):** Disables manual & `AUTO` outputs, exits Gallery, dims backlight to `10%`, and overrides sleep timeout to `3 s`.
   * **Tier 2 Critical Cutoff (`< 3.10 V` unplugged):** Disables outputs, flashes `LOW BATT! / PLUG IN USB`, and forces `STOP` mode.
-  * `LPTIM` (`EXTI23`) wakes every 10 s to feed the optional 20 s `IWDG` (with `DBG_CTRL.IWDGSTP` freeze during SWD halts).
+  * `LPTIM` (`EXTI23`) wakes every 10 s to feed the optional 20 s `IWDG` (with `DBG_CTRL.IWDGSTP` freeze during SWD halts; `ENABLE_IWDG` defaults to `0` in `main.c`).
 
 ---
 
@@ -81,16 +83,16 @@ main()
   mainScreen() non-blocking loop:
    1. Feed IWDG, run Button_Update(), and service Settings_ServiceMicAuto(low_batt_mode):
         └─ Fires TV1/TV2 immediately while PA3 (MIC) is HIGH if set to AUTO (resets sleep timer)
-   2. Service SerialRPC_ServiceOneWire() + BootGuard / Auto2Wire (3–5 s SWD window):
+   2. Service SerialRPC_ServiceOneWire() + BootGuard / Auto2Wire (3 s 1-Wire / 5 s 2-Wire SWD window):
         ├─ Debugger attached / PA7 held / SWD locked ──► Keep PA13/PA14 in AF0 (SWD)
         └─ Serial active ──► Poll SerialRPC_Poll(): plain text -> 21×20 TFT, '!' -> RPC
             └─ If !BOOT pending ──► Launch SerialBoot_Run(baud) (SPI-staged updater, 60 s timeout)
    3. Handle button input:
         ├─ 7 s hold on PA7 ──► Toggle SWD Dashboard <-> USART1 Terminal
-        ├─ Main Screen: 5 clicks -> Gallery (saved timeout), 10 clicks -> Settings
+        ├─ Main Screen: 5 clicks -> Gallery (saved GAL SLP), 10 clicks -> Settings
         ├─ Gallery: 1x Next, 2x Pause/Resume, 3x Prev, Long -> Exit
         └─ Settings: Long -> Next row, 1x +/Next, 2x -/Prev, 3x/VLong -> Save & Exit, 10x -> Serial Flash Mode
-   4. Check SleepWake_CheckTimeout():
+   4. Check SleepWake_CheckTimeout() (disabled when active timeout == 0 / Never, unless Tier 1 low-batt):
         ├─ Shut off manual outputs (keeps TV AUTO armed) & exit Settings
         ├─ Power down LCD, Flash rail (PB4 HIGH), Batt Divider (PA12 LOW), ADC, SPI1/2, PWM
         └─ Enter STOP Mode (or SWD-safe light sleep); on PA3 MIC wake skip 1 s splash & fire AUTO immediately
@@ -121,7 +123,7 @@ main()
 | `PA9` | `AF0` (`SPI2_SCK`) | `FLASH_SCK` | `SPI2` Flash clock |
 | `PA10` | `AF0` (`SPI2_MISO`) | `FLASH_MISO` | `SPI2` Flash MISO |
 | `PA11` | `AF0` (`SPI2_MOSI`) | `FLASH_MOSI` | `SPI2` Flash MOSI |
-| `PA12` | Output PP (HIGH) | `BATT_DIV_EN` *(legacy `lV_CUTOFF_EN`)* | Active-HIGH enable for the `PB2` (`BATT_V_DIV`) resistor divider (driven LOW in STOP to stop leakage) |
+| `PA12` | Output PP (HIGH) | `BATT_DIV_EN` | Active-HIGH enable for Q5 (`PB2` `BATT_V_DIV` resistor divider; driven LOW in STOP) |
 | `PA13` | `AF0` → `AF4` | `SWDIO` / `USART1_RX` | SWD Data at boot → UART RX / 1-Wire CC1 (5.1 kΩ pulldown) |
 | `PA14` | `AF0` (`EXTI14`) → `AF4` | `SWCLK` / `USART1_TX` | SWD Clock / STOP wake → UART TX / 1-Wire CC2 (5.1 kΩ pulldown) |
 | `PA15` | Output PP (HIGH) | `LCD_CS` | `SPI1` LCD chip select (active-LOW) |
@@ -191,8 +193,8 @@ All on-device navigation uses the single tactile button (`PA7`).
 | Row | Label | Options / Default | Persisted? | Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | 1 | `BRIGHT` | 10% – 100% (10 levels; default `50%`) | Yes | Applies live to `PA6` backlight PWM |
-| 2 | `MAIN SLP` | 10 – 60 s (10 levels; default `10 s`) | Yes | Inactivity timeout on Main Dashboard |
-| 3 | `GAL SLP` | 10 – 60 s (10 levels; default `20 s`) | Yes | Inactivity timeout in Gallery Mode |
+| 2 | `MAIN SLP` | 10 – 60 s or **`∞`** Never (default `10 s`) | Yes | Inactivity timeout on Main Dashboard (Tier 1/2 low-batt still overrides) |
+| 3 | `GAL SLP` | 10 – 60 s or **`∞`** Never (default `20 s`) | Yes | Inactivity timeout in Gallery Mode (Tier 1/2 low-batt still overrides) |
 | 4 | `1W SERIAL` | `OFF` / `ON` (`SCN` / `A13` / `A14`; default `OFF`) | Yes | Auto-detects 1-Wire host on CC1 or CC2 |
 | 5 | `SER SLP` | 10 – 60 s or **`∞`** Never (default `∞`) | Yes | Sleep timeout while Serial/RPC is active |
 | 6 | `TV1 (PA5)` | `OFF` / `AUTO` / `ON!` | `AUTO` only | `AUTO` fires at `TV1 PWM` only while `PA3` (`MIC`) is HIGH; `ON!` resets to `OFF` on sleep/boot |
@@ -204,7 +206,7 @@ All on-device navigation uses the single tactile button (`PA7`).
 | 12 | `CHRG PAUS` | `OFF` / `ON` | No (boots OFF) | Drives `PB0` (`LP4086_ISET`) HIGH to pause charging |
 | 13 | `SAVE&EXIT` | `[1x]` Save & Exit / `[2x]` Discard & Exit | — | Erases & writes 16-byte `SET1` struct at `0x3FF000` |
 
-*Extended `SET1` fields:* Byte offset 14 (`boot_2wire_en`) enables automatic 2-Wire Normal Serial startup after the SWD boot guard (toggleable via `/settings`); byte offset 15 (`tv_auto_mask`) stores `TV1 AUTO` (bit 0) and `TV2 AUTO` (bit 1).
+*Extended `SET1` fields:* Byte offset 14 (`boot_2wire_en`) enables automatic 2-Wire Normal Serial startup after the 5 s SWD boot guard (toggleable via `/settings`); byte offset 15 (`tv_auto_mask`) stores `TV1 AUTO` (bit 0) and `TV2 AUTO` (bit 1).
 
 ---
 
@@ -218,7 +220,7 @@ All on-device navigation uses the single tactile button (`PA7`).
   * `GND` ↔ `GND` *(no external pull-ups required; keep `1W SERIAL` set to `OFF` on the vape)*
   * *Note:* Use **100 Ω** series resistors if sharing the lines with Fast SWD; **1 kΩ** is ideal for dedicated USB-TTL adapters to limit 3.3 V → 3.0 V ESD backfeed in `STOP` mode.
 * **1-Wire Auto-Detect Serial (`CC1` or `CC2`):**
-  * Both CC pins have onboard **5.1 kΩ pulldowns**. The vape auto-detects a 1-Wire host when **exclusively one** CC line idles HIGH (`PA13 ^ PA14`) for 150 ms after boot.
+  * Both CC pins have onboard **5.1 kΩ pulldowns**. The vape auto-detects a 1-Wire host when **exclusively one** CC line idles HIGH (`PA13 ^ PA14`) for 150 ms after the 3 s boot guard.
   * For reliable 1-Wire RX, keep 100 Ω series resistors and add a **1 kΩ pull-up to 3.3 V** on the active line (either via a switchable spare GPIO or fixed pull-up with the inactive line driven LOW), giving `~2.76 V` idle HIGH and `~0.30 V` LOW.
 
 ### `!` RPC Command Reference
@@ -254,7 +256,7 @@ Any line without a leading `!` prints directly to the 21×20 auto-scrolling TFT 
 Reflash the N32G031K8's internal 64 KB Flash over standard 2-wire UART (`PA13` RX / `PA14` TX) using any 3.3 V USB-TTL converter without needing an SWD probe.
 
 * **How to Enter:** Either **10× fast clicks while on the Settings page** (`57600 8N1`) or send **`!BOOT [baud]`** over Serial RPC. If no valid `HELLO` arrives within **60 seconds**, the board automatically resets back into normal firmware.
-* **Staging & Verification:** Uploads into external SPI Flash **`0x3E0000 – 0x3EFFFF`** (leaving `SET1` at `0x3FF000` untouched) using 512-byte CRC16 Request/ACK frames with an on-screen LCD progress bar. Before erasing internal Flash, the MCU reads back the entire staged SPI image to verify **CRC32**, **size (`15 KB – 64 KB`)**, and valid **Cortex-M0 Initial SP / Reset Vector**, then copies the 336-byte position-independent `sram_spi_to_flash_copier` into SRAM, programs `0x08000000`, and triggers `SYSRESETREQ`.
+* **Staging & Verification:** Uploads into external SPI Flash **`0x3E0000 – 0x3EFFFF`** (leaving `GRAZ` TOC at `0x3FE000` and `SET1` at `0x3FF000` untouched) using 512-byte CRC16 Request/ACK frames with an on-screen LCD progress bar. Before erasing internal Flash, the MCU reads back the entire staged SPI image to verify **CRC32**, **size (`15 KB – 64 KB`)**, and valid **Cortex-M0 Initial SP / Reset Vector**, then copies the 336-byte position-independent `sram_spi_to_flash_copier` into SRAM, programs `0x08000000`, and triggers `SYSRESETREQ`.
 * **Safety Guards:** Refuses entry below **`3.40 V`** when unplugged, shuts off all MOSFET/GPIO outputs, feeds `IWDG` continuously, and is statically verified on every build by `Tools/flash_tools/verify_sram_copier.py` to guarantee zero hidden Flash calls or `.rodata` pointers.
 
 ### Host Upload Command (`Tools/flash_tools/serial_flash.py`)
@@ -268,90 +270,24 @@ python3 Tools/flash_tools/serial_flash.py /dev/ttyACM0 \
 
 ---
 
-## ESP32-C6 Wi-Fi SWD Programmer (`n32_swd_bridge.h`)
+## Companion ESP32-C6 Wi-Fi SWD Programmer (`Tools/esp32/`)
 
-The companion ESPHome firmware (`n32-swd-bridge.yaml` + `n32_swd_bridge.h`) turns an **ESP32-C6** (or C3) into a wireless SWD debug probe, 4 MB SPI Flash programmer, multi-mode UART bridge, and local web studio—allowing full remote flashing, asset editing, settings management, and serial testing over Wi-Fi or SSH/HA tunnels.
+The companion ESPHome firmware ([Tools/esp32/README.md](../Tools/esp32/README.md)) turns a **XIAO ESP32-C6** into a wireless SWD debug probe, 4 MB SPI Flash programmer, multi-mode UART bridge, and local web studio on port **`8080`**:
 
-### Network Services & Default Pins
-
-| Interface | Port / Pins | Purpose |
-| :--- | :--- | :--- |
-| **Web UI & REST API** | TCP **`8080`** | Hosts `/`, `/studio`, `/settings`, memory/flash dumpers, and JSON/binary APIs |
-| **Binary SWD RPC** | TCP **`3336`** | High-speed binary protocol for `Tools/flash_tools/myFlasher.py` |
-| **OpenOCD Bitbang** | TCP **`3335`** | Standard OpenOCD `remote_bitbang` server for GDB/CLI debugging |
-| **SWD / Serial Lines** | `SWCLK` (default `GPIO6`), `SWDIO` (default `GPIO7`), `NRST` (`GPIO4`, optional) | Wired through **100 Ω series resistors** to USB-C `CC2` (`PA14`) and `CC1` (`PA13`) |
-
-> **Android Chrome / Browser Note:** Always open the web interfaces directly at **`http://<esp-ip>:8080`** (same-origin) rather than from a local file or HTTPS origin to avoid Chrome CORS and Private Network Access (PNA) blocks.
-
-### Built-In Webpages
-
-1. **Main Flasher & Dumper — `http://<esp-ip>:8080/`**
-   * **Internal 64 KB MCU Flash & 8 KB SRAM:** One-click full backups (`/dump_flash.bin`, `/dump_sram.bin`, or custom hex range) and unlock → mass erase → flash for `ReFlasher.bin`.
-   * **External 4 MB SPI Flash (Zero-Mod 156 B SRAM Loader):** Injects a 156-byte ARMv6-M Thumb-1 SPI driver into target SRAM (`0x20000000`) to probe JEDEC ID (auto-detecting swapped MISO/MOSI), download the full 4 MB NOR image (`/dump_spiflash.bin`), or stream `.bin` uploads in resilient 16 KB batches with automatic SWD resync and screen wake lock.
-   * **SWD Controls & Diagnostics:** Toggle **Slow (`~500 kHz`) / Fast (`~1.7 MHz`)** SWD speed, **Halt CPU (+auto-feed IWDG)**, **Run**, **Unlock FMC**, **Reset**, and **Run SWD Diagnostics** (reads `DPIDR`, `DP_STAT`, `DHCSR`, `FLASH_OPT`, `RESET_VEC`, and `IWDG_STS`).
-   * **Quick UART RPC & `!SWD` Recovery:** Send quick commands (`!PING`, `!STAT`, `!CLR`, `!PWM OFF`) or click **`!SWD → Recover SWD`**.
-
-2. **RAZ Image & Animation Studio — `http://<esp-ip>:8080/studio`**
-   * **Visual Asset Patching:** Inspect SPI Flash assets with a visual thumbnail picker and export existing sprites/frames directly as PNGs.
-   * **Direct-Slot RMW Flashing:** Replace individual images or animations in place via read-modify-write sector patching—no need to re-upload a full 4 MB binary for small edits.
-   * **Gallery Playlist Builder:** Assemble custom still images and multi-frame animations into the SPI Flash Gallery TOC while preserving the `0x3E0000` updater staging slot and `0x3FF000` `SET1` settings sector.
-
-3. **RAZ Settings & Serial Console — `http://<esp-ip>:8080/settings`**
-   * **Bridge Mode Switcher:** Switch the ESP32-C6 pins between **`SWD`**, **`Normal Serial`**, **`1-Wire CC1`**, and **`1-Wire CC2`** (kept in sync with Home Assistant).
-   * **One-Click Remote Serial Test:** Automatically writes the vape's `SET1` boot flag (`0x3FF000`), reboots the vape, switches the bridge to the selected serial mode, waits for the SWD boot guard, and sends `!PING`.
-   * **Vape Flash Settings (`0x3FF000`):** **Read From Vape** decodes the current `SET1` struct into form controls; **Write & Reboot Vape** saves updated brightness, sleep timers, PWM defaults, `TV1`/`TV2` MIC-Auto masks, and 1-Wire/2-Wire boot flags.
-   * **One-Click `Sync Time Now`:** Reads your browser's local clock and pushes it to the vape live—either over **SWD** (scanning SRAM for `"RTCSYNC!"` without rebooting) or via **`!TIME`** when in a serial mode.
-   * **Local Serial Console:** Quick RPC chips (`!PING`, `!STAT`, `!TIME`, `!MAIN`, `!GALLERY`, `!WAKE`, `!CLR`, `!BL 50`, `!SWD`), custom command input, and live reply polling.
-
-### Home Assistant Integration
-
-The ESPHome node exposes a minimal set of HA entities without polluting Home Assistant with device-specific registers:
-* **`select.<node>_bridge_mode`**: Switch between `SWD`, `Normal Serial`, `1-Wire Serial (CC1)`, and `1-Wire Serial (CC2)`.
-* **`esphome.<node>_send_serial`**: Action accepting `message` (string); works across 2-Wire and 1-Wire CC1/CC2 (with automatic TX→RX turnaround).
-* **`text_sensor.<node>_last_serial_reply`**: Displays the most recent ASCII reply line from the vape.
-* **`esphome.raz_serial_rx` Event**: Fires losslessly on every received line (`event.data.line` and `event.data.mode`) for automations or AppDaemon telemetry parsers.
-
-### Useful REST Endpoints (CLI / SSH Automation)
-
-```bash
-ESP="http://<esp-ip>:8080"
-
-# Check SWD connection, DPIDR, reset vector, and debug status
-curl -s "$ESP/api/diag"
-
-# Switch bridge mode: swd | normal | cc1 | cc2 | swd_force (900 ms CC float-release)
-curl -s -X POST "$ESP/api/bridge_mode?mode=normal"
-
-# Send a serial RPC command (use single quotes in bash so '!' isn't expanded)
-curl -s -X POST -d '!STAT' "$ESP/api/serial_send"
-
-# Sync RTC time (works in both SWD and Serial modes)
-curl -s -X POST "$ESP/api/rtc_sync?y=26&mo=12&d=24&h=12&mi=30&s=0&wd=4"
-
-# Halt CPU (stretches & auto-feeds IWDG) or resume execution
-curl -s -X POST "$ESP/api/halt"
-curl -s -X POST "$ESP/api/go"
-```
-
-### Remote Lockout Recovery
-
-If the vape is left in UART or 1-Wire mode and SWD reports `CONN=0`:
-1. **Standard release:** Switch to `Normal Serial` (or `1-Wire CC2`) and send `!SWD` twice, or call `POST /api/bridge_mode?mode=swd_force` (sends `!SWD` and floats both CC pins for 900 ms to trip the 600 ms unplug escape).
-2. **Beat rapid 1-Wire re-latch (remote SSH one-liner):** Send `!SWD`, switch to `SWD`, and immediately `/api/halt` before the 150 ms auto-detect timer fires:
-   ```bash
-   ESP="http://<esp-ip>:8080"; curl -s -X POST "$ESP/api/bridge_mode?mode=cc2"; curl -s -X POST -d '!SWD' "$ESP/api/serial_send"; curl -s -X POST "$ESP/api/bridge_mode?mode=swd"; curl -s -X POST "$ESP/api/halt"; curl -s "$ESP/api/diag"
-   ```
-3. **Physical fallback:** Hold `PA7` (Button) or `PC15` (`VPSW`) LOW during power-on/reset to pause in `AF0` SWD indefinitely.
+* **`/`** — Internal 64 KB MCU Flash & 8 KB SRAM backups/flashing, 156 B zero-mod SRAM SPI loader, SWD speed toggle & diagnostics.
+* **`/studio`** — Visual SPI Flash asset picker, PNG export, direct-slot RMW patching, and `GRAZ` Gallery playlist builder (preserves `0x3FF000` `SET1` settings sector).
+* **`/optics`** — SLM Optics & Hologram Lab (Gerchberg-Saxton CGH + optical masks/gratings with far-field simulation and ~1.5 s direct flash).
+* **`/settings`** — Bridge mode switcher (`SWD` / `Normal Serial` / `1-Wire CC1` / `1-Wire CC2`), `0x3FF000` `SET1` editor (including `∞` Never sleep & `TV1`/`TV2` MIC-Auto), one-click RTC sync, and local serial console (`!PING`, `!STAT`, `!TIME`, `!MAIN`, `!GALLERY`, `!WAKE`, `!CLR`, `!BL 50`, `!SWD`).
+* **Binary RPC (`3336`) & OpenOCD (`3335`):** Supports `Tools/flash_tools/myFlasherC6.py` and `openocd -f Tools/esp32/n32g031_wifi.cfg`.
 
 ---
 
 ## Building & Flashing
 
-* **Toolchain:** CMSIS-Toolbox (`cbuild` / `raz-build` / Arm Keil Studio for VS Code) with Arm Compiler 6 (`armclang`), `NSING::N32G031_DFP@1.0.5`, and MicroLIB (`Firmware/keil-mdk/MDK-ARM/ReFlasher.cproject.yml`).
-* **Required Sources:** Ensure `n32g031_rtc.c`, `src/settings.c`, and `src/serial_boot.c` are included in `ReFlasher.cproject.yml`, with `output: type: [elf, bin]` generating `out/ReFlasher/RAZ/ReFlasher.bin` and `ReFlasher.axf`.
-* **Automated SRAM Copier Audit:** `raz-build` automatically runs `Tools/flash_tools/verify_sram_copier.py` on `ReFlasher.axf` after every build to confirm `sram_spi_to_flash_copier` (`336 B / 512 B max`) contains zero internal Flash calls or `.rodata` pointers.
-* **Memory Footprint:** Current build uses **~36.0 KB / 64 KB** Flash and **~5.08 KB / 8 KB** SRAM.
+* **Toolchain:** CMSIS-Toolbox (`cbuild` / Arm Keil Studio for VS Code) with Arm Compiler 6 (`armclang`), `NSING::N32G031_DFP@1.0.5`, and MicroLIB ([ReFlasher.cproject.yml](keil-mdk/MDK-ARM/ReFlasher.cproject.yml)).
+* **Build Script:** Run `./Firmware/build.sh` from anywhere in the repo (resolves paths via `BASH_SOURCE`, supports overriding `VCPKG_ROOT` via environment variable). Outputs `elf`, `bin`, and `hex` to `Firmware/keil-mdk/MDK-ARM/out/ReFlasher/RAZ/` and automatically audits `sram_spi_to_flash_copier` (`336 B / 512 B max`) via `Tools/flash_tools/verify_sram_copier.py`.
+* **Verified Memory Footprint:** **`36.70 KB / 64 KB`** Flash (`37,584 B`: `Code=34938, RO=2574, RW=72`) and **`5.09 KB / 8 KB`** SRAM (`5,216 B`: `RW=72, ZI=5144`).
 * **Flashing MCU Firmware (`0x08000000`):**
   * **Over USB-TTL Serial:** Trigger `SERIAL FLASH MODE` (10× clicks on Settings or `!BOOT`) and run `Tools/flash_tools/serial_flash.py`.
-  * **Over Wi-Fi SWD:** Upload `ReFlasher.bin` via **`http://<esp-ip>:8080/`**, `Tools/flash_tools/myFlasher.py` (port `3336`), or J-Link/OpenOCD (port `3335`).
-* **Flashing ESP32-C6 Programmer:** Compile and OTA-update via ESPHome (`esphome run /config/esphome/n32-swd-bridge.yaml`), ensuring `raz_studio_html.h`, `raz_settings_html.h`, and `n32_swd_bridge.h` are listed under `esphome: includes:`.
+  * **Over Wi-Fi SWD:** Upload `ReFlasher.bin` via **`http://<esp-ip>:8080/`**, `Tools/flash_tools/myFlasherC6.py` (port `3336`), or OpenOCD/J-Link (port `3335`).
+* **Vendor Documentation:** Full N32G031 datasheets, User Manual, Errata, and SDK examples are in `Firmware/Libraries/N32G031xx_V2.2 (2).0/`; flash controller register details are in [flash_registers.md](flash_registers.md).
