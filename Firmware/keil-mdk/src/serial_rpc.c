@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "main.h"
+#include "serial_boot.h"
 
 #ifndef GPIO_AF4_USART1
   #define GPIO_AF4_USART1       ((uint8_t)0x04U)
@@ -82,6 +83,28 @@ static uint8_t          s_term_head               = 0U;
 static uint8_t          s_term_count              = 0U;
 static uint16_t         s_term_fg                 = COLOR_GREEN;
 static uint16_t         s_term_bg                 = COLOR_BLACK;
+
+static bool     s_main_screen_mode  = false;
+static uint32_t s_pending_boot_baud = 0UL;
+
+__attribute__((weak))
+bool SerialRPC_OnModeCommand(SerialRpcScreenMode_t mode)
+{
+    (void)mode;
+    return false;
+}
+
+bool SerialRPC_IsMainScreenMode(void)
+{
+    return s_usart_active && s_main_screen_mode;
+}
+
+uint32_t SerialRPC_TakePendingBootBaud(void)
+{
+    uint32_t baud = s_pending_boot_baud;
+    s_pending_boot_baud = 0UL;
+    return baud;
+}
 
 __attribute__((weak))
 bool SerialRPC_OnPwmCommand(uint8_t ch, uint32_t freq_hz, uint8_t duty_pct)
@@ -247,6 +270,8 @@ void SerialRPC_SendString(const char *str)
 static void srpc_start_usart_dma(uint32_t baudrate, SerialWireMode_t mode)
 {
     USART_InitType usart_init;
+    s_main_screen_mode  = false;
+    s_pending_boot_baud = 0UL;
 
     if (baudrate == 0UL)
     {
@@ -391,6 +416,9 @@ void SerialRPC_OnWakeFromSleep(void)
 
 static void srpc_release_internal(bool lock_swd)
 {
+s_main_screen_mode  = false;
+s_pending_boot_baud = 0UL;
+
     if (s_usart_active)
     {
         SerialRPC_WaitTxDone();
@@ -629,6 +657,11 @@ static void term_set_hw_scroll(uint16_t y_offset)
 
 void SerialRPC_TermClear(uint16_t bg_color)
 {
+if (s_main_screen_mode) {
+    s_main_screen_mode = false;
+}
+SerialRPC_OnModeCommand(SRPC_MODE_TERM);
+
     s_term_bg    = bg_color;
     s_term_head  = 0U;
     s_term_count = 0U;
@@ -683,6 +716,11 @@ static void term_append_chunk(const char *text, size_t len)
 
 void SerialRPC_TermPrintLine(const char *line)
 {
+if (s_main_screen_mode) {
+    s_main_screen_mode = false;
+}
+SerialRPC_OnModeCommand(SRPC_MODE_TERM);
+
     if (line == NULL) return;
     size_t len = strlen(line);
     if (len == 0U) { term_append_chunk("", 0U); return; }
@@ -747,6 +785,7 @@ static void handle_rpc_line(const char *cmd_line)
         SerialRPC_TermSetColors((uint16_t)fg, (uint16_t)bg);
         SerialRPC_SendString("OK\r\n");
     } else if (strcmp(verb, "RECT") == 0) {
+s_main_screen_mode = false; SerialRPC_OnModeCommand(SRPC_MODE_TERM);
         uint32_t x, y, w, h, col;
         if (!parse_u32(&p, &x, 0) || !parse_u32(&p, &y, 0) ||
             !parse_u32(&p, &w, 0) || !parse_u32(&p, &h, 0) ||
@@ -754,6 +793,7 @@ static void handle_rpc_line(const char *cmd_line)
         LCD_FillRect((uint8_t)x, (uint8_t)y, (uint8_t)w, (uint8_t)h, (uint16_t)col);
         SerialRPC_SendString("OK\r\n");
     } else if (strcmp(verb, "TXT") == 0) {
+s_main_screen_mode = false; SerialRPC_OnModeCommand(SRPC_MODE_TERM);
         uint32_t x, y, scale, fg, bg;
         if (!parse_u32(&p, &x, 0) || !parse_u32(&p, &y, 0) ||
             !parse_u32(&p, &scale, 0) || !parse_u32(&p, &fg, 16) ||
@@ -762,6 +802,7 @@ static void handle_rpc_line(const char *cmd_line)
         LCD_draw_string((uint16_t)x, (uint16_t)y, p, (uint16_t)fg, (uint16_t)bg, (uint8_t)scale);
         SerialRPC_SendString("OK\r\n");
     } else if (strcmp(verb, "IMG") == 0) {
+s_main_screen_mode = false; SerialRPC_OnModeCommand(SRPC_MODE_TERM);
         uint32_t x, y, w, h, addr;
         if (!parse_u32(&p, &x, 0) || !parse_u32(&p, &y, 0) ||
             !parse_u32(&p, &w, 0) || !parse_u32(&p, &h, 0) ||
@@ -831,6 +872,34 @@ static void handle_rpc_line(const char *cmd_line)
                  (unsigned int)rh, (unsigned int)rmi, (unsigned int)rs);
         SerialRPC_SendString(resp);
 
+    } else if (strcmp(verb, "MAIN") == 0) {
+        s_main_screen_mode = true;
+        bool ok = SerialRPC_OnModeCommand(SRPC_MODE_MAIN);
+        SerialRPC_SendString(ok ? "OK MAIN\r\n" : "ERR MAIN\r\n");
+    } else if (strcmp(verb, "GALLERY") == 0) {
+        s_main_screen_mode = false;
+        bool ok = SerialRPC_OnModeCommand(SRPC_MODE_GALLERY);
+        SerialRPC_SendString(ok ? "OK GALLERY\r\n" : "ERR GALLERY\r\n");
+    } else if (strcmp(verb, "BOOT") == 0) {
+        uint32_t baud = SBOOT_DEFAULT_BAUD;
+        p = skip_spaces(p);
+        if (*p != '\0') {
+            if (!parse_u32(&p, &baud, 10) || baud < 9600UL || baud > 115200UL) {
+                SerialRPC_SendString("ERR BAUD\r\n");
+                return;
+            }
+        }
+        bool is_charging = (GPIO_ReadInputDataBit(GPIOB, GPIO_PIN_1) == RESET);
+        if (!is_charging && g_voltage_readings.batt_mv < SBOOT_MIN_BATT_MV) {
+            SerialRPC_SendString("ERR LOWBATT\r\n");
+            return;
+        }
+        char resp[32];
+        snprintf(resp, sizeof(resp), "OK BOOT %lu\r\n", (unsigned long)baud);
+        SerialRPC_SendString(resp);
+        SerialRPC_WaitTxDone();
+        s_main_screen_mode  = false;
+        s_pending_boot_baud = baud;
 
     }else if (strcmp(verb, "SWD") == 0) {
         SerialRPC_SendString("OK SWD\r\n");
@@ -892,6 +961,10 @@ bool SerialRPC_Poll(void)
             got_valid_data = true;
 
             if (s_line_buf[0] == '!') handle_rpc_line(s_line_buf);
+if (s_pending_boot_baud != 0UL) {
+    break;
+}
+
             else                      SerialRPC_TermPrintLine(s_line_buf);
         }
         else if (b >= 0x20U && b <= 0x7EU)

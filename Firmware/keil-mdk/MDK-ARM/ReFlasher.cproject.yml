@@ -106,4 +106,5 @@ project:
         - file: ../src/mosfet_pwm.c
         - file: ../src/gallery.c
         - file: ../src/settings.c
+        - file: ../src/serial_boot.c
 

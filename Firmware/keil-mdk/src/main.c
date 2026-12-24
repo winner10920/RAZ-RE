@@ -56,6 +56,7 @@
 #include "mosfet_pwm.h"
 #include "gallery.h"
 #include "settings.h"
+#include "serial_boot.h"
 
 /* Set from debugger to switch modes:
  *   1 = mainScreen() (live ADC/status display + USART1 RPC terminal)
@@ -286,6 +287,32 @@ void setup(void)
 
 }
 
+
+bool SerialRPC_OnModeCommand(SerialRpcScreenMode_t mode)
+{
+    if (mode == SRPC_MODE_TERM) {
+        if (Settings_IsActive()) Settings_Exit(false);
+        if (Gallery_IsActive())  Gallery_Exit();
+        return true;
+    }
+    if (mode == SRPC_MODE_MAIN) {
+        if (Settings_IsActive()) Settings_Exit(false);
+        if (Gallery_IsActive())  Gallery_Exit();
+        LCD_fill_screen(COLOR_BLACK);
+        SleepWake_ResetTimer();
+        return true;
+    }
+    if (mode == SRPC_MODE_GALLERY) {
+        if (Settings_IsActive()) Settings_Exit(false);
+        if (!Gallery_IsActive()) {
+            Gallery_Enter();
+        }
+        SleepWake_ResetTimer();
+        return Gallery_IsActive();
+    }
+    return false;
+}
+
 /**
  * @brief Main application screen loop
  * Handles button input, multi-click, USART1 RPC/terminal, sleep/wake, and live telemetry.
@@ -345,6 +372,13 @@ bool rpc_active = rpc_ow || rpc_2w;
          if (SerialRPC_Poll()) {
              SleepWake_ResetTimer();
          }
+uint32_t boot_baud = SerialRPC_TakePendingBootBaud();
+if (boot_baud != 0UL) {
+    if (Settings_IsActive()) Settings_Exit(false);
+    if (Gallery_IsActive())  Gallery_Exit();
+    SerialBoot_Run(boot_baud);
+}
+
      }
 
 
@@ -417,10 +451,18 @@ bool rpc_active = rpc_ow || rpc_2w;
          SleepWake_ResetTimer();
          Button_ClearMultiClickCount();
 
-         if (Settings_IsActive()) {
-             if (clicks == 1U)      Settings_Adjust(+1);
-             else if (clicks == 2U) Settings_Adjust(-1);
-             else if (clicks >= 3U) Settings_Exit(true);
+
+if (Settings_IsActive()) {
+    if (clicks >= 10U) {
+        Settings_Exit(false);
+        SerialBoot_Run(SBOOT_DEFAULT_BAUD);
+    } else if (clicks == 1U) {
+        Settings_Adjust(+1);
+    } else if (clicks == 2U) {
+        Settings_Adjust(-1);
+    } else if (clicks >= 3U) {
+        Settings_Exit(true);
+    }
          } else if (Gallery_IsActive()) {
              if (clicks == 1U)      Gallery_Next();
              else if (clicks == 2U) Gallery_TogglePause();
@@ -540,7 +582,8 @@ if (g_rtc_sync.apply_flag == 1U) {
                    g_rtc_sync.weekday);
 }
 
-	if (!SerialRPC_IsActive() && !Gallery_IsActive() && !Settings_IsActive()) {
+		if ((!SerialRPC_IsActive() || SerialRPC_IsMainScreenMode()) && !Gallery_IsActive() && !Settings_IsActive()){
+
                 uint8_t  button_cur_state = GPIO_ReadInputDataBit(BUTTON_PIN);
                 uint32_t press_duration   = Button_GetPressDuration();
                 bool     micInput         = (GPIO_ReadInputDataBit(MIC_PIN) == SET);

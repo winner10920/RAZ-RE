@@ -172,6 +172,8 @@ build:
           category: sourceC
         - file: ../../../../src/settings.c
           category: sourceC
+        - file: ../../../../src/serial_boot.c
+          category: sourceC
   licenses:
     - license: <unknown>
       packs:

@@ -50,6 +50,16 @@ typedef enum {
     SRPC_WIRE_1W_PA14
 } SerialWireMode_t;
 
+typedef enum {
+    SRPC_MODE_TERM    = 0U, /* Terminal / raw graphics own LCD             */
+    SRPC_MODE_MAIN    = 1U, /* Live telemetry dashboard while UART active  */
+    SRPC_MODE_GALLERY = 2U  /* SPI Flash Gallery mode while UART active    */
+} SerialRpcScreenMode_t;
+
+bool     SerialRPC_OnModeCommand(SerialRpcScreenMode_t mode);
+bool     SerialRPC_IsMainScreenMode(void);
+uint32_t SerialRPC_TakePendingBootBaud(void);
+
 
 void             SerialRPC_InitOneWire(uint32_t baudrate, bool use_pa14);
 bool             SerialRPC_ServiceOneWire(uint32_t baudrate, bool enable);
