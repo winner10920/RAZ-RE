@@ -282,7 +282,7 @@ void Settings_Init(void)
 
     if (tmp.magic == SETTINGS_MAGIC && tmp.version == SETTINGS_VERSION &&
         tmp.bright_lvl >= 1U && tmp.bright_lvl <= 10U &&
-        tmp.main_sleep_idx < 10U && tmp.gal_sleep_idx < 10U &&
+        tmp.main_sleep_idx <= 10U && tmp.gal_sleep_idx <= 10U &&
         tmp.ser_sleep_idx <= 10U && tmp.onewire_en <= 1U &&
         tmp.tv1_pwm_lvl >= 1U && tmp.tv1_pwm_lvl <= 10U &&
         tmp.tv2_pwm_lvl >= 1U && tmp.tv2_pwm_lvl <= 10U &&
@@ -508,8 +508,8 @@ void Settings_ApplyOutputsOff(void)
 TvOutMode_t Settings_GetTv1Mode(void)        { return s_tv1_mode; }
 TvOutMode_t Settings_GetTv2Mode(void)        { return s_tv2_mode; }
 uint8_t     Settings_GetBrightnessPct(void)  { return (uint8_t)(s_cfg.bright_lvl * 10U); }
-uint16_t    Settings_GetMainSleepSec(void)   { return k_sleep_sec[s_cfg.main_sleep_idx]; }
-uint16_t    Settings_GetGallerySleepSec(void){ return k_sleep_sec[s_cfg.gal_sleep_idx]; }
+uint16_t    Settings_GetMainSleepSec(void)   { return (s_cfg.main_sleep_idx >= 10U) ? 0U : k_sleep_sec[s_cfg.main_sleep_idx]; }
+uint16_t    Settings_GetGallerySleepSec(void){ return (s_cfg.gal_sleep_idx >= 10U) ? 0U : k_sleep_sec[s_cfg.gal_sleep_idx]; }
 uint16_t    Settings_GetSerialSleepSec(void) { return (s_cfg.ser_sleep_idx >= 10U) ? 0U : k_sleep_sec[s_cfg.ser_sleep_idx]; }
 bool        Settings_IsOneWireEnabled(void)  { return (s_cfg.onewire_en != 0U); }
 bool        Settings_IsBoot2WireEnabled(void){ return (s_cfg.boot_2wire_en != 0U); }

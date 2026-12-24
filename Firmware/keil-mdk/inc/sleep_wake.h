@@ -74,6 +74,11 @@ void SleepWake_WakeUp(void);
 uint32_t SleepWake_GetTimeRemaining(void);
 
 /**
+ * @brief Check whether automatic inactivity timeout is currently enabled (timeout_sec > 0)
+ */
+bool SleepWake_IsTimeoutEnabled(void);
+
+/**
  * @brief Configure EXTI3 (MIC) and EXTI7 (BUTTON) with AFIO mapping
  */
 void SleepWake_InitExternalInterrupts(void);

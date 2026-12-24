@@ -95,8 +95,8 @@ static const char RAZ_STUDIO_HTML[] = R"studio_eof(
       <button class="warn" id="btnFlashFull" onclick="flashWorkingBin(false)" disabled>Flash Full .bin &rarr; Vape</button>
     </div>
     <label class="chk-row">
-      <input type="checkbox" id="chkPreservePuff" checked>
-      Preserve target vape's puff counter sector (0x3FF000) during Full Flash
+      <input type="checkbox" id="chkPreserveSettings" checked>
+      Preserve target vape's SET1 settings sector (0x3FF000) during Full Flash
     </label>
     <div class="bar-bg"><div id="progBar" class="bar-fill"></div></div>
   </div>
@@ -261,8 +261,8 @@ static const char RAZ_STUDIO_HTML[] = R"studio_eof(
 <script>
 const FLASH_SIZE       = 4 * 1024 * 1024;
 const SECTOR_SIZE      = 4096;
-const GALLERY_TOC_ADDR = 0x3FE000;
-const PUFF_SECTOR_ADDR = 0x3FF000;
+const GALLERY_TOC_ADDR     = 0x3FE000;
+const SETTINGS_SECTOR_ADDR = 0x3FF000;
 const GALLERY_MAGIC    = 0x5A415247; // "GRAZ"
 
 function mkRange(idPre, namePre, startAddr, count, step, w, h, group, frames = 1) {
@@ -975,7 +975,7 @@ async function detectConnectedVape() {
 
 async function flashWorkingBin(dirtyOnly) {
   if (!workingFlash) return;
-  const preservePuff = document.getElementById('chkPreservePuff').checked;
+  const preserveSettings = document.getElementById('chkPreserveSettings').checked;
   const b1 = document.getElementById('btnFlashDirty');
   const b2 = document.getElementById('btnFlashFull');
   b1.disabled = b2.disabled = true;
@@ -998,7 +998,7 @@ async function flashWorkingBin(dirtyOnly) {
     if (dirtyOnly) {
       sectors = Array.from(dirtySectors).sort((a, b) => a - b);
     } else {
-      const limit = preservePuff ? PUFF_SECTOR_ADDR : FLASH_SIZE;
+      const limit = preserveSettings ? SETTINGS_SECTOR_ADDR : FLASH_SIZE;
       for (let addr = 0; addr < limit; addr += SECTOR_SIZE) {
         if (!isSectorErasedFF(workingFlash, addr)) sectors.push(addr);
       }

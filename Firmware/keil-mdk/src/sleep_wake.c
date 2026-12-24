@@ -451,6 +451,11 @@ uint32_t SleepWake_GetTimeRemaining(void)
     return (timeout_ms - elapsed_ms + 999UL) / 1000UL;
 }
 
+bool SleepWake_IsTimeoutEnabled(void)
+{
+    return (g_timeout_sec > 0U);
+}
+
 bool SleepWake_IsSleeping(void)
 {
     return g_is_sleeping;

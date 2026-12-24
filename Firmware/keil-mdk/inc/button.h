@@ -1,8 +1,8 @@
 /**
  * @file button.h
- * @brief Debounced button timing, live hold detection, and multi-click handler using TIM1
+ * @brief Debounced button timing, live hold detection, and multi-click handler using TIM6
  *
- * Combines 1ms TIM1 hardware timestamping with stock-firmware-style press/release
+ * Combines 1ms TIM6 polled hardware timestamping with stock-firmware-style press/release
  * debouncing, live latched hold thresholds, and a multi-click window:
  * - Short press      : released between BUTTON_DEBOUNCE_MS and BUTTON_SHORT_PRESS_MS
  * - Long press       : fires live once held >= BUTTON_LONG_PRESS_MS
@@ -40,13 +40,12 @@ typedef enum {
  * Adjust BUTTON_LONG_PRESS_MS / BUTTON_VERY_LONG_PRESS_MS as desired;
  * no dead zone exists even if BUTTON_SHORT_PRESS_MS < BUTTON_LONG_PRESS_MS.
  */
-#define BUTTON_TIMER_CLK_HZ          48000000UL  /* TIM1 APB2 clock (48 MHz) */
 #define BUTTON_DEBOUNCE_MS           30U         /* Press & release settle time (ms) */
 #define BUTTON_SHORT_PRESS_MS        500U        /* Max duration for a short press (ms) */
 #define BUTTON_LONG_PRESS_MS         500U        /* Hold time to trigger LONG_PRESS live (ms) */
 #define BUTTON_VERY_LONG_PRESS_MS    5000U       /* Hold time to trigger VERY_LONG_PRESS live (ms) */
 #define BUTTON_MULTICLICK_WINDOW_MS  500U        /* Max gap between clicks in a multi-click (ms) */
-#define BUTTON_MULTICLICK_MAX        10U          /* Auto-finalize multi-click at 5 clicks (stock FW) */
+#define BUTTON_MULTICLICK_MAX        10U         /* Auto-finalize multi-click at 10 clicks */
 
 /**
  * @brief Button handler state structure
@@ -69,7 +68,7 @@ typedef struct {
 } ButtonHandler_t;
 
 /**
- * @brief Initialize TIM1 (1ms free-running counter) and button state machine
+ * @brief Initialize TIM6 (1ms polled free-running counter) and button state machine
  */
 void Button_Init(void);
 
@@ -115,7 +114,7 @@ void Button_SetPressedOnWakeup(void);
 void Button_ClearPressedOnWakeup(void);
 
 /**
- * @brief Get finalized multi-click count (0 if none ready, 1..5 once window expires)
+ * @brief Get finalized multi-click count (0 if none ready, 1..10 once window expires)
  */
 uint8_t Button_GetMultiClickCount(void);
 
@@ -125,7 +124,7 @@ uint8_t Button_GetMultiClickCount(void);
 void Button_ClearMultiClickCount(void);
 
 /**
- * @brief Get monotonic 32-bit millisecond tick count derived from TIM1
+ * @brief Get monotonic 32-bit millisecond tick count derived from TIM6
  */
 uint32_t Button_GetTicks(void);
 

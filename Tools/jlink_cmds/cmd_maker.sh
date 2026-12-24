@@ -8,7 +8,7 @@ echo Connect > $CMDNAME.cmd.jlink
 #echo 'WRITE4 40022004 45670123' >> $CMDNAME.cmd.jlink 
 #echo 'WRITE4 40022004 CDEF89AB' >> $CMDNAME.cmd.jlink
 #echo 'MEM32 40022010 1' >> $CMDNAME.cmd.jlink
-#echo 'WRITE4 400022010 4' >> $CMDNAME.cmd.jlink
+#echo 'WRITE4 40022010 4' >> $CMDNAME.cmd.jlink
 #echo 'WRITE4 40022010 44' >> $CMDNAME.cmd.jlink
 #echo 'WRITE4 40022010 210' >> $CMDNAME.cmd.jlink
 echo "SaveBin RAZ-RE/Firmware/$BOARDNAME.BIN 0 FFFF" >> $CMDNAME.cmd.jlink

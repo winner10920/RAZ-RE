@@ -960,12 +960,14 @@ bool SerialRPC_Poll(void)
             s_garbage_cnt  = 0U;
             got_valid_data = true;
 
-            if (s_line_buf[0] == '!') handle_rpc_line(s_line_buf);
-if (s_pending_boot_baud != 0UL) {
-    break;
-}
-
-            else                      SerialRPC_TermPrintLine(s_line_buf);
+            if (s_line_buf[0] == '!') {
+                handle_rpc_line(s_line_buf);
+                if (s_pending_boot_baud != 0UL) {
+                    break;
+                }
+            } else {
+                SerialRPC_TermPrintLine(s_line_buf);
+            }
         }
         else if (b >= 0x20U && b <= 0x7EU)
         {

@@ -1,7 +1,6 @@
 #define DEBUG_SLEEP           0   /* Keep 0 for battery STOP mode; SWD auto-detection stays active */
 #define USE_ULTRA_LOW_POWER   1   /* 1 = zero-backfeed STOP/SWD-light sleep, 0 = display-off light sleep */
 #define ENABLE_IWDG           0   /* Set to 1 for standalone 20s watchdog (auto-fed by LPTIM in STOP) */
-#define MODEL                 XD0011
 
 /* Note: TV1_PIN (PA5) and TV2_PIN (PB8) are defined in voltage_monitor.h */
 #define TV1_VOLTAGE_SENSE_PIN GPIOA, GPIO_PIN_1
@@ -14,7 +13,7 @@
 #define FLASH_SCLK_PIN        GPIOA, GPIO_PIN_9
 #define FLASH_MISO_PIN        GPIOA, GPIO_PIN_10
 #define FLASH_MOSI_PIN        GPIOA, GPIO_PIN_11
-#define lV_CUTOFF_EN          GPIOA, GPIO_PIN_12
+#define BATT_DIV_EN           GPIOA, GPIO_PIN_12
 #define LCD_SPI_CS_PIN        GPIOA, GPIO_PIN_15
 
 #define LP4086_ISET_PIN       GPIOB, GPIO_PIN_0
@@ -29,9 +28,6 @@
 #define FSLP_PIN              GPIOC, GPIO_PIN_14
 #define VPSW_PIN              GPIOC, GPIO_PIN_15
 
-
-#define NORMAL_SLEEP_TIMEOUT_SEC   10U
-#define NORMAL_BACKLIGHT_PCT       50U
 
 #define LOW_BATT_ENTER_PCT         5U
 #define LOW_BATT_EXIT_PCT          8U     /* Hysteresis band */
@@ -64,9 +60,6 @@
  */
 volatile uint8_t mainran = 1;
 
-/* Global UTC timestamp - updated from RTC */
-uint32_t current_utc = 0;
-
 /* External SPI2 Flash boot verification */
 uint32_t      FlashID       = 0;
 volatile bool FlashID_error = false;
@@ -95,7 +88,7 @@ volatile RtcSyncMailbox_t g_rtc_sync = {
  *  9  AF0 (SPI2_SCK)     FLASH_SPI_SCLK
  * 10  AF0 (SPI2_MISO)    FLASH_SPI_MISO
  * 11  AF0 (SPI2_MOSI)    FLASH_SPI_MOSI
- * 12  OUTPUT PP, HIGH    Low Voltage Cutoff Enable
+ * 12  OUTPUT PP, HIGH    BATT_DIV_EN (Q5 battery voltage divider enable)
  * 13  AF0/AF4            SWDIO (boot) -> USART1_RX (AF4)
  * 14  AF0/AF4            SWCLK (boot / EXTI14 STOP wake) -> USART1_TX (AF4)
  * 15  OUTPUT PP, HIGH    LCD_SPI_CS (active LOW)
@@ -239,8 +232,8 @@ void setup(void)
     GPIO_Init(LCD_FLASH_PWR_EN_PIN, GPIO_MODE_OUTPUT_OD); /* Open-drain active-LOW rail enable */
     GPIO_Off(LCD_FLASH_PWR_EN_PIN);
 
-    GPIO_Init(lV_CUTOFF_EN, GPIO_MODE_OUTPUT_PP);
-    GPIO_On(lV_CUTOFF_EN);
+    GPIO_Init(BATT_DIV_EN, GPIO_MODE_OUTPUT_PP);
+    GPIO_On(BATT_DIV_EN);
 
     GPIO_Init(TV1_PIN, GPIO_MODE_OUTPUT_PP);
     GPIO_Off(TV1_PIN);
@@ -278,8 +271,6 @@ void setup(void)
     PWM_SetDutyCycle(50);
     MosfetPWM_Init();
     /* Button_Init() MUST run before SleepWake_Init() so TIM6 1ms ticks are running */
-    Button_Init();
-    SleepWake_Init(10);
     Button_Init();
     SleepWake_Init(10);
     Settings_Init(); /* Applies saved brightness & main sleep countdown */
@@ -357,7 +348,7 @@ bool rpc_active = rpc_ow || rpc_2w;
              Gallery_Exit();
              if (Settings_IsActive()) Settings_Exit(false);
              uint16_t ser_slp = Settings_GetSerialSleepSec();
-             SleepWake_EnableTimeout((ser_slp > 0U) ? ser_slp : 60U);
+             SleepWake_EnableTimeout(low_batt_mode ? LOW_BATT_TIMEOUT_SEC : ser_slp);
              SerialRPC_TermClear(COLOR_BLACK);
          } else {
              SleepWake_EnableTimeout(low_batt_mode ? LOW_BATT_TIMEOUT_SEC : Settings_GetMainSleepSec());
@@ -366,7 +357,7 @@ bool rpc_active = rpc_ow || rpc_2w;
          SleepWake_ResetTimer();
      }
      if (rpc_active) {
-         if (Settings_GetSerialSleepSec() == 0U) {
+         if (!low_batt_mode && Settings_GetSerialSleepSec() == 0U) {
              SleepWake_ResetTimer(); /* NEVER (infinity) sleep in serial mode */
          }
          if (SerialRPC_Poll()) {
@@ -384,11 +375,7 @@ if (boot_baud != 0UL) {
 
 
 
-        /* Keep device awake while button is actively held */
-        //if (Button_IsPressed()) {
-        //    SleepWake_ResetTimer();
-        //}
-                /* 5-second hold on PA7: toggle cleanly between SWD Dashboard and USART1 Terminal */
+        /* 7-second hold on PA7: toggle cleanly between SWD Dashboard and USART1 Terminal */
         if (Button_IsPressed()) {
             if (!swd_hold_latched && (Button_GetPressDuration() >= 7000U)) {
                 swd_hold_latched = true;
@@ -705,14 +692,16 @@ if (g_rtc_sync.apply_flag == 1U) {
 
 
 //                LCD_StreamFromFlash(80, 75, 40, 40, 0x0E740);
-                /* Sleep countdown (seconds) or '--' while charging */
+                /* Sleep countdown (seconds), '--' green while charging, or '--' cyan when Never sleep */
                 if (isCharging) {
                      LCD_draw_string(80, 120, "--", COLOR_GREEN, COLOR_BLACK, 2);
+                } else if (!SleepWake_IsTimeoutEnabled()) {
+                     LCD_draw_string(80, 120, "--", COLOR_CYAN, COLOR_BLACK, 2);
                 } else {
                      char timeRemainingStr[8];
                      uint32_t timeRemaining = SleepWake_GetTimeRemaining();
                      snprintf(timeRemainingStr, sizeof(timeRemainingStr), "%02u", (unsigned int)timeRemaining);
-                    LCD_draw_string(80, 120, timeRemainingStr, COLOR_YELLOW, COLOR_BLACK, 2);
+                     LCD_draw_string(80, 120, timeRemainingStr, COLOR_YELLOW, COLOR_BLACK, 2);
                 }
 
 

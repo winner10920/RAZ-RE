@@ -1,4 +1,4 @@
-/* dma.h - convenience wrapper for N32G031 DMA with callbacks, polling, and double-buffer support
+/* dma.h - convenience wrapper for N32G031 DMA transfer setup and polling
  */
 #ifndef N32G031_DMA_WRAPPER_H
 #define N32G031_DMA_WRAPPER_H
@@ -8,14 +8,8 @@
 #include "n32g031.h"
 #include "n32g031_dma.h"
 
-typedef void (*dma_callback_t)(void* ctx, uint32_t flags);
-
 /* ===== Initialization ===== */
 void dma_init(void);
-
-/* ===== Callback Management ===== */
-void dma_set_callback(DMA_ChannelType* channel, dma_callback_t cb, void* ctx);
-void dma_clear_callback(DMA_ChannelType* channel);
 
 /* ===== Basic Transfer Control ===== */
 /* Configure a DMA channel without starting it (for fast repeated ping-pong reloads) */
@@ -65,31 +59,5 @@ bool dma_wait_complete(DMA_ChannelType* channel, uint32_t timeout_ms);
 
 /* Get remaining byte count in current transfer */
 uint16_t dma_get_remaining_count(DMA_ChannelType* channel);
-
-/* ===== Double Buffering ===== */
-typedef struct {
-    DMA_ChannelType* channel;
-    uint32_t periph_addr;
-    uint32_t buf[2];           /* Two buffers */
-    uint16_t buf_size;
-    int active_buf;            /* 0 or 1 */
-} dma_double_buffer_t;
-
-/* Initialize double-buffered transfer. Call this once. */
-void dma_double_buffer_init(dma_double_buffer_t* db,
-                            DMA_ChannelType* channel,
-                            uint32_t periph_addr,
-                            uint32_t buf0, uint32_t buf1,
-                            uint16_t buf_size,
-                            uint32_t direction,
-                            uint32_t periph_size,
-                            uint32_t mem_size,
-                            uint32_t priority);
-
-/* Start double-buffered transfer. Uses circular mode. */
-void dma_double_buffer_start(dma_double_buffer_t* db, dma_callback_t cb, void* ctx);
-
-/* Get the inactive buffer (safe to write/read while transfer ongoing) */
-uint32_t dma_double_buffer_get_inactive(dma_double_buffer_t* db);
 
 #endif

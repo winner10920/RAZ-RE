@@ -55,6 +55,7 @@ static const char RAZ_SETTINGS_HTML[] = R"settings_eof(
   <div class="nav">
     <a href="/">&larr; Main Flasher</a>
     <a href="/studio">Image Studio</a>
+    <a href="/optics">Optics Lab</a>
   </div>
 
   <!-- 1. Bridge Mode & One-Click Remote Serial Launch -->
@@ -67,7 +68,7 @@ static const char RAZ_SETTINGS_HTML[] = R"settings_eof(
       <button id="m_cc1"    class="sec"  onclick="setBridgeMode('cc1')">1-Wire CC1</button>
       <button id="m_cc2"    class="sec"  onclick="setBridgeMode('cc2')">1-Wire CC2</button>
     </div>
-    <div class="hint" style="margin:10px 0 4px;">One-click remote test (writes vape flash flag &rarr; reboots vape &rarr; switches bridge &rarr; waits 3.5s &rarr; pings):</div>
+    <div class="hint" style="margin:10px 0 4px;">One-click remote test (writes vape flash flag &rarr; reboots vape &rarr; switches bridge &rarr; waits 5.5s for 2-Wire / 3.6s for 1-Wire &rarr; pings):</div>
     <div class="btn-row">
       <button class="teal" id="btnSyncRtc" onclick="syncVapeTime()">Sync Time Now</button>
       <button class="purp" id="btnAuto2w"  onclick="remoteSwitchAndTest('normal')">Boot Vape &rarr; 2-Wire</button>
@@ -122,7 +123,7 @@ static const char RAZ_SETTINGS_HTML[] = R"settings_eof(
         </select>
       </div>
       <div>
-        <label>2-Wire Normal Serial on Boot (after 3s)</label>
+        <label>2-Wire Normal Serial on Boot (after 5s)</label>
         <select id="s_boot2w">
           <option value="0">OFF (Stay SWD)</option>
           <option value="1">ON (Auto 2-Wire)</option>
@@ -140,6 +141,22 @@ static const char RAZ_SETTINGS_HTML[] = R"settings_eof(
         <select id="s_tv2_pwm"></select>
       </div>
     </div>
+<div class="row2">
+  <div>
+    <label>TV1 (PA5) MIC Auto</label>
+    <select id="s_tv1_auto">
+      <option value="0">OFF</option>
+      <option value="1">AUTO (MIC PA3)</option>
+    </select>
+  </div>
+  <div>
+    <label>TV2 (PB8) MIC Auto</label>
+    <select id="s_tv2_auto">
+      <option value="0">OFF</option>
+      <option value="1">AUTO (MIC PA3)</option>
+    </select>
+  </div>
+</div>
 
     <label>MOSFET PWM Frequency</label>
     <select id="s_pwm_freq">
@@ -158,12 +175,14 @@ static const char RAZ_SETTINGS_HTML[] = R"settings_eof(
     <div class="chips">
       <span class="chip" onclick="sendSerialCmd('!PING')">!PING</span>
       <span class="chip" onclick="sendSerialCmd('!STAT')">!STAT</span>
+      <span class="chip" onclick="sendSerialCmd('!TIME')">!TIME</span>
+      <span class="chip" onclick="sendSerialCmd('!MAIN')">!MAIN</span>
+      <span class="chip" onclick="sendSerialCmd('!GALLERY')">!GALLERY</span>
       <span class="chip" onclick="sendSerialCmd('!WAKE')">!WAKE</span>
       <span class="chip" onclick="sendSerialCmd('!CLR 0000')">!CLR</span>
       <span class="chip" onclick="sendSerialCmd('!BL 50')">!BL 50</span>
       <span class="chip" onclick="sendSerialCmd('Hello from ESP32!')">Hello</span>
       <span class="chip" onclick="sendSerialCmd('!SWD')">!SWD</span>
-      <span class="chip" onclick="sendSerialCmd('!TIME')">!TIME</span>
 
     </div>
     <div class="row2" style="grid-template-columns:1fr auto;align-items:center;">
@@ -200,12 +219,10 @@ function populateDropdowns() {
       o.textContent = `${s} sec`;
       sel.appendChild(o);
     });
-    if (id === 's_ser_slp') {
-      const inf = document.createElement('option');
-      inf.value = '10';
-      inf.textContent = '∞ (Never)';
-      sel.appendChild(inf);
-    }
+    const inf = document.createElement('option');
+    inf.value = '10';
+    inf.textContent = '∞ (Never)';
+    sel.appendChild(inf);
   });
   document.getElementById('s_main_slp').value = '0';
   document.getElementById('s_gal_slp').value  = '2';
@@ -285,6 +302,7 @@ function loadStructIntoForm(sec) {
   const dv = new DataView(sec.buffer, sec.byteOffset, sec.byteLength);
   const magic = dv.getUint32(0, true);
   const ver   = dv.getUint16(4, true);
+const autoMask = dv.getUint8(15);
 
   if (magic !== SETTINGS_MAGIC || ver !== 1) {
     document.getElementById('cfgStatus').textContent =
@@ -295,14 +313,16 @@ function loadStructIntoForm(sec) {
   }
 
   document.getElementById('s_bright').value   = String(Math.min(10, Math.max(1, dv.getUint8(6))));
-  document.getElementById('s_main_slp').value = String(Math.min(9, dv.getUint8(7)));
-  document.getElementById('s_gal_slp').value  = String(Math.min(9, dv.getUint8(8)));
+  document.getElementById('s_main_slp').value = String(Math.min(10, dv.getUint8(7)));
+  document.getElementById('s_gal_slp').value  = String(Math.min(10, dv.getUint8(8)));
   document.getElementById('s_ser_slp').value  = String(Math.min(10, dv.getUint8(9)));
   document.getElementById('s_onewire').value  = String(dv.getUint8(10) ? 1 : 0);
   document.getElementById('s_tv1_pwm').value  = String(Math.min(10, Math.max(1, dv.getUint8(11))));
   document.getElementById('s_tv2_pwm').value  = String(Math.min(10, Math.max(1, dv.getUint8(12))));
   document.getElementById('s_pwm_freq').value = String(Math.min(5, dv.getUint8(13)));
   document.getElementById('s_boot2w').value   = String(dv.getUint8(14) ? 1 : 0);
+  document.getElementById('s_tv1_auto').value = (autoMask !== 0xFF && (autoMask & 1)) ? '1' : '0';
+  document.getElementById('s_tv2_auto').value = (autoMask !== 0xFF && (autoMask & 2)) ? '1' : '0';
 
   document.getElementById('cfgStatus').textContent =
     `Loaded SET1 v${ver} from 0x3FF000 (1W=${dv.getUint8(10)?'ON':'OFF'}, 2W-Boot=${dv.getUint8(14)?'ON':'OFF'}).`;
@@ -315,6 +335,9 @@ function buildSectorFromForm() {
   const sec = new Uint8Array(4096);
   sec.fill(0xFF);
   const dv = new DataView(sec.buffer);
+const autoMask = (parseInt(document.getElementById('s_tv1_auto').value, 10) ? 1 : 0) |
+                 (parseInt(document.getElementById('s_tv2_auto').value, 10) ? 2 : 0);
+
   dv.setUint32(0, SETTINGS_MAGIC, true);
   dv.setUint16(4, 1, true);
   dv.setUint8(6,  parseInt(document.getElementById('s_bright').value, 10));
@@ -326,7 +349,7 @@ function buildSectorFromForm() {
   dv.setUint8(12, parseInt(document.getElementById('s_tv2_pwm').value, 10));
   dv.setUint8(13, parseInt(document.getElementById('s_pwm_freq').value, 10));
   dv.setUint8(14, parseInt(document.getElementById('s_boot2w').value, 10));
-  dv.setUint8(15, 0);
+  dv.setUint8(15, autoMask);
   return sec;
 }
 
@@ -408,8 +431,9 @@ async function remoteSwitchAndTest(targetMode) {
 
     // Immediately switch ESP32-C6 bridge so CC pins present the right idle state after reboot
     await setBridgeMode(targetMode);
-    log('Waiting 3.6s for vape SWD boot guard to hand off to serial...');
-    await new Promise(res => setTimeout(res, 3600));
+    const waitMs = (targetMode === 'normal') ? 5500 : 3600;
+    log(`Waiting ${(waitMs / 1000).toFixed(1)}s for vape SWD boot guard to hand off to serial...`);
+    await new Promise(res => setTimeout(res, waitMs));
     await sendSerialCmd('!PING');
   } finally {
     btns.forEach(b => b.disabled = false);

@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include "raz_studio_html.h"
 #include "raz_settings_html.h"
+#include "raz_optics_html.h"
 
 
 #define BITBANG_PORT 3335
@@ -87,16 +88,6 @@
 #define N32_IWDG_PREDIV_ADDR    0x40003004UL
 #define N32_IWDG_RELV_ADDR      0x40003008UL
 #define N32_IWDG_STS_ADDR       0x4000300CUL
-
-// RAZ Vape Helper Firmware SRAM Addresses
-#define RAZ_DATA_BUFFER_ADDR    0x20000015UL
-#define RAZ_CONTINUE_FLAG_ADDR  0x20001018UL
-#define RAZ_LEVEL_BUFFER_ADDR   0x20001071UL
-#define RAZ_LVL_RESET_FLAG_ADDR 0x2000107CUL
-#define RAZ_MAINRAN_ADDR        0x20001081UL
-#define RAZ_PAGE_ADDR           0x20001084UL
-#define RAZ_STATUS_REG_ADDR     0x2000116CUL
-#define RAZ_WRITE_FLAG_ADDR     0x20001170UL
 
 // SRAM-Resident SPI Loader Memory Map (fits cleanly inside N32G031 8KB SRAM)
 #define SRAM_LOADER_CODE_ADDR   0x20000000UL
@@ -1227,47 +1218,6 @@ inline bool spi_flash_read_sector(uint32_t spi_addr, uint8_t *out_buf, uint32_t 
   return swd_read_block(SRAM_LOADER_BUF_ADDR, out_buf, len, false);
 }
 
-
-
-inline bool spi_flash_write_sector(uint32_t spi_addr, const uint8_t *data, uint32_t len) {
-  SwdLock lock;
-  if (!spi_loader_running || len == 0 || len > 4096) return false;
-
-  if (!swd_write_block(SRAM_LOADER_BUF_ADDR, data, len, false)) return false;
-
-  if (!spi_flash_write_enable()) return false;
-  uint8_t erase_cmd[4] = {
-    0x20,
-    (uint8_t)((spi_addr >> 16) & 0xFF),
-    (uint8_t)((spi_addr >>  8) & 0xFF),
-    (uint8_t)( spi_addr        & 0xFF)
-  };
-  if (!spi_loader_xfer(erase_cmd, 4, 0, 0)) return false;
-  if (!spi_flash_wait_wip(1000)) return false;
-
-  for (uint32_t off = 0; off < len; off += 256) {
-    uint32_t plen = (len - off >= 256) ? 256 : (len - off);
-    bool all_ff = true;
-    for (uint32_t j = 0; j < plen; j++) {
-      if (data[off + j] != 0xFF) { all_ff = false; break; }
-    }
-    if (all_ff) continue;
-
-    if (!spi_flash_write_enable()) return false;
-    uint32_t p_addr = spi_addr + off;
-    uint8_t prog_cmd[4] = {
-      0x02,
-      (uint8_t)((p_addr >> 16) & 0xFF),
-      (uint8_t)((p_addr >>  8) & 0xFF),
-      (uint8_t)( p_addr        & 0xFF)
-    };
-    if (!spi_loader_xfer(prog_cmd, 4, plen, 0, SRAM_LOADER_BUF_ADDR + off)) return false;
-    if (!spi_flash_wait_wip(200)) return false;
-  }
-  return true;
-}
-
-
 // Robust 4KB sector write with SWD DAP resync + SRAM loader recovery (up to 3 attempts)
 inline bool spi_flash_write_sector_robust(uint32_t spi_addr, const uint8_t *data, uint32_t len, const char **err_out = nullptr) {
   for (int attempt = 0; attempt < 3; attempt++) {
@@ -1515,6 +1465,7 @@ static const char WEB_FLASHER_HTML[] = R"rawliteral(<!DOCTYPE html>
     <div class="hint" id="spiInfo">Runs a 156B loader in SRAM without altering stock MCU firmware.</div>
     <div class="btn-row">
       <a class="btn ok" href="/studio">Open Image &amp; Anim Studio</a>
+      <a class="btn purp" href="/optics">Open SLM Optics &amp; Hologram Lab</a>
       <a class="btn purp" href="/settings">Open RAZ Settings &amp; Serial</a>
       <button class="sec" onclick="probeSpi()">Probe JEDEC ID</button>
       <button class="sec" id="btnSpeed" onclick="toggleSpeed()">Speed: Slow (500kHz)</button>
@@ -2026,6 +1977,8 @@ inline void web_flasher_server_task(void *pvParameters) {
       send_http_text(client_fd, 200, "OK", "text/html; charset=utf-8", WEB_FLASHER_HTML);
     } else if (strncmp(req_buf, "GET /studio", 11) == 0) {
       send_http_text(client_fd, 200, "OK", "text/html; charset=utf-8", RAZ_STUDIO_HTML);
+} else if (strncmp(req_buf, "GET /optics", 11) == 0) {
+  send_http_text(client_fd, 200, "OK", "text/html; charset=utf-8", RAZ_OPTICS_HTML);
 
 } else if (strncmp(req_buf, "GET /settings", 13) == 0) {
   send_http_text(client_fd, 200, "OK", "text/html; charset=utf-8", RAZ_SETTINGS_HTML);
