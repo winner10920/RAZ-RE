@@ -29,8 +29,8 @@ Custom bare-metal C firmware for repurposing the **`XD0011` / `XD0011V5`** dispo
 <sub><em>All UI screenshots are rendered directly from the C firmware source using <a href="../Tools/screen_sim/README.md"><code>Tools/screen_sim/simulate_screens.py</code></a>.</em></sub>
 
 * **Q15 Fixed-Point FFT Spectrum Analyzer ([FFT_README.md](FFT_README.md), `fft_analyzer.c`)**
-  * Standalone, CMSIS-DSP-free **256-point real-packed Q15 FFT** (128 bins = 1 px/bin across the `128×160` TFT) with DC mean removal, block-floating-point pre-shift, Q15 Hann window, parabolic sub-bin peak interpolation (`P1` + `P2`), and flicker-free differential column rendering + decaying peak-hold markers.
-  * Reuses the existing 1 KB `buffer[]` workspace (+12 B static SRAM in `fft_analyzer.o`), uses `TIM1`-paced exact integer divisors of 48 MHz across **8 spans (`1 kHz`–`200 kHz` Nyquist)**, defaults to `PA0` direct ADC (with compile-time pin selection and documented `OPAMP`/`PA6` PGA caveats), and enters via **`3×` 2-second holds** from the Main Dashboard (`1x` Range, `2x` Hold/Gain, `3x` Exit).
+  * Standalone, CMSIS-DSP-free **256-point real-packed Q15 FFT** (128 bins = 1 px/bin across the `128×160` TFT) with Hann-weighted Q3 DC removal, block-floating-point pre-shift, periodic Q15 Hann window, lightweight EMA + adaptive lower-quartile noise reduction, parabolic sub-bin peak interpolation (`P1` + `P2`), and flicker-free differential column rendering + decaying peak-hold markers.
+  * Reuses the existing 1 KB `buffer[]` workspace (+272 B static SRAM with NR enabled; ~12 B if disabled), uses pipelined `TIM1`-paced exact integer divisors of 48 MHz across **8 spans (`1 kHz`–`200 kHz` Nyquist)**, defaults to `PA0` direct ADC with **runtime `2x` pin cycling (`PA0`/`PA1`/`PA2`/`PA3`/`PA4`/`PB2`)** and safe `EXTI3`/`PA4`/`PA12` restoration (plus optional `OPAMP`/`PA6` PGA), and enters via **`3×` 2-second holds** from the Main Dashboard (`1x` Range, `2x` Pin/Gain, `3x` Exit). Host-verified via `Tools/flash_tools/test_fft_math.py`.
 * **Display, DMA Streaming & Gallery Mode (`nv3029.c`, `dma.c`, `gallery.c`)**
   * Fast polled 8-bit `SPI1` text rendering (`5×8` font) for responsive dashboard, settings, and terminal UI.
   * Non-overlapped **1 KB (`BUFFER_SIZE = 1024`)** chunked DMA streaming (`SPI2` Flash → SRAM → `SPI1` LCD) with `SPI2` RX overrun flushing to eliminate pixel artifacts.
@@ -99,7 +99,7 @@ main()
    3. Handle button input:
         ├─ 7 s hold on PA7 ──► Toggle SWD Dashboard <-> USART1 Terminal
         ├─ Main Screen: 5 clicks -> Gallery (saved GAL SLP), 10 clicks -> Settings, 3× 2 s holds -> FFT Analyzer
-        ├─ FFT Analyzer: 1x Span (1k–200k), 2x Freeze/Hold (or PGA Gain), 3x Exit
+        ├─ FFT Analyzer: 1x Span (1k–200k), 2x Input Pin (PA0..PB2) / PGA Gain, 3x Exit
         ├─ Gallery: 1x Next, 2x Pause/Resume, 3x Prev, Long -> Exit
         └─ Settings: Long -> Next row, 1x +/Next, 2x -/Prev, 3x/VLong -> Save & Exit, 10x -> Serial Flash Mode
    4. Check SleepWake_CheckTimeout() (disabled when active timeout == 0 / Never, unless Tier 1 low-batt):
@@ -189,7 +189,7 @@ All on-device navigation uses the single tactile button (`PA7`).
 | **Main Dashboard** | **5 fast clicks** | Enter **Gallery Mode** (switches sleep countdown to saved `GAL SLP`, default 20 s) |
 | **Main Dashboard** | **10 fast clicks** | Enter **Settings Page** |
 | **Main Dashboard** | **3× 2-second holds** | Enter **Q15 FFT Spectrum Analyzer** (`2–7 s` each, `<= 3 s` gap; shows `FFT 1/3`, `FFT 2/3` — see [FFT_README.md](FFT_README.md)) |
-| **FFT Analyzer** | **1 / 2 / 3 short clicks** | `1x` Cycle frequency span (`1kHz`–`200kHz`), `2x` Toggle Freeze/Hold (or PGA Gain if enabled), `3x` Exit to Main Dashboard |
+| **FFT Analyzer** | **1 / 2 / 3 short clicks** | `1x` Cycle frequency span (`1kHz`–`200kHz`), `2x` Cycle input pin (`PA0`–`PB2`, or PGA Gain if enabled), `3x` Exit to Main Dashboard |
 | **Gallery Mode** | **1 short click** | Next image / animation |
 | **Gallery Mode** | **2 short clicks** | Pause / resume animation |
 | **Gallery Mode** | **3 short clicks** | Previous image / animation |
@@ -316,7 +316,7 @@ The companion ESPHome firmware ([Tools/esp32/README.md](../Tools/esp32/README.md
 
 * **Toolchain:** CMSIS-Toolbox (`cbuild` / Arm Keil Studio for VS Code) with Arm Compiler 6 (`armclang`), `NSING::N32G031_DFP@1.0.5`, and MicroLIB ([ReFlasher.cproject.yml](keil-mdk/MDK-ARM/ReFlasher.cproject.yml)).
 * **Build Script:** Run `./Firmware/build.sh` from anywhere in the repo (resolves paths via `BASH_SOURCE`, supports overriding `VCPKG_ROOT` via environment variable). Outputs `elf`, `bin`, and `hex` to `Firmware/keil-mdk/MDK-ARM/out/ReFlasher/RAZ/` and automatically audits `sram_spi_to_flash_copier` (`336 B / 512 B max`) via `Tools/flash_tools/verify_sram_copier.py`.
-* **Verified Memory Footprint:** **`42.76 KB / 64 KB`** Flash (`43,784 B`: `Code=39902, RO=3806, RW=76`) and **`5.11 KB / 8 KB`** SRAM (`5,232 B`: `RW=76, ZI=5156`, incl. 3 KB stack; max stack depth `1,208 B`).
+* **Verified Memory Footprint:** **`43.86 KB / 64 KB`** Flash (`44,908 B`: `Code=41174, RO=3658, RW=76`) and **`5.36 KB / 8 KB`** SRAM (`5,488 B`: `RW=76, ZI=5412`, incl. 3 KB stack; max stack depth `1,208 B`).
 * **Flashing MCU Firmware (`0x08000000`):**
   * **Over USB-TTL Serial:** Trigger `SERIAL FLASH MODE` (10× clicks on Settings or `!BOOT`) and run `Tools/flash_tools/serial_flash.py`.
   * **Over Wi-Fi SWD:** Upload `ReFlasher.bin` via **`http://<esp-ip>:8080/`**, `Tools/flash_tools/myFlasherC6.py` (port `3336`), or OpenOCD/J-Link (port `3335`).

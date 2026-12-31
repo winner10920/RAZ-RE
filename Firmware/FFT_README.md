@@ -21,14 +21,15 @@ Source files:
 | :--- | :--- |
 | **Algorithm** | 256-point real-packed Radix-2 DIT FFT via an in-place 128-point complex FFT + real-unpack stage (zero CMSIS-DSP, zero floating point) |
 | **Output Resolution** | **128 positive bins** (`k = 0..127`), mapped **1:1 across all 128 horizontal pixels** of the TFT |
-| **DC Removal** | Exact block mean (`(sum + 128) >> 8`) subtracted prior to windowing; bin `0` suppressed so mid-rail bias never swamps bins `0–1` |
-| **Dynamic Precision** | Block-floating-point pre-shift (`<< 3` .. `<< 7`) maximizes Q15 headroom on small (10–50 mVpp) signals, then re-normalizes after unpack so silence stays quiet and full-scale never clips |
-| **Windowing** | Symmetric **Q15 Hann window** (128-entry half-table in `const` Flash, 256 B) |
-| **Overflow Protection** | Per-stage right shift (`>> 1` across all 7 butterfly stages + unpack = `1/256` total scaling) guarantees zero `int16_t` overflow |
+| **DC Removal** | **Hann-weighted DC mean in Q3 (1/8 LSB)** subtracted prior to windowing; eliminates non-integer-cycle bin-1 leakage (`+20 dB` SFDR improvement on off-bin tones); bin `0` suppressed |
+| **Dynamic Precision** | Block-floating-point pre-shift (`<< 3` .. `<< 7`, capped at `22,528 < 32,767/√2`) maximizes Q15 headroom on small (10–50 mVpp) signals while guaranteeing zero overflow across all stages |
+| **Windowing** | Exact **periodic Q15 Hann window** (`(32768 - cos256[n]) >> 1`) derived inline from `k_fft_sin256` (zero extra Flash table; `> 71 dB` exact-bin SFDR) |
+| **Overflow Protection** | Per-stage right shift (`>> 1` across all 7 butterfly stages + unpack = `1/256` total scaling) guarantees zero `int16_t` wraparound even on full-scale `0..4095` inputs |
+| **Noise Reduction** | Configurable **directional-rounding integer EMA** (`(3*smooth + raw) >> 2`) + **3-pass `O(N)` adaptive lower-quartile noise-floor gate** (`1.5×` floor) — adds only `~0.11 ms` / frame |
 | **Magnitude & Display Scale** | Exact integer Euclidean magnitude (`isqrt32(re^2 + im^2)`) mapped via fast Q4 `log2` across an **~66 dB dynamic range** (`-66 dBFS` to `0 dBFS` over 112 vertical pixels, ~1.7 px/dB) |
 | **Peak Detection** | Dominant peak (`P1`) + well-separated secondary local maximum (`P2`, `>= 5` bins away) with **3-point parabolic sub-bin frequency interpolation** and a top caret marker |
 | **Display Rendering** | Flicker-free differential column updates over 24 MHz polled 8-bit `SPI1` (green/yellow/red bar zones + decaying white peak-hold caps) |
-| **Compute Time @ 48 MHz** | **< 0.7 ms** total (mean + Hann + 448 Q15 butterflies + real unpack + 128× `isqrt32` + log scale); differential TFT pass takes **~1.5–2.5 ms** |
+| **Compute Time @ 48 MHz** | **< 0.8 ms** total (Hann-weighted DC mean + Hann + 448 Q15 butterflies + real unpack + 128× `isqrt32` + EMA/floor NR + log scale); differential TFT pass takes **~1.5–2.5 ms** |
 
 ### Flash, SRAM & Stack Footprint
 
@@ -41,13 +42,13 @@ The FFT module reuses the existing 4-byte-aligned 1,024-byte global `buffer[BUFF
 | `buffer[768 .. 895]` | `uint8_t[128]` | 128 B | Previous frame bar heights (`prev_bar[]`) for differential redraw |
 | `buffer[896 .. 1023]` | `uint8_t[128]` | 128 B | Decaying peak-hold bar heights (`peak_bar[]`) |
 
-All lookup tables live strictly in **`const` Flash** (`k_fft_hann_half[128]` = 256 B, `k_fft_sin256[256]` = 512 B, `k_fft_bitrev128[128]` = 128 B; 896 B total):
+All lookup tables live strictly in **`const` Flash** (`k_fft_sin256[256]` = 512 B, `k_fft_bitrev128[128]` = 128 B; 640 B total — the periodic Hann window is computed inline from `k_fft_sin256`). When `FFT_NR_ENABLE == 1` (default), `s_smooth_mag[128]` adds `256 B` of static SRAM for full 16-bit EMA state (reduced to `~12 B` total static SRAM if `FFT_NR_ENABLE == 0`):
 
-- **`fft_analyzer.o` footprint:** `4,116 B` Code + `1,206 B` RO-data + **`12 B` static SRAM** (`2 B` RW + `10 B` ZI)
+- **`fft_analyzer.o` footprint:** `5,388 B` Code + `1,061 B` RO-data + **`272 B` static SRAM** (`2 B` RW + `270 B` ZI)
 - **Full firmware totals (AC6 / MicroLIB):**
-  - **Flash (`Code + RO + RW`):** `43,784 B` (`42.76 KB / 64 KB`, > 21 KB free)
-  - **SRAM (`RW + ZI`, incl. 3 KB stack):** `5,232 B` (`5.11 KB / 8 KB`, +16 B over baseline)
-  - **Max stack depth (`ReFlasher.htm`):** `1,208 B` (`FFTAnalyzer_Update` max depth is `496 B`)
+  - **Flash (`Code + RO + RW`):** `44,908 B` (`43.86 KB / 64 KB`, > 20 KB free)
+  - **SRAM (`RW + ZI`, incl. 3 KB stack):** `5,488 B` (`5.36 KB / 8 KB`, > 2.6 KB free)
+  - **Max stack depth (`ReFlasher.htm`):** `1,208 B` (`FFTAnalyzer_Update` max depth is `504 B`)
 
 ---
 
@@ -107,26 +108,28 @@ AC In ──┤├──── 1 kΩ ────┼───────► ADC
 
 ## 4. Calibrated Frequency Ranges (`48 MHz` `TIM1`-Paced ADC)
 
-All 8 ranges divide `48,000,000 Hz` with **zero integer remainder (0.000% timer error)** using idle `TIM1` (while `PB8` MOSFET is clamped LOW and `MOEN = 0`), leaving `TIM3`, `TIM6`, `LPTIM`, and `DMA_CH1–CH5` completely untouched:
+All 8 ranges divide `48,000,000 Hz` with **zero integer remainder (0.000% timer error)** using idle `TIM1` (while `PB8` MOSFET is clamped LOW, `MOEN = 0`, and `REPCNT = 0`), leaving `TIM3`, `TIM6`, `LPTIM`, and `DMA_CH1–CH5` completely untouched. Fast spans (`> 10 kHz`, up to `400 kSPS` / 120 HCLK cycles per sample) use a **pipelined capture loop** where ADC conversion overlaps the `TIM1` countdown (and interrupts are briefly masked on `50k`/`100k`/`200k` spans `<= 2.56 ms`) so actual sample rate matches the displayed frequency axis with zero overrun or jitter:
 
 | # | Display Span | Nyquist (`Fmax`) | Sample Rate (`Fs`) | Resolution (`Δf = Fs/256`) | `TIM1` `PSC` / `ARR` | Capture Time | `fADC` (`ADCHCLK`) | Sample Time (`Ts`) | Total `t_conv` |
 | :-: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | 1 | `1kHz` | `1.0 kHz` | `2,000 Hz` | `7.81 Hz` | `0` / `23999` | `128.0 ms` | `8 MHz` (`/6`) | `120.5` cyc | `16.6 µs` |
 | 2 | `2.5k` | `2.5 kHz` | `5,000 Hz` | `19.53 Hz` | `0` / `9599` | `51.2 ms` | `8 MHz` (`/6`) | `120.5` cyc | `16.6 µs` |
 | 3 | `5kHz` | `5.0 kHz` | `10,000 Hz` | `39.06 Hz` | `0` / `4799` | `25.6 ms` | `8 MHz` (`/6`) | `88.5` cyc | `12.6 µs` |
-| 4 | `10kHz` | `10.0 kHz` | `20,000 Hz` | `78.13 Hz` | `0` / `2399` | `12.8 ms` | `12 MHz` (`/4`) | `56.5` cyc | `5.71 µs` |
-| 5 | **`20kHz`** *(default)* | **`20.0 kHz`** | **`40,000 Hz`** | **`156.25 Hz`** | `0` / `1199` | `6.40 ms` | `12 MHz` (`/4`) | `42.5` cyc | `4.54 µs` |
-| 6 | `50kHz` | `50.0 kHz` | `100,000 Hz` | `390.63 Hz` | `0` / `479` | `2.56 ms` | `16 MHz` (`/3`) | `29.5` cyc | `2.59 µs` |
-| 7 | `100k` | `100.0 kHz` | `200,000 Hz` | `781.25 Hz` | `0` / `239` | `1.28 ms` | `16 MHz` (`/3`) | `14.5` cyc | `1.66 µs` |
-| 8 | `200k` | `200.0 kHz` | `400,000 Hz` | `1,562.5 Hz` | `0` / `119` | `0.64 ms` | `16 MHz` (`/3`) | `6.5` cyc | `1.16 µs` |
+| 4 | `10kHz` | `10.0 kHz` | `20,000 Hz` | `78.13 Hz` | `0` / `2399` | `12.8 ms` | `12 MHz` (`/4`) | `56.5` cyc | `5.75 µs` |
+| 5 | **`20kHz`** *(default)* | **`20.0 kHz`** | **`40,000 Hz`** | **`156.25 Hz`** | `0` / `1199` | `6.40 ms` | `12 MHz` (`/4`) | `42.5` cyc | `4.58 µs` |
+| 6 | `50kHz` | `50.0 kHz` | `100,000 Hz` | `390.63 Hz` | `0` / `479` | `2.56 ms` | `16 MHz` (`/3`) | `29.5` cyc | `2.62 µs` |
+| 7 | `100k` | `100.0 kHz` | `200,000 Hz` | `781.25 Hz` | `0` / `239` | `1.28 ms` | `16 MHz` (`/3`) | `14.5` cyc | `1.69 µs` |
+| 8 | `200k` | `200.0 kHz` | `400,000 Hz` | `1,562.5 Hz` | `0` / `119` | `0.64 ms` | `16 MHz` (`/3`) | `6.5` cyc | `1.19 µs` |
 
 ---
 
-## 5. On-Device Controls & Safety Behavior
+## 5. On-Device Controls, Runtime Pin Cycling & Safety Behavior
 
-| Entry Gesture (`FFT 2/3*` on Main Dashboard) | Freeze / Hold Active (`2x` Click: `PA0 HOLD`) |
-| :---: | :---: |
-| <img src="images/sim/screen_dashboard_fft_hold.png" alt="FFT Hold Gesture Prompt" width="220" /> | <img src="images/sim/screen_fft_hold.png" alt="FFT Hold Mode Active" width="220" /> |
+<p align="center">
+  <img src="images/sim/screen_dashboard_fft_hold.png" alt="FFT Hold Gesture Prompt" width="220" />
+  <br />
+  <sub><em>Entry gesture prompt (<code>FFT 2/3*</code>) on the Main Dashboard.</em></sub>
+</p>
 
 ### Entering FFT Mode (from Main Dashboard)
 - Perform **`3×` consecutive 2-second holds** on `PA7` (`BUTTON`), each held **`>= 2.0 s` and `< 7.0 s`** (avoiding the 7-second SWD/UART toggle), with **`<= 3.0 s`** between release and the next press.
@@ -141,11 +144,58 @@ All 8 ranges divide `48,000,000 Hz` with **zero integer remainder (0.000% timer 
 | Button Action | Behavior (`FFT_USE_PGA == 0`, default) | Behavior (`FFT_USE_PGA == 1`, PA6-mod) |
 | :--- | :--- | :--- |
 | **1 short click (`1x`)** | Cycle frequency span (`1kHz` → `200kHz` wrap) | Cycle frequency span (`1kHz` → `200kHz` wrap) |
-| **2 short clicks (`2x`)** | Toggle **Freeze / Hold** (`HOLD` ↔ live) | Cycle PGA gain (`1x` / `2x` / `4x` / `8x` / `16x` / `32x`) |
+| **2 short clicks (`2x`)** | Cycle analog input pin (**`PA0` → `PA1` → `PA2` → `PA3` → `PA4` → `PB2`**) | Cycle PGA gain (`1x` / `2x` / `4x` / `8x` / `16x` / `32x`) |
 | **3 short clicks (`3x`)** | Exit FFT mode cleanly back to Main Dashboard | Exit FFT mode cleanly back to Main Dashboard |
 | **Hold 7 seconds** | Cleanly exits FFT mode and toggles SWD ↔ UART | Cleanly exits FFT mode and toggles SWD ↔ UART |
 
+Footer hint reflects the active mode automatically (`1:Rng 2:Pin 3:Exit` when `FFT_USE_PGA == 0`, or `1:Rng 2:Gain 3:Exit` when `FFT_USE_PGA == 1`), and the top-right header shows the active pin (`PA0 1x`, `PA1 1x`, ..., `PB2 1x`).
+
+### Safe Runtime Pin Cycling & Restoration (`FFT_PIN_CYCLE_LIST`)
+
+Override `#define FFT_PIN_CYCLE_LIST` in [fft_analyzer.h](keil-mdk/inc/fft_analyzer.h) to customize the `2x` cycle order or restrict to a subset of pins. Every pin switch and exit performs safe hardware handoff:
+
+- **`TV1`/`TV2` MOSFETs always OFF:** `Settings_ApplyOutputsOff()` runs on entry, `PB8` is clamped `OUTPUT_PP LOW`, and `Settings_ServiceMicAuto()` is paused so `PA1`/`PA2` always read safely through their 1:1 sense dividers.
+- **Switching to/from `PA3` (`MIC`):** Masks and clears `EXTI3` before switching `PA3` to `GPIO_MODE_ANALOG`; when switching away from `PA3` or exiting FFT mode, restores `PA3` to `GPIO_MODE_INPUT` + `GPIO_PULL_DOWN`, clears any pending edge, and re-enables `EXTI3` so normal MIC auto-trigger and STOP wakeup remain intact.
+- **Switching to/from `PA4`:** Drives `PA4` LOW first (N32G031 Errata 4.1) before switching from `OUTPUT_PP` to `ANALOG`; restores `OUTPUT_PP LOW` on switch-away or exit.
+- **Switching to `PB2` (`BATT_V_DIV`):** Ensures `PA12` (`BATT_DIV_EN`) is driven HIGH so the Q5 1:1 battery divider is active.
+- **Clean settling & display reset:** Discards **2 dummy ADC conversions** immediately after changing channels so the internal S/H capacitor settles without cross-channel spikes, and clears smoothed EMA state, adaptive floor tracker, peak-hold caps, and previous bars so stale spectrum data never bleeds across pins.
+
 ### Power, Sleep & Hardware Safety
-- **Outputs forced OFF:** `Settings_ApplyOutputsOff()` runs on entry and `Settings_ServiceMicAuto()` is paused while FFT mode is active, so `TV1`/`TV2` MOSFETs never fire during sampling.
-- **Clean restoration on exit:** Stops `TIM1`, calls `MosfetPWM_Init()`, disables `OPAMP` & restores `PA6` 20 kHz backlight PWM (if `FFT_USE_PGA == 1`), restores `ADC` clock to `8 MHz` (`DIV6`), and restores `PA3`/`EXTI3` or `PA4` to their boot configurations.
+- **Clean restoration on exit:** Stops `TIM1`, calls `MosfetPWM_Init()`, disables `OPAMP` & restores `PA6` 20 kHz backlight PWM (if `FFT_USE_PGA == 1`), restores the active borrowed pin (`PA3`/`EXTI3` or `PA4`), and restores `ADC` clock to `8 MHz` (`DIV6`).
 - **Watchdog & Battery Protection:** Feeds `IWDG` (if enabled), respects the configured `SleepWake` inactivity timeout (including `∞` Never), and runs `VoltageMonitor_UpdateReadings()` every `1.5 s` between frames (restoring `8 MHz` ADC clock during the reading) so **Tier 1 (`<= 5%`)** and **Tier 2 (`< 3.10 V`)** Li-ion protection remain active.
+
+---
+
+## 6. Lightweight Noise Reduction (EMA + Adaptive Floor)
+
+To keep empty bins clean and suppress uncorrelated ADC/thermal flicker on Cortex-M0 without noticeable lag, `fft_analyzer.c` includes a two-stage pure-integer noise-reduction filter (~`0.11 ms` per frame @ 48 MHz):
+
+1. **Temporal Directional-Rounding EMA (`s_smooth_mag[128]`):** Applies an integer shift-filter (`(3 * smooth + raw) >> 2` by default) to normalized 16-bit magnitudes across frames, using directional rounding toward `raw` so rising signals respond immediately and quiet bins decay cleanly to `0` without sticking. Seeded on frame 0 after enter/range/pin changes for zero cold-start lag.
+2. **Adaptive Lower-Quartile Noise-Floor Gate:** Runs 3 fast `O(N)` linear passes (iterative lower-mean over bins `1..127`) to estimate the quiet noise baseline while ignoring narrowband tones and dense harmonics, tracks it with a slow EMA, and subtracts `1.5×` that baseline (`(floor * 6) >> 2`). Uncorrelated floor grass drops to `0 px` while real low-level peaks remain intact.
+
+All parameters are configurable via macros in [fft_analyzer.h](keil-mdk/inc/fft_analyzer.h):
+
+| Macro | Default | Description |
+| :--- | :---: | :--- |
+| `FFT_NR_ENABLE` | `1` | Master on/off toggle (`0` bypasses NR and saves `256 B` SRAM) |
+| `FFT_NR_EMA_SHIFT` | `2U` | Bin EMA shift (`0` = off, `1` = 50/50, `2` = 75/25, `3` = 87.5/12.5) |
+| `FFT_NR_FLOOR_MULT_Q2` | `6U` | Floor subtraction multiplier in Q2 (`0` = off, `4` = `1.0×`, `6` = `1.5×`, `8` = `2.0×`) |
+| `FFT_NR_FLOOR_EMA_SHIFT` | `2U` | Temporal EMA shift for smoothing the adaptive floor tracker |
+
+---
+
+## 7. Interpreting Harmonics, Aliasing & Running the Host FFT Test
+
+### Expected Square-Wave & Pulse Behavior
+- **50% Square Wave (`1 kHz` on `20 kHz` span):** Produces **odd harmonics only** (`1, 3, 5, 7, 9... kHz`) decaying in amplitude as `1/n` (`-9.5 dB`, `-14.0 dB`, `-16.9 dB`, `-19.1 dB`...), with **zero even harmonics** (`2, 4, 6... kHz`).
+- **Log-Scale Visibility:** Because the TFT plots an **~66 dB logarithmic scale** (~1.7 px/dB), even the 9th (`-19 dB`, ~32 px below fundamental) and 15th (`-23.5 dB`) harmonics appear clearly as distinct bars—this is expected for a sharp-edged digital square wave, not FFT distortion.
+- **Asymmetric Pulses (e.g., 25% duty cycle) or Clipped Signals:** Any departure from 50% symmetry (or ADC rail clipping at `0 V` / `VDDA`) genuinely introduces **even harmonics** (`2, 4, 6... kHz`).
+- **Aliasing Without an External LPF:** The N32G031 ADC has no built-in brick-wall anti-aliasing filter. Sharp digital edges contain strong harmonics above Nyquist (`Fs/2`), which fold back into the displayed band (`|k·Fs - f_harm|`) and slightly lift upper odd harmonics near Nyquist (e.g., on an unfiltered 1 kHz square wave at `Fs = 40 kHz`, `H9` rises from `1/9 = 0.1111` to `sin(π/40)/sin(9π/40) = 0.1208`). Add a simple passive RC low-pass filter (cutoff `~0.3–0.4 × Fs`) before the ADC pin when measuring broadband or fast-edge signals.
+
+### Running the Standalone Q15 FFT Verification Test
+
+A host test suite ([test_fft_math.py](../Tools/flash_tools/test_fft_math.py)) compiles the **exact firmware `fft_analyzer.c`** natively with `gcc` and verifies pure sine SFDR (`>= 45 dB` off-bin / `>= 71 dB` exact-bin), 50% square-wave odd harmonics & even-harmonic suppression, 25% pulse even harmonics, full-scale `0..4095` overflow immunity against double-precision `numpy.fft.rfft`, all 8 `TIM1`/ADC span timings, runtime `2x` pin cycling (`EXTI3`/`PA4`/`PA12`), and noise reduction:
+
+```bash
+python3 Tools/flash_tools/test_fft_math.py
+```

@@ -110,6 +110,15 @@ extern "C" {
 #endif
 
 /**
+ * Default runtime pin cycle list for 2x short press when FFT_USE_PGA == 0.
+ * Override at compile time to customize the cycle order or subset of pins.
+ */
+#ifndef FFT_PIN_CYCLE_LIST
+#define FFT_PIN_CYCLE_LIST      FFT_INPUT_PA0, FFT_INPUT_PA1, FFT_INPUT_PA2, \
+                                FFT_INPUT_PA3, FFT_INPUT_PA4, FFT_INPUT_PB2
+#endif
+
+/**
  * Enable N32G031 internal OPAMP PGA (2x/4x/8x/16x/32x -> ADC_CH_6).
  * Keep 0 on stock XD0011 boards because OPAMP_VOUT is hardwired to PA6
  * (LCD_BACKLIGHT TIM3_CH1). Set to 1 ONLY on PA6-modified hardware and only
@@ -122,6 +131,42 @@ extern "C" {
 /** Default PGA gain when FFT_USE_PGA == 1: 1 (direct bypass), 2, 4, 8, 16, or 32 */
 #ifndef FFT_PGA_DEFAULT_GAIN
 #define FFT_PGA_DEFAULT_GAIN    1
+#endif
+
+/* ============================================================================
+ * Lightweight Noise Reduction Configuration (EMA + Adaptive Noise Floor)
+ * ============================================================================ */
+
+/** Enable temporal EMA bin smoothing and adaptive noise-floor gating (1=ON, 0=OFF) */
+#ifndef FFT_NR_ENABLE
+#define FFT_NR_ENABLE           1
+#endif
+
+/**
+ * Temporal EMA shift factor (alpha = 1 / (1 << FFT_NR_EMA_SHIFT)):
+ *   0 = disable temporal EMA (raw frame magnitudes)
+ *   1 = 50/50 EMA:   (smooth + raw) >> 1      (fastest transient response)
+ *   2 = 75/25 EMA:   (3 * smooth + raw) >> 2  [DEFAULT: smooth & snappy]
+ *   3 = 87.5/12.5:   (7 * smooth + raw) >> 3  (heavier smoothing)
+ */
+#ifndef FFT_NR_EMA_SHIFT
+#define FFT_NR_EMA_SHIFT        2U
+#endif
+
+/**
+ * Adaptive noise-floor gate multiplier in Q2 fixed-point (units of 0.25x):
+ *   0 = disable adaptive floor subtraction (EMA smoothing only)
+ *   4 = 1.00x estimated lower-quartile noise floor
+ *   6 = 1.50x estimated lower-quartile noise floor [DEFAULT]
+ *   8 = 2.00x estimated lower-quartile noise floor (stronger squelch)
+ */
+#ifndef FFT_NR_FLOOR_MULT_Q2
+#define FFT_NR_FLOOR_MULT_Q2    6U
+#endif
+
+/** Temporal EMA shift for the adaptive noise-floor tracker (default 2 = 75/25) */
+#ifndef FFT_NR_FLOOR_EMA_SHIFT
+#define FFT_NR_FLOOR_EMA_SHIFT  2U
 #endif
 
 /* Compile-time validation of pin + PGA combination */
@@ -175,7 +220,8 @@ void FFTAnalyzer_NextRange(void);
 /**
  * @brief Secondary action (2x short click in FFT mode):
  *        - When FFT_USE_PGA == 1: cycles PGA gain (1x/2x/4x/8x/16x/32x)
- *        - When FFT_USE_PGA == 0: toggles Freeze / Hold pause state
+ *        - When FFT_USE_PGA == 0: cycles analog input pin (FFT_PIN_CYCLE_LIST:
+ *          PA0 -> PA1 -> PA2 -> PA3 -> PA4 -> PB2), safely managing EXTI3/PA4/PA12
  */
 void FFTAnalyzer_SecondaryAction(void);
 
