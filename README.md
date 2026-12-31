@@ -33,7 +33,9 @@ For the complete verified `XD0011` pinout, peripheral allocation, and N32G031 re
 
 ## Custom Firmware (`Firmware/`)
 
-The custom bare-metal C firmware (`Firmware/keil-mdk/`) turns an **`XD0011`** PCB into a standalone battery-powered display, sensor monitor, RTC clock, SPI Flash media gallery, serial terminal/RPC node, and dual-channel MOSFET PWM controller (~36.7 KB Flash / ~5.1 KB SRAM):
+The custom bare-metal C firmware (`Firmware/keil-mdk/`) turns an **`XD0011`** PCB into a standalone battery-powered display, sensor monitor, RTC clock, Q15 FFT spectrum analyzer, SPI Flash media gallery, serial terminal/RPC node, and dual-channel MOSFET PWM controller (~42.8 KB Flash / ~5.1 KB SRAM):
+
+* **Q15 Fixed-Point FFT Spectrum Analyzer ([Firmware/FFT_README.md](Firmware/FFT_README.md)):** Standalone 256-point real-packed Q15 FFT (128 bins across `128×160` TFT) with 8 calibrated spans (`1 kHz`–`200 kHz` Nyquist), Hann windowing, parabolic peak frequency readout, differential bar + peak-hold rendering, configurable `XD0011` analog input pins, and `3×` 2-second hold entry from the Main Dashboard.
 
 * **Live Telemetry & Hardware RTC:** Smoothed ratiometric `VDD`, `VBAT`, `%`, `PA0`, `TV1`/`TV2` sense, and die temperature readings (`18`-sample trimmed mean against internal `1.20 V` `VREFINT`), plus an LSI-clocked hardware RTC that keeps time across `STOP` sleep and syncs live over SWD (`"RTCSYNC!"` SRAM mailbox) or Serial (`!TIME`).
 * **Single-Page Persistent Settings (`0x3FF000`):** On-device 13-row menu controlling brightness, `MAIN` / `GALLERY` / `SERIAL` sleep timers (each supporting `10–60 s` or **`∞` Never**), 1-Wire/2-Wire serial boot options, `TV1`/`TV2` **`OFF` / `AUTO` (MIC-triggered) / `ON!`** modes, PWM duty/frequency, `PA4`, and charger pause.

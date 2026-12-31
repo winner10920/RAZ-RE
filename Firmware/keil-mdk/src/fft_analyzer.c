@@ -1,0 +1,1105 @@
+/**
+ * @file fft_analyzer.c
+ * @brief Standalone 256-point Real-Packed Q15 Fixed-Point FFT Spectrum Analyzer
+ *        for Nations Tech N32G031K8 (XD0011 128x160 TFT board)
+ *
+ * Memory Design (8 KB SRAM budget):
+ *   Reuses the existing 1024-byte global `buffer[BUFFER_SIZE]` (idle whenever
+ *   SPI Flash streaming / Gallery is inactive) as:
+ *     - buffer[0..511]   : int16_t  samples[256] (raw capture -> windowed -> in-place 128-pt CFFT)
+ *     - buffer[512..767] : uint16_t mag[128]     (unpacked 256-pt real FFT bin magnitudes)
+ *     - buffer[768..895] : uint8_t  prev_bar[128](previous frame bar heights for differential draw)
+ *     - buffer[896..1023]: uint8_t  peak_bar[128](decaying peak-hold heights)
+ *   All lookup tables (Hann half-window 256 B, Q15 sine 512 B, bitrev 128 B)
+ *   reside in `const` Flash (0 bytes SRAM). Total static SRAM added: ~28 bytes.
+ *
+ * Timing Design (48 MHz SYSCLK):
+ *   Uses idle TIM1 (PB8 MOSFET is forced OFF via Settings_ApplyOutputsOff() and
+ *   PB8 is clamped to GPIO OUTPUT_PP LOW during FFT mode) with exact integer
+ *   divisors of 48 MHz (0.00% timer frequency error across all 8 spans).
+ *   Zero conflict with TIM3 (PA6 backlight), TIM6 (1 ms button), LPTIM, or DMA_CH1-5.
+ */
+
+#include "fft_analyzer.h"
+#include "main.h"
+#include "nv3029.h"
+#include "pwm.h"
+#include "mosfet_pwm.h"
+#include "settings.h"
+#include "button.h"
+#include "sleep_wake.h"
+#include "iwdg.h"
+#include "n32g031.h"
+#include "n32g031_adc.h"
+#include "n32g031_gpio.h"
+#include "n32g031_rcc.h"
+#include "n32g031_tim.h"
+#include "n32g031_spi.h"
+#include "n32g031_exti.h"
+#if FFT_USE_PGA
+#include "n32g031_opamp.h"
+#endif
+#include <stdio.h>
+#include <string.h>
+
+/* ============================================================================
+ * Pin Configuration Resolution
+ * ============================================================================ */
+
+#if FFT_INPUT_PIN_SELECT == FFT_INPUT_PA0
+  #define FFT_PIN_PORT          GPIOA
+  #define FFT_PIN_MASK          GPIO_PIN_0
+  #define FFT_ADC_CHANNEL       ADC_CH_0
+  #define FFT_PIN_NAME          "PA0"
+  #if FFT_USE_PGA
+    #define FFT_OPAMP_VPSEL     OPAMP_CS_VPSEL_PA0
+  #endif
+#elif FFT_INPUT_PIN_SELECT == FFT_INPUT_PA1
+  #define FFT_PIN_PORT          GPIOA
+  #define FFT_PIN_MASK          GPIO_PIN_1
+  #define FFT_ADC_CHANNEL       ADC_CH_1
+  #define FFT_PIN_NAME          "PA1"
+  #if FFT_USE_PGA
+    #define FFT_OPAMP_VPSEL     OPAMP_CS_VPSEL_PA1
+  #endif
+#elif FFT_INPUT_PIN_SELECT == FFT_INPUT_PA2
+  #define FFT_PIN_PORT          GPIOA
+  #define FFT_PIN_MASK          GPIO_PIN_2
+  #define FFT_ADC_CHANNEL       ADC_CH_2
+  #define FFT_PIN_NAME          "PA2"
+#elif FFT_INPUT_PIN_SELECT == FFT_INPUT_PA3
+  #define FFT_PIN_PORT          GPIOA
+  #define FFT_PIN_MASK          GPIO_PIN_3
+  #define FFT_ADC_CHANNEL       ADC_CH_3
+  #define FFT_PIN_NAME          "PA3"
+#elif FFT_INPUT_PIN_SELECT == FFT_INPUT_PA4
+  #define FFT_PIN_PORT          GPIOA
+  #define FFT_PIN_MASK          GPIO_PIN_4
+  #define FFT_ADC_CHANNEL       ADC_CH_4
+  #define FFT_PIN_NAME          "PA4"
+  #if FFT_USE_PGA
+    #define FFT_OPAMP_VPSEL     OPAMP_CS_VPSEL_PA4
+  #endif
+#elif FFT_INPUT_PIN_SELECT == FFT_INPUT_PB2
+  #define FFT_PIN_PORT          GPIOB
+  #define FFT_PIN_MASK          GPIO_PIN_2
+  #define FFT_ADC_CHANNEL       ADC_CH_10
+  #define FFT_PIN_NAME          "PB2"
+#else
+  #error "Unsupported FFT_INPUT_PIN_SELECT value in fft_analyzer.h"
+#endif
+
+/* ============================================================================
+ * Display Geometry (128 x 160 TFT)
+ * ============================================================================ */
+
+#define FFT_HDR_Y               0U
+#define FFT_HDR_H               10U
+#define FFT_PEAK_TXT_Y          10U
+#define FFT_BORDER_TOP_Y        20U
+#define FFT_CARET_Y             21U     /* 3 px tall dominant-peak caret strip (y = 21..23) */
+#define FFT_GRAPH_Y_TOP         24U     /* Spectrum bar area top */
+#define FFT_GRAPH_Y_BOT         135U    /* Spectrum bar area bottom (inclusive) */
+#define FFT_GRAPH_H             112U    /* FFT_GRAPH_Y_BOT - FFT_GRAPH_Y_TOP + 1 */
+#define FFT_AXIS_LINE_Y         136U
+#define FFT_AXIS_TXT_Y          139U
+#define FFT_FOOTER_LINE_Y       149U
+#define FFT_FOOTER_TXT_Y        151U
+
+/* Color thresholds in bar height (0..112 px) */
+#define FFT_ZONE_YELLOW_H       66U     /* >= 66 px (~59%): yellow */
+#define FFT_ZONE_RED_H          92U     /* >= 92 px (~82%): red */
+
+/* Minimum normalized magnitude to report a valid peak (~-54 dBFS) */
+#define FFT_PEAK_MIN_MAG        96UL
+/* Minimum separation (in bins) between primary and secondary peaks */
+#define FFT_PEAK2_MIN_SEP       5U
+
+/* Direct register masks for fast deterministic capture */
+#define FFT_ADC_SWSTRRCH_MSK    (1UL << 22)
+#define FFT_TIM1_EVTGEN         (*(volatile uint16_t *)((uintptr_t)TIM1 + 0x14UL))
+#define FFT_DEFAULT_RANGE_IDX   4U      /* 20 kHz (Fs = 40 kHz, audio spectrum) */
+
+/* ============================================================================
+ * Frequency Range Table (Exact Integer Divisors of 48 MHz SYSCLK)
+ * ============================================================================ */
+
+typedef struct {
+    const char *span_lbl;       /* Header span string, e.g. "20kHz" */
+    const char *mid_lbl;        /* Bottom axis Fmax/2 label */
+    const char *max_lbl;        /* Bottom axis Fmax label */
+    uint32_t    fs_hz;          /* Exact sampling frequency (Hz), multiple of 8 */
+    uint16_t    tim1_psc;       /* TIM1 prescaler (0 = 48 MHz tick) */
+    uint16_t    tim1_arr;       /* TIM1 auto-reload: 48e6 / ((PSC+1)*(ARR+1)) == fs_hz */
+    uint32_t    adc_hclk_div;   /* RCC_ADCHCLK_DIVx (max 16 MHz <= 18 MHz spec) */
+    uint8_t     adc_samp_time;  /* ADC_SAMP_TIME_xCYCLES5 */
+} FftRangeCfg_t;
+
+static const FftRangeCfg_t k_fft_ranges[FFT_RANGE_COUNT] = {
+    /* span     mid      max      Fs (Hz)   PSC   ARR     ADCHCLK (fADC)     Sample Time */
+    { " 1kHz", "500",   "1k",      2000UL,   0U, 23999U, RCC_ADCHCLK_DIV6,  ADC_SAMP_TIME_120CYCLES5 }, /* 8 MHz, 16.6 us */
+    { "2.5k ", "1.25k", "2.5k",    5000UL,   0U,  9599U, RCC_ADCHCLK_DIV6,  ADC_SAMP_TIME_120CYCLES5 }, /* 8 MHz, 16.6 us */
+    { " 5kHz", "2.5k",  "5k",     10000UL,   0U,  4799U, RCC_ADCHCLK_DIV6,  ADC_SAMP_TIME_88CYCLES5  }, /* 8 MHz, 12.6 us */
+    { "10kHz", "5k",    "10k",    20000UL,   0U,  2399U, RCC_ADCHCLK_DIV4,  ADC_SAMP_TIME_56CYCLES5  }, /* 12 MHz, 5.7 us */
+    { "20kHz", "10k",   "20k",    40000UL,   0U,  1199U, RCC_ADCHCLK_DIV4,  ADC_SAMP_TIME_42CYCLES5  }, /* 12 MHz, 4.5 us */
+    { "50kHz", "25k",   "50k",   100000UL,   0U,   479U, RCC_ADCHCLK_DIV3,  ADC_SAMP_TIME_29CYCLES5  }, /* 16 MHz, 2.6 us */
+    { "100k ", "50k",   "100k",  200000UL,   0U,   239U, RCC_ADCHCLK_DIV3,  ADC_SAMP_TIME_14CYCLES5  }, /* 16 MHz, 1.7 us */
+    { "200k ", "100k",  "200k",  400000UL,   0U,   119U, RCC_ADCHCLK_DIV3,  ADC_SAMP_TIME_6CYCLES5   }  /* 16 MHz, 1.2 us */
+};
+
+#if FFT_USE_PGA
+static const uint8_t k_pga_gains[6] = { 1U, 2U, 4U, 8U, 16U, 32U };
+#endif
+
+/* ============================================================================
+ * Flash-Resident Q15 Lookup Tables (0 bytes SRAM, 896 bytes Flash total)
+ * ============================================================================ */
+
+/* Symmetric half-Hann window for N=256: round(32767 * 0.5 * (1 - cos(2*pi*n/255))) */
+static const uint16_t k_fft_hann_half[128] = {
+        0,     5,    20,    45,    80,   124,   179,   243,
+      317,   401,   495,   598,   711,   833,   965,  1106,
+     1257,  1416,  1585,  1763,  1949,  2145,  2349,  2561,
+     2782,  3011,  3249,  3494,  3747,  4008,  4276,  4552,
+     4834,  5124,  5421,  5724,  6034,  6350,  6672,  7000,
+     7334,  7673,  8018,  8367,  8722,  9081,  9444,  9812,
+    10184, 10559, 10938, 11321, 11706, 12094, 12485, 12879,
+    13274, 13671, 14070, 14470, 14872, 15274, 15677, 16081,
+    16484, 16888, 17291, 17694, 18096, 18497, 18897, 19295,
+    19691, 20085, 20477, 20867, 21254, 21638, 22019, 22396,
+    22770, 23139, 23505, 23866, 24223, 24575, 24922, 25264,
+    25601, 25932, 26257, 26576, 26889, 27195, 27495, 27789,
+    28075, 28354, 28626, 28891, 29148, 29397, 29638, 29871,
+    30096, 30313, 30521, 30721, 30912, 31094, 31267, 31432,
+    31587, 31732, 31869, 31996, 32114, 32222, 32320, 32409,
+    32488, 32557, 32617, 32666, 32706, 32736, 32756, 32766
+};
+
+/* Full-cycle Q15 sine table for N=256: sin(2*pi*k/256), cos(k) = sin[(k+64)&255] */
+static const int16_t k_fft_sin256[256] = {
+         0,    804,   1608,   2410,   3212,   4011,   4808,   5602,
+      6393,   7179,   7962,   8739,   9512,  10278,  11039,  11793,
+     12539,  13279,  14010,  14732,  15446,  16151,  16846,  17530,
+     18204,  18868,  19519,  20159,  20787,  21403,  22005,  22594,
+     23170,  23731,  24279,  24811,  25329,  25832,  26319,  26790,
+     27245,  27683,  28105,  28510,  28898,  29268,  29621,  29956,
+     30273,  30571,  30852,  31113,  31356,  31580,  31785,  31971,
+     32137,  32285,  32412,  32521,  32609,  32678,  32728,  32757,
+     32767,  32757,  32728,  32678,  32609,  32521,  32412,  32285,
+     32137,  31971,  31785,  31580,  31356,  31113,  30852,  30571,
+     30273,  29956,  29621,  29268,  28898,  28510,  28105,  27683,
+     27245,  26790,  26319,  25832,  25329,  24811,  24279,  23731,
+     23170,  22594,  22005,  21403,  20787,  20159,  19519,  18868,
+     18204,  17530,  16846,  16151,  15446,  14732,  14010,  13279,
+     12539,  11793,  11039,  10278,   9512,   8739,   7962,   7179,
+      6393,   5602,   4808,   4011,   3212,   2410,   1608,    804,
+         0,   -804,  -1608,  -2410,  -3212,  -4011,  -4808,  -5602,
+     -6393,  -7179,  -7962,  -8739,  -9512, -10278, -11039, -11793,
+    -12539, -13279, -14010, -14732, -15446, -16151, -16846, -17530,
+    -18204, -18868, -19519, -20159, -20787, -21403, -22005, -22594,
+    -23170, -23731, -24279, -24811, -25329, -25832, -26319, -26790,
+    -27245, -27683, -28105, -28510, -28898, -29268, -29621, -29956,
+    -30273, -30571, -30852, -31113, -31356, -31580, -31785, -31971,
+    -32137, -32285, -32412, -32521, -32609, -32678, -32728, -32757,
+    -32767, -32757, -32728, -32678, -32609, -32521, -32412, -32285,
+    -32137, -31971, -31785, -31580, -31356, -31113, -30852, -30571,
+    -30273, -29956, -29621, -29268, -28898, -28510, -28105, -27683,
+    -27245, -26790, -26319, -25832, -25329, -24811, -24279, -23731,
+    -23170, -22594, -22005, -21403, -20787, -20159, -19519, -18868,
+    -18204, -17530, -16846, -16151, -15446, -14732, -14010, -13279,
+    -12539, -11793, -11039, -10278,  -9512,  -8739,  -7962,  -7179,
+     -6393,  -5602,  -4808,  -4011,  -3212,  -2410,  -1608,   -804
+};
+
+/* 7-bit bit-reversal table for 128-point complex FFT */
+static const uint8_t k_fft_bitrev128[128] = {
+      0,  64,  32,  96,  16,  80,  48, 112,   8,  72,  40, 104,  24,  88,  56, 120,
+      4,  68,  36, 100,  20,  84,  52, 116,  12,  76,  44, 108,  28,  92,  60, 124,
+      2,  66,  34,  98,  18,  82,  50, 114,  10,  74,  42, 106,  26,  90,  58, 122,
+      6,  70,  38, 102,  22,  86,  54, 118,  14,  78,  46, 110,  30,  94,  62, 126,
+      1,  65,  33,  97,  17,  81,  49, 113,   9,  73,  41, 105,  25,  89,  57, 121,
+      5,  69,  37, 101,  21,  85,  53, 117,  13,  77,  45, 109,  29,  93,  61, 125,
+      3,  67,  35,  99,  19,  83,  51, 115,  11,  75,  43, 107,  27,  91,  59, 123,
+      7,  71,  39, 103,  23,  87,  55, 119,  15,  79,  47, 111,  31,  95,  63, 127
+};
+
+/* ============================================================================
+ * Shared Buffer Overlay (Zero Additional Buffer SRAM)
+ * ============================================================================ */
+
+static int16_t  *fft_buf_samples(void)  { return (int16_t  *)(void *)(buffer + 0U);   }
+static uint16_t *fft_buf_mag(void)      { return (uint16_t *)(void *)(buffer + 512U); }
+static uint8_t  *fft_buf_prev_bar(void) { return (uint8_t  *)(buffer + 768U);         }
+static uint8_t  *fft_buf_peak_bar(void) { return (uint8_t  *)(buffer + 896U);         }
+
+/* ============================================================================
+ * Module State (~20 bytes SRAM)
+ * ============================================================================ */
+
+static bool     s_active        = false;
+static uint8_t  s_range_idx     = FFT_DEFAULT_RANGE_IDX;
+static bool     s_hold_paused   = false;
+static uint8_t  s_prev_caret_x  = 0xFFU;
+static uint32_t s_last_decay_ms = 0U;
+static uint32_t s_last_txt_ms   = 0U;
+#if FFT_USE_PGA
+static uint8_t  s_pga_idx       = 0U;
+static uint8_t  s_saved_bl_duty = 50U;
+#endif
+
+/* ============================================================================
+ * Fast Integer Math Helpers (Cortex-M0, 0 floating point)
+ * ============================================================================ */
+
+static int16_t fft_sat16(int32_t x)
+{
+    if (x > 32767L)  return  32767;
+    if (x < -32768L) return -32768;
+    return (int16_t)x;
+}
+
+static uint16_t fft_isqrt32(uint32_t n)
+{
+    uint32_t res = 0UL;
+    uint32_t bit = 1UL << 30;
+
+    while (bit > n) {
+        bit >>= 2;
+    }
+    while (bit != 0UL) {
+        if (n >= (res + bit)) {
+            n   -= (res + bit);
+            res  = (res >> 1) + bit;
+        } else {
+            res >>= 1;
+        }
+        bit >>= 2;
+    }
+    return (uint16_t)res;
+}
+
+/**
+ * @brief Fast fixed-point log2(v) * 16 (Q4 format: 16 units = 6.02 dB).
+ *        Returns 0 for v <= 1, 256 for v == 65536.
+ */
+static uint16_t fft_log2_q4(uint32_t v)
+{
+    if (v <= 1UL) {
+        return 0U;
+    }
+    uint16_t msb = 0U;
+    uint32_t t = v;
+    if (t >= 0x10000UL) { t >>= 16; msb += 16U; }
+    if (t >= 0x00100UL) { t >>=  8; msb +=  8U; }
+    if (t >= 0x00010UL) { t >>=  4; msb +=  4U; }
+    if (t >= 0x00004UL) { t >>=  2; msb +=  2U; }
+    if (t >= 0x00002UL) { msb += 1U; }
+
+    uint16_t frac;
+    if (msb >= 4U) {
+        frac = (uint16_t)((v >> (msb - 4U)) & 0x0FU);
+    } else {
+        frac = (uint16_t)((v << (4U - msb)) & 0x0FU);
+    }
+    return (uint16_t)((msb << 4) | frac);
+}
+
+/**
+ * @brief Map normalized FFT magnitude (0..65536) to 0..FFT_GRAPH_H bar pixels
+ *        across an ~66 dB logarithmic display range (-66 dBFS .. 0 dBFS).
+ */
+static uint8_t fft_mag_to_bar_height(uint32_t mag_norm)
+{
+    /* Floor: mag_norm <= 32 -> log2_q4 = 80 (-66 dBFS) => 0 px
+     * Full : mag_norm == 65536 -> log2_q4 = 256 (0 dBFS) => 112 px */
+    uint16_t lq4 = fft_log2_q4(mag_norm);
+    if (lq4 <= 80U) {
+        return 0U;
+    }
+    uint32_t h = (((uint32_t)(lq4 - 80U) * (uint32_t)FFT_GRAPH_H) + 88UL) / 176UL;
+    if (h > FFT_GRAPH_H) {
+        h = FFT_GRAPH_H;
+    }
+    return (uint8_t)h;
+}
+
+/* ============================================================================
+ * Standalone 256-Point Real-Packed Q15 Radix-2 FFT Engine
+ * ============================================================================ */
+
+/**
+ * @brief Compute 256-point real FFT from raw 12-bit ADC samples in-place.
+ *        Input : samples[0..255] (0..4095)
+ *        Output: mag[0..127] (uint16_t), returns extra_shift (0..4) such that
+ *                true normalized magnitude = mag[k] << (4 - extra_shift).
+ */
+static uint8_t fft_compute_q15_256(int16_t *samples, uint16_t *mag)
+{
+    /* 1. Compute block mean (DC offset) and peak centered excursion */
+    int32_t sum = 0L;
+    for (uint16_t n = 0U; n < FFT_SIZE; n++) {
+        sum += (int32_t)samples[n];
+    }
+    int32_t mean = (sum + 128L) >> 8;
+
+    int32_t max_abs = 0L;
+    for (uint16_t n = 0U; n < FFT_SIZE; n++) {
+        int32_t d = (int32_t)samples[n] - mean;
+        samples[n] = (int16_t)d;
+        int32_t a = (d < 0L) ? -d : d;
+        if (a > max_abs) {
+            max_abs = a;
+        }
+    }
+
+    /* Block-floating-point pre-shift (3..7) preserves full Q15 precision on tiny signals */
+    uint8_t extra_shift = 0U;
+    if (max_abs > 0L) {
+        while ((extra_shift < 4U) && ((max_abs << (4U + extra_shift)) <= 24576L)) {
+            extra_shift++;
+        }
+    }
+    uint8_t total_shift = (uint8_t)(3U + extra_shift);
+
+    /* 2. Apply Q15 Hann window (symmetric); data is already packed as 128 complex pairs */
+    for (uint16_t n = 0U; n < FFT_SIZE; n++) {
+        uint16_t w = (n < FFT_BINS) ? k_fft_hann_half[n] : k_fft_hann_half[(FFT_SIZE - 1U) - n];
+        int32_t  v = ((int32_t)samples[n]) << total_shift;
+        samples[n] = fft_sat16((v * (int32_t)w + 16384L) >> 15);
+    }
+
+    /* 3. Bit-reverse permutation of 128 complex pairs */
+    for (uint16_t k = 0U; k < FFT_BINS; k++) {
+        uint16_t r = k_fft_bitrev128[k];
+        if (k < r) {
+            int16_t tr = samples[2U * k];
+            int16_t ti = samples[2U * k + 1U];
+            samples[2U * k]      = samples[2U * r];
+            samples[2U * k + 1U] = samples[2U * r + 1U];
+            samples[2U * r]      = tr;
+            samples[2U * r + 1U] = ti;
+        }
+    }
+
+    /* 4. 128-point Radix-2 DIT Complex FFT (7 stages, >>1 per stage prevents overflow) */
+    for (uint16_t len = 2U; len <= FFT_BINS; len <<= 1) {
+        uint16_t half    = len >> 1;
+        uint8_t  step256 = (uint8_t)(FFT_SIZE / len); /* 128, 64, 32, 16, 8, 4, 2 */
+
+        for (uint16_t base = 0U; base < FFT_BINS; base = (uint16_t)(base + len)) {
+            uint8_t angle = 0U;
+            for (uint16_t j = 0U; j < half; j++) {
+                int32_t wr = (int32_t)k_fft_sin256[(uint8_t)(angle + 64U)];
+                int32_t wi = -(int32_t)k_fft_sin256[angle];
+                angle = (uint8_t)(angle + step256);
+
+                uint16_t i0 = (uint16_t)((base + j) << 1);
+                uint16_t i1 = (uint16_t)((base + j + half) << 1);
+
+                int32_t ur = (int32_t)samples[i0];
+                int32_t ui = (int32_t)samples[i0 + 1U];
+                int32_t vr = (int32_t)samples[i1];
+                int32_t vi = (int32_t)samples[i1 + 1U];
+
+                int32_t tr = (vr * wr - vi * wi + 16384L) >> 15;
+                int32_t ti = (vr * wi + vi * wr + 16384L) >> 15;
+
+                samples[i0]      = (int16_t)((ur + tr) >> 1);
+                samples[i0 + 1U] = (int16_t)((ui + ti) >> 1);
+                samples[i1]      = (int16_t)((ur - tr) >> 1);
+                samples[i1 + 1U] = (int16_t)((ui - ti) >> 1);
+            }
+        }
+    }
+
+    /* 5. Real-FFT unpack for bins 0..127 -> integer Euclidean magnitude */
+    mag[0] = 0U; /* DC suppressed */
+
+    for (uint16_t k = 1U; k < 64U; k++) {
+        uint16_t m    = (uint16_t)(FFT_BINS - k);
+        int32_t  zr_k = (int32_t)samples[2U * k];
+        int32_t  zi_k = (int32_t)samples[2U * k + 1U];
+        int32_t  zr_m = (int32_t)samples[2U * m];
+        int32_t  zi_m = (int32_t)samples[2U * m + 1U];
+
+        int32_t er  = (zr_k + zr_m) >> 1;
+        int32_t ei  = (zi_k - zi_m) >> 1;
+        int32_t or_ = (zi_k + zi_m) >> 1;
+        int32_t oi  = (zr_m - zr_k) >> 1;
+
+        int32_t wr = (int32_t)k_fft_sin256[(uint8_t)(k + 64U)];
+        int32_t wi = -(int32_t)k_fft_sin256[(uint8_t)k];
+
+        int32_t pr = (or_ * wr - oi * wi + 16384L) >> 15;
+        int32_t pi = (or_ * wi + oi * wr + 16384L) >> 15;
+
+        int32_t xr_k = (er + pr) >> 1;
+        int32_t xi_k = (ei + pi) >> 1;
+        int32_t xr_m = (er - pr) >> 1;
+        int32_t xi_m = (pi - ei) >> 1;
+
+        mag[k] = fft_isqrt32((uint32_t)(xr_k * xr_k + xi_k * xi_k));
+        mag[m] = fft_isqrt32((uint32_t)(xr_m * xr_m + xi_m * xi_m));
+    }
+
+    /* Bin 64 (quarter sample rate) */
+    {
+        int32_t xr_64 = ((int32_t)samples[128U]) >> 1;
+        int32_t xi_64 = (-((int32_t)samples[129U])) >> 1;
+        mag[64] = fft_isqrt32((uint32_t)(xr_64 * xr_64 + xi_64 * xi_64));
+    }
+
+    return extra_shift;
+}
+
+/**
+ * @brief Parabolic sub-bin peak frequency interpolation (pure 32-bit integer math).
+ *        All Fs in k_fft_ranges[] are exact multiples of 8 Hz, avoiding overflow.
+ */
+static uint32_t fft_interp_peak_hz(const uint16_t *mag, uint8_t bin, uint32_t fs_hz)
+{
+    int32_t delta_q6 = 0L;
+
+    if ((bin >= 2U) && (bin <= (FFT_BINS - 2U))) {
+        int32_t left   = (int32_t)mag[bin - 1U];
+        int32_t center = (int32_t)mag[bin];
+        int32_t right  = (int32_t)mag[bin + 1U];
+        int32_t denom  = left - (2L * center) + right;
+        if (denom < -1L) {
+            /* delta = (left - right) / (2 * denom) in Q6 (-32..+32 -> -0.5..+0.5 bins) */
+            delta_q6 = ((left - right) * 32L) / denom;
+            if (delta_q6 >  32L) delta_q6 =  32L;
+            if (delta_q6 < -32L) delta_q6 = -32L;
+        }
+    }
+
+    int32_t bin_q6 = ((int32_t)bin << 6) + delta_q6;
+    if (bin_q6 < 0L) bin_q6 = 0L;
+
+    /* (bin_q6 / 64) * (fs_hz / 256) == (bin_q6 * (fs_hz / 8)) / 2048 */
+    return (((uint32_t)bin_q6 * (fs_hz >> 3)) + 1024UL) >> 11;
+}
+
+static void fft_format_freq(char *dst, size_t dst_sz, uint32_t freq_hz, bool compact)
+{
+    if (freq_hz >= 100000UL) {
+        /* e.g. "125k" or "125.0k" */
+        uint32_t khz = (freq_hz + 500UL) / 1000UL;
+        snprintf(dst, dst_sz, compact ? "%uk" : "%u kHz", (unsigned int)khz);
+    } else if (freq_hz >= 10000UL) {
+        /* e.g. "12.5k" or "12.5kHz" */
+        uint32_t khz10 = (freq_hz + 50UL) / 100UL;
+        snprintf(dst, dst_sz, compact ? "%u.%uk" : "%u.%ukHz",
+                 (unsigned int)(khz10 / 10UL), (unsigned int)(khz10 % 10UL));
+    } else if (freq_hz >= 1000UL) {
+        /* e.g. "1.25k" or "1.25kHz" */
+        uint32_t khz100 = (freq_hz + 5UL) / 10UL;
+        snprintf(dst, dst_sz, compact ? "%u.%02uk" : "%u.%02ukHz",
+                 (unsigned int)(khz100 / 100UL), (unsigned int)(khz100 % 100UL));
+    } else {
+        snprintf(dst, dst_sz, compact ? "%uHz" : "%u Hz", (unsigned int)freq_hz);
+    }
+}
+
+/* ============================================================================
+ * Hardware Configuration: OPAMP/PGA (Optional), Input Pin, TIM1, & ADC
+ * ============================================================================ */
+
+#if FFT_USE_PGA
+static void fft_pga_apply(uint8_t gain_idx)
+{
+    if (gain_idx >= 6U) {
+        gain_idx = 0U;
+    }
+    s_pga_idx = gain_idx;
+
+    if (k_pga_gains[gain_idx] == 1U) {
+        /* 1x bypass: disable OPAMP and sample VP pin directly */
+        OPAMP_Enable(DISABLE);
+        return;
+    }
+
+    /* Enable OPAMP in internal PGA mode (output hardwired to PA6 / ADC_CH_6) */
+    RCC_EnableAPB1PeriphClk(RCC_APB1_PERIPH_OPAMP, ENABLE);
+
+    GPIO_InitType gpio_init;
+    GPIO_InitStruct(&gpio_init);
+    gpio_init.Pin       = GPIO_PIN_6;
+    gpio_init.GPIO_Mode = GPIO_MODE_ANALOG;
+    GPIO_InitPeripheral(GPIOA, &gpio_init);
+
+    OPAMP_InitType opa_init;
+    OPAMP_StructInit(&opa_init);
+    opa_init.TimeAutoMuxEn = DISABLE;
+    opa_init.Mod           = OPAMP_CS_PGA_EN;
+
+    switch (k_pga_gains[gain_idx]) {
+        case 2U:  opa_init.Gain = OPAMP_CS_PGA_GAIN_2;  break;
+        case 4U:  opa_init.Gain = OPAMP_CS_PGA_GAIN_4;  break;
+        case 8U:  opa_init.Gain = OPAMP_CS_PGA_GAIN_8;  break;
+        case 16U: opa_init.Gain = OPAMP_CS_PGA_GAIN_16; break;
+        case 32U: opa_init.Gain = OPAMP_CS_PGA_GAIN_32; break;
+        default:  opa_init.Gain = OPAMP_CS_PGA_GAIN_2;  break;
+    }
+
+    OPAMP_Enable(DISABLE);
+    OPAMP_Init(&opa_init);
+    OPAMP_SetVpSel(FFT_OPAMP_VPSEL);
+    OPAMP_Enable(ENABLE);
+
+    /* Wait >= 5 us OPAMP startup time (Datasheet Table 4-36) */
+    for (volatile uint32_t d = 0; d < 200U; d++) {}
+}
+#endif
+
+static uint8_t fft_active_adc_channel(void)
+{
+#if FFT_USE_PGA
+    if (k_pga_gains[s_pga_idx] > 1U) {
+        return ADC_CH_6; /* OPAMP_VOUT -> ADC_CH_6 */
+    }
+#endif
+    return FFT_ADC_CHANNEL;
+}
+
+static void fft_config_input_pin_enter(void)
+{
+    GPIO_InitType gpio_init;
+
+    /* Clamp PB8 (TV2 MOSFET) to GPIO OUTPUT_PP LOW while borrowing TIM1 */
+    TIM_EnableCtrlPwmOutputs(TIM1, DISABLE);
+    TIM_Enable(TIM1, DISABLE);
+    GPIO_InitStruct(&gpio_init);
+    gpio_init.Pin       = GPIO_PIN_8;
+    gpio_init.GPIO_Mode = GPIO_MODE_OUTPUT_PP;
+    gpio_init.GPIO_Pull = GPIO_NO_PULL;
+    GPIO_InitPeripheral(GPIOB, &gpio_init);
+    GPIO_ResetBits(GPIOB, GPIO_PIN_8);
+
+#if FFT_INPUT_PIN_SELECT == FFT_INPUT_PA3
+    /* Mask EXTI3 while PA3 (MIC) is used as an analog FFT input */
+    EXTI->IMASK &= ~EXTI_LINE3;
+    EXTI_ClrITPendBit(EXTI_LINE3);
+#elif FFT_INPUT_PIN_SELECT == FFT_INPUT_PA4
+    /* Errata 4.1: drive PA4 LOW before switching to GPIO_MODE_ANALOG */
+    GPIO_ResetBits(GPIOA, GPIO_PIN_4);
+#elif FFT_INPUT_PIN_SELECT == FFT_INPUT_PB2
+    /* Ensure Q5 (PA12) battery divider switch is ON when sampling PB2 */
+    GPIO_SetBits(GPIOA, GPIO_PIN_12);
+#endif
+
+    GPIO_InitStruct(&gpio_init);
+    gpio_init.Pin       = FFT_PIN_MASK;
+    gpio_init.GPIO_Mode = GPIO_MODE_ANALOG;
+    GPIO_InitPeripheral(FFT_PIN_PORT, &gpio_init);
+
+#if FFT_USE_PGA
+    s_saved_bl_duty = PWM_GetDutyCycle();
+    PWM_Enable(0);
+    uint8_t init_idx = 0U;
+    for (uint8_t i = 0U; i < 6U; i++) {
+        if (k_pga_gains[i] == (uint8_t)FFT_PGA_DEFAULT_GAIN) {
+            init_idx = i;
+            break;
+        }
+    }
+    fft_pga_apply(init_idx);
+#endif
+}
+
+static void fft_restore_hardware_exit(void)
+{
+    GPIO_InitType gpio_init;
+
+    /* 1. Stop TIM1 and restore dual MOSFET PWM (both channels 0% OFF) */
+    TIM_Enable(TIM1, DISABLE);
+    MosfetPWM_Init();
+
+#if FFT_USE_PGA
+    /* 2. Disable OPAMP and restore PA6 20 kHz backlight PWM */
+    OPAMP_Enable(DISABLE);
+    RCC_EnableAPB1PeriphClk(RCC_APB1_PERIPH_OPAMP, DISABLE);
+    PWM_Init(20000);
+    PWM_SetDutyCycle(s_saved_bl_duty);
+#endif
+
+    /* 3. Restore borrowed input pin to its standard XD0011 board function */
+#if FFT_INPUT_PIN_SELECT == FFT_INPUT_PA3
+    GPIO_InitStruct(&gpio_init);
+    gpio_init.Pin       = GPIO_PIN_3;
+    gpio_init.GPIO_Mode = GPIO_MODE_INPUT;
+    gpio_init.GPIO_Pull = GPIO_PULL_DOWN;
+    GPIO_InitPeripheral(GPIOA, &gpio_init);
+    EXTI_ClrITPendBit(EXTI_LINE3);
+    EXTI->IMASK |= EXTI_LINE3;
+#elif FFT_INPUT_PIN_SELECT == FFT_INPUT_PA4
+    GPIO_InitStruct(&gpio_init);
+    gpio_init.Pin       = GPIO_PIN_4;
+    gpio_init.GPIO_Mode = GPIO_MODE_OUTPUT_PP;
+    gpio_init.GPIO_Pull = GPIO_NO_PULL;
+    GPIO_InitPeripheral(GPIOA, &gpio_init);
+    GPIO_ResetBits(GPIOA, GPIO_PIN_4);
+#else
+    (void)gpio_init;
+#endif
+
+    /* 4. Restore default 8 MHz ADC clock used by adc.c / voltage_monitor.c */
+    ADC_ConfigClk(ADC_CTRL3_CKMOD_AHB, RCC_ADCHCLK_DIV6);
+}
+
+/**
+ * @brief Capture 256 deterministically-timed ADC samples using TIM1 update flags.
+ */
+static void fft_capture_samples(int16_t *dst)
+{
+    const FftRangeCfg_t *cfg = &k_fft_ranges[s_range_idx];
+    uint8_t ch = fft_active_adc_channel();
+
+    /* Configure ADC clock, channel, and sample time for this frequency span */
+    ADC_ConfigClk(ADC_CTRL3_CKMOD_AHB, cfg->adc_hclk_div);
+    ADC_ConfigRegularChannel(ADC, ch, 1U, cfg->adc_samp_time);
+
+    /* 2 dummy conversions to settle the ADC S/H capacitor on this channel */
+    for (uint8_t d = 0U; d < 2U; d++) {
+        uint32_t guard = 50000UL;
+        ADC->STS = (~(uint32_t)ADC_FLAG_ENDC) & ADC_STS_RESERVE_MASK;
+        ADC->CTRL2 |= FFT_ADC_SWSTRRCH_MSK;
+        while (((ADC->STS & ADC_FLAG_ENDC) == 0UL) && --guard) {}
+        (void)ADC->DAT;
+        ADC->STS = (~(uint32_t)ADC_FLAG_ENDC) & ADC_STS_RESERVE_MASK;
+    }
+
+    /* Configure TIM1 as pure up-counter (MOEN stays 0; zero external pin output) */
+    RCC_EnableAPB2PeriphClk(RCC_APB2_PERIPH_TIM1, ENABLE);
+    TIM_Enable(TIM1, DISABLE);
+    TIM_EnableCtrlPwmOutputs(TIM1, DISABLE);
+    TIM1->CTRL1 &= (uint16_t)~0x0080U; /* Disable ARR preload for immediate update */
+    TIM1->PSC    = cfg->tim1_psc;
+    TIM1->AR     = cfg->tim1_arr;
+    TIM1->CNT    = 0U;
+    FFT_TIM1_EVTGEN = 0x0001U;         /* Latch PSC/AR immediately */
+    TIM1->STS    = (uint16_t)~TIM_FLAG_UPDATE;
+    TIM_Enable(TIM1, ENABLE);
+
+    /* Timed capture loop (256 samples at exact Fs = 48 MHz / ((PSC+1)*(ARR+1))) */
+    bool slow_range = (cfg->fs_hz <= 10000UL);
+    for (uint16_t i = 0U; i < FFT_SIZE; i++) {
+        uint32_t guard = 200000UL;
+        while (((TIM1->STS & TIM_FLAG_UPDATE) == 0U) && --guard) {}
+        TIM1->STS = (uint16_t)~TIM_FLAG_UPDATE;
+
+        ADC->CTRL2 |= FFT_ADC_SWSTRRCH_MSK;
+
+        guard = 50000UL;
+        while (((ADC->STS & ADC_FLAG_ENDC) == 0UL) && --guard) {}
+        dst[i] = (int16_t)(ADC->DAT & 0x0FFFU);
+        ADC->STS = (~(uint32_t)ADC_FLAG_ENDC) & ADC_STS_RESERVE_MASK;
+
+        /* Keep button debouncing & watchdog responsive during slower 25-128 ms captures */
+        if (slow_range && ((i & 0x1FU) == 0x1FU)) {
+            Button_Update();
+            if (IWDG_IsEnabled()) {
+                IWDG_Feed();
+            }
+        }
+    }
+
+    TIM_Enable(TIM1, DISABLE);
+}
+
+/* ============================================================================
+ * Fast Flicker-Free Incremental TFT Rendering (Polled 8-bit SPI1 @ 24 MHz)
+ * ============================================================================ */
+
+static void fft_spi1_fill_pixels(uint16_t color, uint16_t count)
+{
+    uint8_t hi = (uint8_t)(color >> 8);
+    uint8_t lo = (uint8_t)(color & 0xFFU);
+
+    LCD_dc_data();
+    while (count-- > 0U) {
+        while (SPI_I2S_GetStatus(NV3029_SPI, SPI_I2S_TE_FLAG) == RESET) {}
+        SPI_I2S_TransmitData(NV3029_SPI, hi);
+        while (SPI_I2S_GetStatus(NV3029_SPI, SPI_I2S_TE_FLAG) == RESET) {}
+        SPI_I2S_TransmitData(NV3029_SPI, lo);
+    }
+    while (SPI_I2S_GetStatus(NV3029_SPI, SPI_I2S_TE_FLAG) == RESET) {}
+    while (SPI_I2S_GetStatus(NV3029_SPI, SPI_I2S_BUSY_FLAG) == SET) {}
+}
+
+/**
+ * @brief Draw a 1-pixel wide vertical segment [y0..y1] (inclusive).
+ *        Caller must have called spi1_config(false) and LCD_cs_low().
+ */
+static void fft_draw_vline_fast(uint8_t x, uint8_t y0, uint8_t y1, uint16_t color)
+{
+    if (y0 > y1) {
+        return;
+    }
+    LCD_SetWindow(x, y0, x, y1);
+    fft_spi1_fill_pixels(color, (uint16_t)(y1 - y0 + 1U));
+}
+
+/**
+ * @brief Draw a color-graded bar segment from bar height h_lo (exclusive) to
+ *        h_hi (inclusive), splitting cleanly across Green / Yellow / Red zones.
+ */
+static void fft_draw_bar_growth(uint8_t x, uint8_t h_lo, uint8_t h_hi)
+{
+    if (h_hi <= h_lo) {
+        return;
+    }
+
+    /* Zone 1: Green (height 1 .. FFT_ZONE_YELLOW_H) */
+    if (h_lo < FFT_ZONE_YELLOW_H) {
+        uint8_t top = (h_hi < FFT_ZONE_YELLOW_H) ? h_hi : FFT_ZONE_YELLOW_H;
+        uint8_t y0  = (uint8_t)(FFT_GRAPH_Y_BOT + 1U - top);
+        uint8_t y1  = (uint8_t)(FFT_GRAPH_Y_BOT - h_lo);
+        fft_draw_vline_fast(x, y0, y1, COLOR_GREEN);
+    }
+
+    /* Zone 2: Yellow (height FFT_ZONE_YELLOW_H+1 .. FFT_ZONE_RED_H) */
+    if ((h_hi > FFT_ZONE_YELLOW_H) && (h_lo < FFT_ZONE_RED_H)) {
+        uint8_t bot = (h_lo > FFT_ZONE_YELLOW_H) ? h_lo : FFT_ZONE_YELLOW_H;
+        uint8_t top = (h_hi < FFT_ZONE_RED_H)    ? h_hi : FFT_ZONE_RED_H;
+        uint8_t y0  = (uint8_t)(FFT_GRAPH_Y_BOT + 1U - top);
+        uint8_t y1  = (uint8_t)(FFT_GRAPH_Y_BOT - bot);
+        fft_draw_vline_fast(x, y0, y1, COLOR_YELLOW);
+    }
+
+    /* Zone 3: Red (height FFT_ZONE_RED_H+1 .. FFT_GRAPH_H) */
+    if (h_hi > FFT_ZONE_RED_H) {
+        uint8_t bot = (h_lo > FFT_ZONE_RED_H) ? h_lo : FFT_ZONE_RED_H;
+        uint8_t y0  = (uint8_t)(FFT_GRAPH_Y_BOT + 1U - h_hi);
+        uint8_t y1  = (uint8_t)(FFT_GRAPH_Y_BOT - bot);
+        fft_draw_vline_fast(x, y0, y1, COLOR_RED);
+    }
+}
+
+static void fft_draw_header(void)
+{
+    char hdr_left[14];
+    char hdr_right[12];
+
+    LCD_FillRect(0U, FFT_HDR_Y, NV3029_WIDTH, FFT_HDR_H, COLOR_NAVY);
+
+    snprintf(hdr_left, sizeof(hdr_left), "FFT %s", k_fft_ranges[s_range_idx].span_lbl);
+    LCD_draw_string(2U, 1U, hdr_left, COLOR_CYAN, COLOR_NAVY, 1U);
+
+#if FFT_USE_PGA
+    snprintf(hdr_right, sizeof(hdr_right), "%s x%u",
+             FFT_PIN_NAME, (unsigned int)k_pga_gains[s_pga_idx]);
+    LCD_draw_string(74U, 1U, hdr_right, COLOR_YELLOW, COLOR_NAVY, 1U);
+#else
+    if (s_hold_paused) {
+        snprintf(hdr_right, sizeof(hdr_right), "%s HOLD", FFT_PIN_NAME);
+        LCD_draw_string(72U, 1U, hdr_right, COLOR_YELLOW, COLOR_NAVY, 1U);
+    } else {
+        snprintf(hdr_right, sizeof(hdr_right), "%s 1x  ", FFT_PIN_NAME);
+        LCD_draw_string(72U, 1U, hdr_right, COLOR_GREEN, COLOR_NAVY, 1U);
+    }
+#endif
+}
+
+static void fft_draw_axis_and_footer(void)
+{
+    const FftRangeCfg_t *cfg = &k_fft_ranges[s_range_idx];
+
+    /* Top border & bottom axis line */
+    LCD_FillRect(0U, FFT_BORDER_TOP_Y, NV3029_WIDTH, 1U, COLOR_DARKGREY);
+    LCD_FillRect(0U, FFT_AXIS_LINE_Y,  NV3029_WIDTH, 1U, COLOR_LIGHTGREY);
+
+    /* Clear axis label strip and draw tick marks at 0, 25%, 50%, 75%, 100% */
+    LCD_FillRect(0U, (uint8_t)(FFT_AXIS_LINE_Y + 1U), NV3029_WIDTH, 11U, COLOR_BLACK);
+    LCD_FillRect(0U,   (uint8_t)(FFT_AXIS_LINE_Y + 1U), 1U, 2U, COLOR_LIGHTGREY);
+    LCD_FillRect(32U,  (uint8_t)(FFT_AXIS_LINE_Y + 1U), 1U, 2U, COLOR_DARKGREY);
+    LCD_FillRect(64U,  (uint8_t)(FFT_AXIS_LINE_Y + 1U), 1U, 2U, COLOR_LIGHTGREY);
+    LCD_FillRect(96U,  (uint8_t)(FFT_AXIS_LINE_Y + 1U), 1U, 2U, COLOR_DARKGREY);
+    LCD_FillRect(127U, (uint8_t)(FFT_AXIS_LINE_Y + 1U), 1U, 2U, COLOR_LIGHTGREY);
+
+    /* 0, Fmax/2 (centered around x=64), Fmax (right-aligned) */
+    LCD_draw_string(0U, FFT_AXIS_TXT_Y, "0", COLOR_LIGHTGREY, COLOR_BLACK, 1U);
+
+    uint16_t mid_px = (uint16_t)(strlen(cfg->mid_lbl) * 6U);
+    uint16_t mid_x  = (mid_px < 128U) ? (uint16_t)(64U - (mid_px / 2U)) : 40U;
+    LCD_draw_string(mid_x, FFT_AXIS_TXT_Y, cfg->mid_lbl, COLOR_LIGHTGREY, COLOR_BLACK, 1U);
+
+    uint16_t max_px = (uint16_t)(strlen(cfg->max_lbl) * 6U);
+    uint16_t max_x  = (max_px < 128U) ? (uint16_t)(128U - max_px) : 96U;
+    LCD_draw_string(max_x, FFT_AXIS_TXT_Y, cfg->max_lbl, COLOR_LIGHTGREY, COLOR_BLACK, 1U);
+
+    /* Footer divider & controls hint */
+    LCD_FillRect(0U, FFT_FOOTER_LINE_Y, NV3029_WIDTH, 1U, COLOR_DARKGREY);
+#if FFT_USE_PGA
+    LCD_draw_string(7U, FFT_FOOTER_TXT_Y, "1:Rng 2:Gain 3:Exit", COLOR_DARKGREY, COLOR_BLACK, 1U);
+#else
+    LCD_draw_string(7U, FFT_FOOTER_TXT_Y, "1:Rng 2:Hold 3:Exit", COLOR_DARKGREY, COLOR_BLACK, 1U);
+#endif
+}
+
+static void fft_draw_peak_caret(uint8_t new_x)
+{
+    if (s_prev_caret_x == new_x) {
+        return;
+    }
+
+    spi1_config(false);
+    LCD_cs_low();
+
+    /* Erase old 3x3 caret if previously drawn */
+    if (s_prev_caret_x < FFT_BINS) {
+        uint8_t x0 = (s_prev_caret_x > 0U) ? (uint8_t)(s_prev_caret_x - 1U) : 0U;
+        uint8_t x1 = (s_prev_caret_x < 127U) ? (uint8_t)(s_prev_caret_x + 1U) : 127U;
+        LCD_SetWindow(x0, FFT_CARET_Y, x1, (uint8_t)(FFT_CARET_Y + 2U));
+        fft_spi1_fill_pixels(COLOR_BLACK, (uint16_t)((x1 - x0 + 1U) * 3U));
+    }
+
+    /* Draw new inverted triangle caret pointing down at dominant peak column */
+    if (new_x < FFT_BINS) {
+        uint8_t x0 = (new_x > 0U) ? (uint8_t)(new_x - 1U) : 0U;
+        uint8_t x1 = (new_x < 127U) ? (uint8_t)(new_x + 1U) : 127U;
+        LCD_SetWindow(x0, FFT_CARET_Y, x1, FFT_CARET_Y);
+        fft_spi1_fill_pixels(COLOR_YELLOW, (uint16_t)(x1 - x0 + 1U));
+        fft_draw_vline_fast(new_x, (uint8_t)(FFT_CARET_Y + 1U), (uint8_t)(FFT_CARET_Y + 2U), COLOR_YELLOW);
+    }
+
+    LCD_cs_high();
+    s_prev_caret_x = new_x;
+}
+
+static void fft_draw_peak_readout(uint32_t pk1_hz, bool pk1_valid,
+                                  uint32_t pk2_hz, bool pk2_valid)
+{
+    char line[24];
+
+    if (!pk1_valid) {
+        snprintf(line, sizeof(line), "PK: ---              ");
+    } else if (pk2_valid) {
+        char f1[10], f2[10];
+        fft_format_freq(f1, sizeof(f1), pk1_hz, true);
+        fft_format_freq(f2, sizeof(f2), pk2_hz, true);
+        snprintf(line, sizeof(line), "P1:%-6s P2:%-7s", f1, f2);
+    } else {
+        char f1[12];
+        fft_format_freq(f1, sizeof(f1), pk1_hz, false);
+        snprintf(line, sizeof(line), "PK: %-17s", f1);
+    }
+
+    line[21] = '\0'; /* Clamp strictly to 21 chars (126 px) */
+    LCD_draw_string(2U, FFT_PEAK_TXT_Y + 1U, line,
+                    pk1_valid ? COLOR_WHITE : COLOR_DARKGREY, COLOR_BLACK, 1U);
+}
+
+static void fft_clear_graph(void)
+{
+    memset(fft_buf_prev_bar(), 0, FFT_BINS);
+    memset(fft_buf_peak_bar(), 0, FFT_BINS);
+    s_prev_caret_x = 0xFFU;
+    LCD_FillRect(0U, FFT_CARET_Y, NV3029_WIDTH, (uint8_t)(FFT_GRAPH_H + 3U), COLOR_BLACK);
+}
+
+/* ============================================================================
+ * Public Control & Frame Loop
+ * ============================================================================ */
+
+void FFTAnalyzer_Enter(void)
+{
+    if (s_active) {
+        return;
+    }
+
+    /* Safety: guarantee MOSFETs (TV1/TV2) and manual GPIOs are OFF */
+    Settings_ApplyOutputsOff();
+
+    s_active        = true;
+    s_hold_paused   = false;
+    s_prev_caret_x  = 0xFFU;
+    s_last_decay_ms = Button_GetTicks();
+    s_last_txt_ms   = 0U;
+
+    fft_config_input_pin_enter();
+
+    LCD_fill_screen(COLOR_BLACK);
+    fft_draw_header();
+    fft_draw_peak_readout(0UL, false, 0UL, false);
+    fft_clear_graph();
+    fft_draw_axis_and_footer();
+
+    SleepWake_ResetTimer();
+}
+
+void FFTAnalyzer_Exit(void)
+{
+    if (!s_active) {
+        return;
+    }
+
+    fft_restore_hardware_exit();
+    s_active      = false;
+    s_hold_paused = false;
+
+    LCD_fill_screen(COLOR_BLACK);
+    SleepWake_ResetTimer();
+}
+
+bool FFTAnalyzer_IsActive(void)
+{
+    return s_active;
+}
+
+void FFTAnalyzer_NextRange(void)
+{
+    if (!s_active) {
+        return;
+    }
+
+    s_range_idx = (uint8_t)((s_range_idx + 1U) % FFT_RANGE_COUNT);
+    s_last_txt_ms = 0U;
+    fft_draw_header();
+    fft_clear_graph();
+    fft_draw_axis_and_footer();
+    SleepWake_ResetTimer();
+}
+
+void FFTAnalyzer_SecondaryAction(void)
+{
+    if (!s_active) {
+        return;
+    }
+
+#if FFT_USE_PGA
+    uint8_t next_idx = (uint8_t)((s_pga_idx + 1U) % 6U);
+    fft_pga_apply(next_idx);
+    fft_draw_header();
+    fft_clear_graph();
+#else
+    s_hold_paused = !s_hold_paused;
+    fft_draw_header();
+#endif
+    SleepWake_ResetTimer();
+}
+
+void FFTAnalyzer_PrepareForTelemetry(void)
+{
+    if (!s_active) {
+        return;
+    }
+    /* Restore adc.c's expected 8 MHz ADC clock before VoltageMonitor_UpdateReadings() */
+    ADC_ConfigClk(ADC_CTRL3_CKMOD_AHB, RCC_ADCHCLK_DIV6);
+}
+
+void FFTAnalyzer_Update(void)
+{
+    if (!s_active || s_hold_paused) {
+        return;
+    }
+
+    int16_t  *samples  = fft_buf_samples();
+    uint16_t *mag      = fft_buf_mag();
+    uint8_t  *prev_bar = fft_buf_prev_bar();
+    uint8_t  *peak_bar = fft_buf_peak_bar();
+
+    /* 1. Capture 256 timed ADC samples and compute 256-point Q15 Real FFT */
+    fft_capture_samples(samples);
+    uint8_t extra_shift = fft_compute_q15_256(samples, mag);
+    uint8_t norm_shift  = (uint8_t)(4U - extra_shift);
+
+    /* 2. Locate dominant peak (bins 1..127) and well-separated 2nd peak */
+    uint8_t  pk1_bin = 0U;
+    uint32_t pk1_mag = 0UL;
+    for (uint8_t k = 1U; k < FFT_BINS; k++) {
+        uint32_t m = ((uint32_t)mag[k]) << norm_shift;
+        if (m > pk1_mag) {
+            pk1_mag = m;
+            pk1_bin = k;
+        }
+    }
+
+    uint8_t  pk2_bin = 0U;
+    uint32_t pk2_mag = 0UL;
+    if (pk1_mag >= FFT_PEAK_MIN_MAG) {
+        for (uint8_t k = 1U; k < FFT_BINS; k++) {
+            uint8_t dist = (k > pk1_bin) ? (uint8_t)(k - pk1_bin) : (uint8_t)(pk1_bin - k);
+            if (dist < FFT_PEAK2_MIN_SEP) {
+                continue;
+            }
+            /* Require local maximum so skirts of pk1 are ignored */
+            if ((k > 1U) && (mag[k] < mag[k - 1U])) continue;
+            if ((k < (FFT_BINS - 1U)) && (mag[k] < mag[k + 1U])) continue;
+
+            uint32_t m = ((uint32_t)mag[k]) << norm_shift;
+            if (m > pk2_mag) {
+                pk2_mag = m;
+                pk2_bin = k;
+            }
+        }
+    }
+
+    /* 3. Peak-hold decay cadence (~1 px every 45 ms for smooth visual decay) */
+    uint32_t now_ms = Button_GetTicks();
+    bool do_decay = false;
+    if ((now_ms - s_last_decay_ms) >= 45U) {
+        s_last_decay_ms = now_ms;
+        do_decay = true;
+    }
+
+    /* 4. Differential column-by-column TFT redraw (only changed bar/peak pixels) */
+    spi1_config(false);
+    LCD_cs_low();
+
+    for (uint8_t x = 0U; x < FFT_BINS; x++) {
+        uint32_t m_norm   = ((uint32_t)mag[x]) << norm_shift;
+        uint8_t  new_h    = fft_mag_to_bar_height(m_norm);
+        uint8_t  old_h    = prev_bar[x];
+        uint8_t  old_peak = peak_bar[x];
+        uint8_t  new_peak = old_peak;
+
+        if (new_h >= new_peak) {
+            new_peak = new_h;
+        } else if (do_decay && (new_peak > 0U)) {
+            new_peak--;
+        }
+
+        /* Erase old peak dot if it moved above the new bar */
+        if ((old_peak > 0U) && (old_peak != new_peak) && (old_peak > new_h)) {
+            uint8_t py = (uint8_t)(FFT_GRAPH_Y_BOT + 1U - old_peak);
+            fft_draw_vline_fast(x, py, py, COLOR_BLACK);
+        }
+
+        /* Update only the changed vertical bar delta */
+        if (new_h > old_h) {
+            /* If old peak sat on top of old_h, repaint that 1 px to bar color too */
+            uint8_t grow_from = ((old_peak == old_h) && (old_h > 0U)) ? (uint8_t)(old_h - 1U) : old_h;
+            fft_draw_bar_growth(x, grow_from, new_h);
+        } else if (new_h < old_h) {
+            uint8_t y0 = (uint8_t)(FFT_GRAPH_Y_BOT + 1U - old_h);
+            uint8_t y1 = (uint8_t)(FFT_GRAPH_Y_BOT - new_h);
+            fft_draw_vline_fast(x, y0, y1, COLOR_BLACK);
+        }
+
+        /* Draw peak-hold marker dot (1 px white cap) */
+        if ((new_peak > 0U) && ((new_peak != old_peak) || (new_peak <= old_h) || (new_peak <= new_h))) {
+            uint8_t py = (uint8_t)(FFT_GRAPH_Y_BOT + 1U - new_peak);
+            fft_draw_vline_fast(x, py, py, COLOR_WHITE);
+        }
+
+        prev_bar[x] = new_h;
+        peak_bar[x] = new_peak;
+    }
+
+    LCD_cs_high();
+
+    /* 5. Update peak caret & numeric frequency readout (~120 ms text throttle for readability) */
+    bool pk1_valid = (pk1_mag >= FFT_PEAK_MIN_MAG);
+    bool pk2_valid = pk1_valid && (pk2_mag >= FFT_PEAK_MIN_MAG) && (pk2_mag >= (pk1_mag >> 3));
+
+    fft_draw_peak_caret(pk1_valid ? pk1_bin : 0xFFU);
+
+    if ((s_last_txt_ms == 0U) || ((now_ms - s_last_txt_ms) >= 120U)) {
+        s_last_txt_ms = now_ms;
+        uint32_t fs_hz  = k_fft_ranges[s_range_idx].fs_hz;
+        uint32_t pk1_hz = pk1_valid ? fft_interp_peak_hz(mag, pk1_bin, fs_hz) : 0UL;
+        uint32_t pk2_hz = pk2_valid ? fft_interp_peak_hz(mag, pk2_bin, fs_hz) : 0UL;
+        fft_draw_peak_readout(pk1_hz, pk1_valid, pk2_hz, pk2_valid);
+    }
+}
