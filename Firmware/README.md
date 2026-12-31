@@ -92,14 +92,15 @@ main()
             └─ If !BOOT pending ──► Launch SerialBoot_Run(baud) (SPI-staged updater, 60 s timeout)
    3. Handle button input:
         ├─ 7 s hold on PA7 ──► Toggle SWD Dashboard <-> USART1 Terminal
-        ├─ Main Screen: 5 clicks -> Gallery (saved GAL SLP), 10 clicks -> Settings
+        ├─ Main Screen: 5 clicks -> Gallery (saved GAL SLP), 10 clicks -> Settings, 3× 2 s holds -> FFT Analyzer
+        ├─ FFT Analyzer: 1x Span (1k–200k), 2x Freeze/Hold (or PGA Gain), 3x Exit
         ├─ Gallery: 1x Next, 2x Pause/Resume, 3x Prev, Long -> Exit
         └─ Settings: Long -> Next row, 1x +/Next, 2x -/Prev, 3x/VLong -> Save & Exit, 10x -> Serial Flash Mode
    4. Check SleepWake_CheckTimeout() (disabled when active timeout == 0 / Never, unless Tier 1 low-batt):
-        ├─ Shut off manual outputs (keeps TV AUTO armed) & exit Settings
+        ├─ Shut off manual outputs (keeps TV AUTO armed) & exit Settings/FFT
         ├─ Power down LCD, Flash rail (PB4 HIGH), Batt Divider (PA12 LOW), ADC, SPI1/2, PWM
         └─ Enter STOP Mode (or SWD-safe light sleep); on PA3 MIC wake skip 1 s splash & fire AUTO immediately
-   5. Update Gallery_Update() / Settings_Update()
+   5. Update Gallery_Update() / Settings_Update() / FFTAnalyzer_Update()
    6. Every 150 ms (non-blocking TIM6 check):
         ├─ VoltageMonitor_UpdateReadings() & check g_rtc_sync ("RTCSYNC!") SRAM mailbox
         ├─ Enforce Tier 2 (< 3.10 V cutoff) & Tier 1 (≤ 5% low-battery saver)
