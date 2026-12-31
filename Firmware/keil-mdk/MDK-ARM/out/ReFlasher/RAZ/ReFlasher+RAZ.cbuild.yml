@@ -140,6 +140,8 @@ build:
           category: sourceC
         - file: ../../../../firmware/n32g031_std_periph_driver/src/n32g031_usart.c
           category: sourceC
+        - file: ../../../../firmware/n32g031_std_periph_driver/src/n32g031_opamp.c
+          category: sourceC
     - group: USER
       files:
         - file: ../../../../src/main.c
@@ -173,6 +175,8 @@ build:
         - file: ../../../../src/settings.c
           category: sourceC
         - file: ../../../../src/serial_boot.c
+          category: sourceC
+        - file: ../../../../src/fft_analyzer.c
           category: sourceC
   licenses:
     - license: <unknown>

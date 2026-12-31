@@ -53,6 +53,7 @@
 #include "gallery.h"
 #include "settings.h"
 #include "serial_boot.h"
+#include "fft_analyzer.h"
 
 /* Set from debugger to switch modes:
  *   1 = mainScreen() (live ADC/status display + USART1 RPC terminal)
@@ -64,8 +65,9 @@ volatile uint8_t mainran = 1;
 uint32_t      FlashID       = 0;
 volatile bool FlashID_error = false;
 
-/* Ping-pong DMA streaming buffer used by nv3029.c (LCD_StreamFromFlash) */
-uint8_t buffer[BUFFER_SIZE] = {0};
+/* Ping-pong DMA streaming buffer used by nv3029.c (LCD_StreamFromFlash) and
+ * reused as aligned workspace by fft_analyzer.c when FFT mode is active. */
+uint8_t __attribute__((aligned(4))) buffer[BUFFER_SIZE] = {0};
 
 
 volatile RtcSyncMailbox_t g_rtc_sync = {
@@ -282,11 +284,13 @@ void setup(void)
 bool SerialRPC_OnModeCommand(SerialRpcScreenMode_t mode)
 {
     if (mode == SRPC_MODE_TERM) {
+        if (FFTAnalyzer_IsActive()) FFTAnalyzer_Exit();
         if (Settings_IsActive()) Settings_Exit(false);
         if (Gallery_IsActive())  Gallery_Exit();
         return true;
     }
     if (mode == SRPC_MODE_MAIN) {
+        if (FFTAnalyzer_IsActive()) FFTAnalyzer_Exit();
         if (Settings_IsActive()) Settings_Exit(false);
         if (Gallery_IsActive())  Gallery_Exit();
         LCD_fill_screen(COLOR_BLACK);
@@ -294,6 +298,7 @@ bool SerialRPC_OnModeCommand(SerialRpcScreenMode_t mode)
         return true;
     }
     if (mode == SRPC_MODE_GALLERY) {
+        if (FFTAnalyzer_IsActive()) FFTAnalyzer_Exit();
         if (Settings_IsActive()) Settings_Exit(false);
         if (!Gallery_IsActive()) {
             Gallery_Enter();
@@ -317,6 +322,13 @@ void mainScreen(void)
     bool rpc_was_active = false;
     bool low_batt_mode = false;
 
+    /* 3x 2-second hold gesture tracker to enter FFT Spectrum Analyzer from Main Dashboard */
+    uint8_t  fft_hold_count          = 0U;
+    uint32_t fft_last_hold_release   = 0U;
+    uint32_t fft_cur_hold_ms         = 0U;
+    bool     fft_btn_was_pressed     = false;
+    bool     fft_hold_ignore_release = false;
+
     LCD_StreamFromFlash(80, 75, 40, 40, 0x0A000);
     displayFullPhotoChunked(0x0);
     feed_wdg();
@@ -331,10 +343,12 @@ void mainScreen(void)
     while (mainran == 1) {
         feed_wdg();
         Button_Update();
-        Settings_ServiceMicAuto(low_batt_mode);
-        if (GPIO_ReadInputDataBit(MIC_PIN) == SET) {
-            SleepWake_ResetTimer();
-         }
+        if (!FFTAnalyzer_IsActive()) {
+            Settings_ServiceMicAuto(low_batt_mode);
+            if (GPIO_ReadInputDataBit(MIC_PIN) == SET) {
+                SleepWake_ResetTimer();
+            }
+        }
 
      /* Service 2-wire boot guard + optional 1-wire CC auto-detect */
 bool rpc_ow = SerialRPC_ServiceOneWire(115200, Settings_IsOneWireEnabled());
@@ -344,7 +358,9 @@ bool rpc_active = rpc_ow || rpc_2w;
 
      if (rpc_active != rpc_was_active) {
          rpc_was_active = rpc_active;
+         fft_hold_count = 0U;
          if (rpc_active) {
+             if (FFTAnalyzer_IsActive()) FFTAnalyzer_Exit();
              Gallery_Exit();
              if (Settings_IsActive()) Settings_Exit(false);
              uint16_t ser_slp = Settings_GetSerialSleepSec();
@@ -365,6 +381,8 @@ bool rpc_active = rpc_ow || rpc_2w;
          }
 uint32_t boot_baud = SerialRPC_TakePendingBootBaud();
 if (boot_baud != 0UL) {
+    fft_hold_count = 0U;
+    if (FFTAnalyzer_IsActive()) FFTAnalyzer_Exit();
     if (Settings_IsActive()) Settings_Exit(false);
     if (Gallery_IsActive())  Gallery_Exit();
     SerialBoot_Run(boot_baud);
@@ -379,6 +397,11 @@ if (boot_baud != 0UL) {
         if (Button_IsPressed()) {
             if (!swd_hold_latched && (Button_GetPressDuration() >= 7000U)) {
                 swd_hold_latched = true;
+                fft_hold_count = 0U;
+                fft_hold_ignore_release = true;
+                if (FFTAnalyzer_IsActive()) {
+                    FFTAnalyzer_Exit();
+                }
                 bool now_uart    = SerialRPC_ToggleMode(115200);
                 rpc_was_active   = now_uart;
                 last_action_label = now_uart ? "UART " : "SWD! ";
@@ -396,6 +419,59 @@ if (boot_baud != 0UL) {
             }
         } else {
             swd_hold_latched = false;
+        }
+
+        /* Track 3x consecutive 2-second holds (2000..6999 ms, <= 3000 ms gap) on Main Dashboard */
+        bool on_main_dash = (!SerialRPC_IsActive() && !Gallery_IsActive() &&
+                             !Settings_IsActive() && !FFTAnalyzer_IsActive());
+        if (on_main_dash) {
+            uint32_t hold_now = Button_GetTicks();
+            if (Button_IsPressed()) {
+                if (!fft_btn_was_pressed) {
+                    fft_btn_was_pressed = true;
+                    fft_hold_ignore_release = Button_WasPressedOnWakeup();
+                    fft_cur_hold_ms = 0U;
+                }
+                fft_cur_hold_ms = Button_GetPressDuration();
+            } else {
+                if (fft_btn_was_pressed) {
+                    fft_btn_was_pressed = false;
+                    uint32_t dur = Button_GetPressDuration();
+                    if (fft_cur_hold_ms > dur) {
+                        dur = fft_cur_hold_ms;
+                    }
+                    if (!fft_hold_ignore_release && !swd_hold_latched &&
+                        (dur >= 2000U) && (dur < 7000U)) {
+                        fft_hold_count++;
+                        fft_last_hold_release = hold_now;
+                        if (fft_hold_count >= 3U) {
+                            fft_hold_count = 0U;
+                            Button_ClearAction();
+                            Button_ClearMultiClickCount();
+                            FFTAnalyzer_Enter();
+                        } else {
+                            char fbuf[12];
+                            snprintf(fbuf, sizeof(fbuf), "FFT %u/3  ", (unsigned int)fft_hold_count);
+                            LCD_draw_string(0, 60, fbuf, COLOR_YELLOW, COLOR_BLACK, 1);
+                        }
+                    } else {
+                        if (fft_hold_count > 0U) {
+                            fft_hold_count = 0U;
+                            LCD_draw_string(0, 60, "         ", COLOR_BLACK, COLOR_BLACK, 1);
+                        }
+                    }
+                    fft_hold_ignore_release = false;
+                    fft_cur_hold_ms = 0U;
+                } else if ((fft_hold_count > 0U) && ((hold_now - fft_last_hold_release) > 3000U)) {
+                    fft_hold_count = 0U;
+                    LCD_draw_string(0, 60, "         ", COLOR_BLACK, COLOR_BLACK, 1);
+                }
+            }
+        } else {
+            fft_hold_count          = 0U;
+            fft_btn_was_pressed     = false;
+            fft_hold_ignore_release = false;
+            fft_cur_hold_ms         = 0U;
         }
 
         if (Button_IsPressed() || (GPIO_ReadInputDataBit(LP4086_CHRG_PIN) == RESET)) {
@@ -435,11 +511,21 @@ if (boot_baud != 0UL) {
      uint8_t clicks = Button_GetMultiClickCount();
      if (clicks > 0U) {
          last_clicks = clicks;
+         fft_hold_count = 0U;
          SleepWake_ResetTimer();
          Button_ClearMultiClickCount();
 
 
-if (Settings_IsActive()) {
+if (FFTAnalyzer_IsActive()) {
+    if (clicks == 1U) {
+        FFTAnalyzer_NextRange();
+    } else if (clicks == 2U) {
+        FFTAnalyzer_SecondaryAction();
+    } else if (clicks >= 3U) {
+        FFTAnalyzer_Exit();
+        SleepWake_EnableTimeout(low_batt_mode ? LOW_BATT_TIMEOUT_SEC : Settings_GetMainSleepSec());
+    }
+} else if (Settings_IsActive()) {
     if (clicks >= 10U) {
         Settings_Exit(false);
         SerialBoot_Run(SBOOT_DEFAULT_BAUD);
@@ -486,6 +572,10 @@ if (Settings_IsActive()) {
 
         /* Inactivity timeout -> enter ultra-low-power STOP (or SWD-safe light sleep) */
         if (SleepWake_CheckTimeout()) {
+            fft_hold_count = 0U;
+            if (FFTAnalyzer_IsActive()) {
+                FFTAnalyzer_Exit();
+            }
             if (use_ultra_low_power) {
                 while (1) {
       		    Settings_ApplyOutputsOff();
@@ -545,7 +635,9 @@ if (Settings_IsActive()) {
         }
 
 
-        if (Gallery_IsActive()) {
+        if (FFTAnalyzer_IsActive()) {
+            FFTAnalyzer_Update();
+        } else if (Gallery_IsActive()) {
             Gallery_Update();
         }
 
@@ -554,12 +646,16 @@ if (Settings_IsActive()) {
 	}
 
 
-        /* Throttle ADC + LCD dashboard to every 150 ms without blocking the loop */
+        /* Throttle ADC telemetry + LCD dashboard (150 ms normally, 1500 ms during FFT mode) */
         uint32_t now = Button_GetTicks();
-        if ((now - last_ui_ms) >= 150U) {
+        uint32_t ui_period_ms = FFTAnalyzer_IsActive() ? 1500U : 150U;
+        if ((now - last_ui_ms) >= ui_period_ms) {
             last_ui_ms = now;
 
-            /* Always keep telemetry fresh (so !STAT returns live readings) */
+            /* Always keep telemetry fresh (and restore 8 MHz ADC clock when in FFT mode) */
+            if (FFTAnalyzer_IsActive()) {
+                FFTAnalyzer_PrepareForTelemetry();
+            }
             VoltageMonitor_UpdateReadings();
             /* Only draw the local dashboard while UART terminal is not owning the screen */
 if (g_rtc_sync.apply_flag == 1U) {
@@ -569,57 +665,56 @@ if (g_rtc_sync.apply_flag == 1U) {
                    g_rtc_sync.weekday);
 }
 
-		if ((!SerialRPC_IsActive() || SerialRPC_IsMainScreenMode()) && !Gallery_IsActive() && !Settings_IsActive()){
+            /* Enforce Tier 1 / Tier 2 battery safety across Main Dashboard and FFT mode */
+            bool isCharging = (GPIO_ReadInputDataBit(LP4086_CHRG_PIN) == RESET);
+            bool valid_batt = (g_voltage_readings.batt_mv >= 1500U);
+
+            /* Tier 2: Critical voltage protection (< 3.10 V unplugged) -> warn and force STOP */
+            if (valid_batt && !isCharging && (g_voltage_readings.batt_mv < CRIT_BATT_CUTOFF_MV)) {
+                if (FFTAnalyzer_IsActive()) FFTAnalyzer_Exit();
+                MosfetPWM_AllOff();
+                Settings_ServiceMicAuto(true);
+                Gallery_Exit();
+                if (Settings_IsActive()) Settings_Exit(false);
+                PWM_SetDutyCycle(LOW_BATT_BACKLIGHT_PCT);
+                LCD_fill_screen(COLOR_BLACK);
+                LCD_draw_string(10, 56, "LOW BATT!", COLOR_RED, COLOR_BLACK, 2);
+                LCD_draw_string(18, 84, "PLUG IN USB", COLOR_YELLOW, COLOR_BLACK, 1);
+                Delay(1500);
+                SleepWake_EnterUltraLowPower();
+                while (!SleepWake_HandleUltraLowPowerWake()) {
+                    SleepWake_EnterUltraLowPower();
+                }
+                /* Re-read battery immediately on next wake before letting user run */
+                VoltageMonitor_UpdateReadings();
+                continue;
+            }
+
+            /* Tier 1: Low-battery saver (<= 5% enter, > 8% or charging exit) */
+            if (isCharging || (valid_batt && g_voltage_readings.batt_percent > LOW_BATT_EXIT_PCT)) {
+                if (low_batt_mode) {
+                    low_batt_mode = false;
+                    PWM_SetDutyCycle(Settings_GetBrightnessPct());
+                    SleepWake_EnableTimeout(Settings_GetMainSleepSec());
+                }
+            } else if (valid_batt && g_voltage_readings.batt_percent <= LOW_BATT_ENTER_PCT) {
+                if (!low_batt_mode) {
+                    low_batt_mode = true;
+                    MosfetPWM_AllOff();
+                    Settings_ServiceMicAuto(true);
+                    Gallery_Exit();
+                    PWM_SetDutyCycle(LOW_BATT_BACKLIGHT_PCT);
+                    SleepWake_EnableTimeout(LOW_BATT_TIMEOUT_SEC);
+                }
+            }
+
+		if ((!SerialRPC_IsActive() || SerialRPC_IsMainScreenMode()) && !Gallery_IsActive() && !Settings_IsActive() && !FFTAnalyzer_IsActive()){
 
                 uint8_t  button_cur_state = GPIO_ReadInputDataBit(BUTTON_PIN);
                 uint32_t press_duration   = Button_GetPressDuration();
                 bool     micInput         = (GPIO_ReadInputDataBit(MIC_PIN) == SET);
-                bool     isCharging       = (GPIO_ReadInputDataBit(LP4086_CHRG_PIN) == RESET);
                 bool     battOk           = (g_voltage_readings.batt_mv >= 3400U);
                 bool     swdConn          = SleepWake_IsSWDConnected();
-
-        /* Guard against uninitialized 0 mV reading before first ADC sample */
-        bool valid_batt = (g_voltage_readings.batt_mv >= 1500U);
-
-        /* Tier 2: Critical voltage protection (< 3.10 V unplugged) -> warn and force STOP */
-        if (valid_batt && !isCharging && (g_voltage_readings.batt_mv < CRIT_BATT_CUTOFF_MV)) {
-            MosfetPWM_AllOff();
-	    Settings_ServiceMicAuto(true);
-            Gallery_Exit();
-            PWM_SetDutyCycle(LOW_BATT_BACKLIGHT_PCT);
-            LCD_fill_screen(COLOR_BLACK);
-            LCD_draw_string(10, 56, "LOW BATT!", COLOR_RED, COLOR_BLACK, 2);
-            LCD_draw_string(18, 84, "PLUG IN USB", COLOR_YELLOW, COLOR_BLACK, 1);
-            Delay(1500);
-            SleepWake_EnterUltraLowPower();
-            while (!SleepWake_HandleUltraLowPowerWake()) {
-                SleepWake_EnterUltraLowPower();
-            }
-            /* Re-read battery immediately on next wake before letting user run */
-            VoltageMonitor_UpdateReadings();
-            continue;
-        }
-
-
-
-
-        /* Tier 1: Low-battery saver (<= 5% enter, > 8% or charging exit) */
-        if (isCharging || (valid_batt && g_voltage_readings.batt_percent > LOW_BATT_EXIT_PCT)) {
-            if (low_batt_mode) {
-                low_batt_mode = false;
-                PWM_SetDutyCycle(Settings_GetBrightnessPct());
-                SleepWake_EnableTimeout(Settings_GetMainSleepSec());
-            }
-        } else if (valid_batt && g_voltage_readings.batt_percent <= LOW_BATT_ENTER_PCT) {
-            if (!low_batt_mode) {
-                low_batt_mode = true;
-                MosfetPWM_AllOff();
- 	        Settings_ServiceMicAuto(true);
-                Gallery_Exit();
-                PWM_SetDutyCycle(LOW_BATT_BACKLIGHT_PCT);
-                SleepWake_EnableTimeout(LOW_BATT_TIMEOUT_SEC);
-            }
-        }
 
 
 
@@ -669,9 +764,18 @@ if (g_rtc_sync.apply_flag == 1U) {
                          (unsigned int)press_duration);
                 LCD_draw_string(0, 50, line_str, COLOR_CYAN, COLOR_BLACK, 1);
 
-                LCD_draw_string(0, 60,
-                                Button_WasPressedOnWakeup() ? "HELD@WAKE" : "         ",
-                                COLOR_RED, COLOR_BLACK, 1);
+                if (fft_btn_was_pressed && !fft_hold_ignore_release &&
+                    (fft_cur_hold_ms >= 2000U) && (fft_cur_hold_ms < 7000U)) {
+                    snprintf(line_str, sizeof(line_str), "FFT %u/3* ", (unsigned int)(fft_hold_count + 1U));
+                    LCD_draw_string(0, 60, line_str, COLOR_CYAN, COLOR_BLACK, 1);
+                } else if (fft_hold_count > 0U) {
+                    snprintf(line_str, sizeof(line_str), "FFT %u/3  ", (unsigned int)fft_hold_count);
+                    LCD_draw_string(0, 60, line_str, COLOR_YELLOW, COLOR_BLACK, 1);
+                } else {
+                    LCD_draw_string(0, 60,
+                                    Button_WasPressedOnWakeup() ? "HELD@WAKE" : "         ",
+                                    COLOR_RED, COLOR_BLACK, 1);
+                }
 
                 /* Middle-left status (x = 0..77) + Middle-right 40x40 icon (x = 80..119, y = 75..114) */
                 LCD_draw_string(0, 75, swdConn ? "SWD:ON " : "SWD:OFF",
