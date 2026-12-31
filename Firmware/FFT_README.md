@@ -11,6 +11,12 @@ Source files:
 
 ## 1. Q15 Fixed-Point FFT Design & Performance
 
+<p align="center">
+  <img src="images/sim/screen_fft.png" alt="Q15 FFT Spectrum Analyzer Simulation" width="240" />
+  <br />
+  <sub><em>Simulated 20 kHz span rendered directly by the Q15 FFT engine in <code>fft_analyzer.c</code> (<code>P1:3.20k</code>, <code>P2:9.60k</code>, yellow peak caret, green/yellow/red bar zones, and decaying white peak-hold caps).</em></sub>
+</p>
+
 | Parameter | Specification |
 | :--- | :--- |
 | **Algorithm** | 256-point real-packed Radix-2 DIT FFT via an in-place 128-point complex FFT + real-unpack stage (zero CMSIS-DSP, zero floating point) |
@@ -117,6 +123,10 @@ All 8 ranges divide `48,000,000 Hz` with **zero integer remainder (0.000% timer 
 ---
 
 ## 5. On-Device Controls & Safety Behavior
+
+| Entry Gesture (`FFT 2/3*` on Main Dashboard) | Freeze / Hold Active (`2x` Click: `PA0 HOLD`) |
+| :---: | :---: |
+| <img src="images/sim/screen_dashboard_fft_hold.png" alt="FFT Hold Gesture Prompt" width="220" /> | <img src="images/sim/screen_fft_hold.png" alt="FFT Hold Mode Active" width="220" /> |
 
 ### Entering FFT Mode (from Main Dashboard)
 - Perform **`3×` consecutive 2-second holds** on `PA7` (`BUTTON`), each held **`>= 2.0 s` and `< 7.0 s`** (avoiding the 7-second SWD/UART toggle), with **`<= 3.0 s`** between release and the next press.
