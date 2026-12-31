@@ -22,6 +22,12 @@ Custom bare-metal C firmware for repurposing the **`XD0011` / `XD0011V5`** dispo
 
 ## Current Feature Status
 
+| Main Dashboard (`main.c`) | Q15 FFT Analyzer (`fft_analyzer.c`) | SPI Flash Gallery (`gallery.c`) |
+| :---: | :---: | :---: |
+| <img src="images/sim/screen_dashboard.png" alt="Main Dashboard Simulation" width="210" /> | <img src="images/sim/screen_fft.png" alt="Q15 FFT Analyzer Simulation" width="210" /> | <img src="images/sim/screen_gallery.png" alt="SPI Flash Gallery Simulation" width="210" /> |
+
+<sub><em>All UI screenshots are rendered directly from the C firmware source using <a href="../Tools/screen_sim/README.md"><code>Tools/screen_sim/simulate_screens.py</code></a>.</em></sub>
+
 * **Q15 Fixed-Point FFT Spectrum Analyzer ([FFT_README.md](FFT_README.md), `fft_analyzer.c`)**
   * Standalone, CMSIS-DSP-free **256-point real-packed Q15 FFT** (128 bins = 1 px/bin across the `128×160` TFT) with DC mean removal, block-floating-point pre-shift, Q15 Hann window, parabolic sub-bin peak interpolation (`P1` + `P2`), and flicker-free differential column rendering + decaying peak-hold markers.
   * Reuses the existing 1 KB `buffer[]` workspace (+12 B static SRAM in `fft_analyzer.o`), uses `TIM1`-paced exact integer divisors of 48 MHz across **8 spans (`1 kHz`–`200 kHz` Nyquist)**, defaults to `PA0` direct ADC (with compile-time pin selection and documented `OPAMP`/`PA6` PGA caveats), and enters via **`3×` 2-second holds** from the Main Dashboard (`1x` Range, `2x` Hold/Gain, `3x` Exit).
@@ -196,6 +202,12 @@ All on-device navigation uses the single tactile button (`PA7`).
 
 ### Single-Page Settings Menu (`0x3FF000` `SET1`)
 
+<p align="center">
+  <img src="images/sim/screen_settings.png" alt="Single-Page Settings Menu Simulation" width="240" />
+  <br />
+  <sub><em>Simulated single-page 13-row Settings UI (<code>settings.c</code>) showing the custom <code>∞</code> Never-sleep glyph and cyan <code>TV1 AUTO</code> mode.</em></sub>
+</p>
+
 | Row | Label | Options / Default | Persisted? | Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | 1 | `BRIGHT` | 10% – 100% (10 levels; default `50%`) | Yes | Applies live to `PA6` backlight PWM |
@@ -217,6 +229,12 @@ All on-device navigation uses the single tactile button (`PA7`).
 ---
 
 ## Serial Terminal & `!` RPC Reference
+
+<p align="center">
+  <img src="images/sim/screen_serial_terminal.png" alt="Serial Terminal and RPC Simulation" width="240" />
+  <br />
+  <sub><em>Simulated 21×20 auto-scrolling TFT terminal and <code>!COLOR</code> / <code>!RECT</code> / <code>!TXT</code> RPC rendering (<code>serial_rpc.c</code>).</em></sub>
+</p>
 
 ### Wiring (3.3 V Logic, 115200 8N1)
 
@@ -258,6 +276,12 @@ Any line without a leading `!` prints directly to the 21×20 auto-scrolling TFT 
 ---
 
 ## SPI-Staged Serial Self-Updater (`serial_boot.c`)
+
+<p align="center">
+  <img src="images/sim/screen_serial_boot.png" alt="Serial Flash Mode Simulation" width="240" />
+  <br />
+  <sub><em>Simulated <code>SERIAL FLASH MODE</code> staging screen (<code>serial_boot.c</code>) receiving CRC16 frames into SPI Flash.</em></sub>
+</p>
 
 Reflash the N32G031K8's internal 64 KB Flash over standard 2-wire UART (`PA13` RX / `PA14` TX) using any 3.3 V USB-TTL converter without needing an SWD probe.
 
