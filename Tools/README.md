@@ -7,7 +7,7 @@ Host-side utilities, wireless programmer firmware, binary parsers, and image/ass
 | Folder | Status | Description |
 | :--- | :--- | :--- |
 | [`screen_sim/`](screen_sim/README.md) | **Active** | Source-driven `128×160` TFT screen simulator (`simulate_screens.py` + `test_simulator.py`) that compiles and runs the real C firmware UI code to preview source edits and generate mode screenshots |
-| [`esp32/`](esp32/README.md) | **Active** | ESPHome firmware for a XIAO ESP32-C6 Wi-Fi SWD programmer, 4 MB SPI Flasher, UART bridge, and Web UIs (`/`, `/studio`, `/optics`, `/settings`) |
+| [`esp32/`](esp32/README.md) | **Active** | ESPHome firmware for a XIAO ESP32-C6 Wi-Fi SWD programmer, 4 MB SPI Flasher, UART bridge, Web UIs (`/`, `/studio`, `/optics`, `/settings`), and source-driven HTML preview generator (`preview_web_ui.py`) |
 | [`flash_tools/`](flash_tools/README.md) | **Active** | SPI-staged UART firmware uploader (`serial_flash.py`), SRAM copier ELF auditor (`verify_sram_copier.py`), ESP32-C6 binary RPC client (`myFlasherC6.py`), and RGB565 binary patcher (`patch_flash_image.py`) |
 | [`gemini_image_tool/`](gemini_image_tool/README.md) | **Active** | Firmware-guided RGB565 SPI Flash asset extractor/injector (`flash_asset_tool.py`), CGH hologram generator (`make_hologram.py`), and extracted `XD0011` flavor manifests |
 | `image_tools/` | **Active** | `image_to_rgb565.py` — converts PNG/JPG images to raw 128×160 RGB565 files |

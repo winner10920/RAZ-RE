@@ -131,32 +131,87 @@ The included [n32-swd-bridge.yaml](esphome/n32-swd-bridge.yaml) also defines:
 
 ## Web Interfaces (Port `8080`)
 
+<p align="center">
+  <img src="images/preview/web_overview.png" alt="ESP32-C6 Wi-Fi SWD Bridge Web Suite Overview" width="820" />
+  <br />
+  <sub><em>All Web UI previews are actively sourced and rendered directly from the embedded C++ HTML headers (<code>n32_swd_bridge.h</code>, <code>raz_studio_html.h</code>, <code>raz_optics_html.h</code>, <code>raz_settings_html.h</code>) via <a href="preview_web_ui.py"><code>preview_web_ui.py</code></a>.</em></sub>
+</p>
+
 > **Browser Tip:** Always browse directly to **`http://<esp-ip>:8080`** (same-origin HTTP) on desktop or Android Chrome to avoid CORS and Private Network Access (PNA) restrictions.
 
 ### 1. Main Flasher & Dumper — `http://<esp-ip>:8080/`
 
+* **Source:** `WEB_FLASHER_HTML` in [esphome/components/n32_swd_bridge.h](esphome/components/n32_swd_bridge.h)
 * **Internal 64 KB MCU Flash & 8 KB SRAM:** One-click backups (`/dump_flash.bin`, `/dump_sram.bin`, `/dump_custom.bin?addr=...&len=...`) and unlock → mass erase → flash for `ReFlasher.bin`.
 * **External 4 MB SPI Flash (Zero-Mod 156 B SRAM Loader):** Injects a 156-byte Thumb-1 SPI Mode-0 driver into target SRAM (`0x20000000`) to probe JEDEC ID (auto-detecting swapped `PA10`/`PA11`), download `/dump_spiflash.bin`, or stream `.bin` uploads in resilient 16 KB batches (`4 × 4 KB` sectors) with automatic DAP/loader recovery and Screen Wake Lock.
 * **SWD Speed & Control:** Toggle **Slow (~500 kHz)** vs. **Fast (~1.7 MHz)**, **Halt CPU (+Feed WDT)**, **Run (Go)**, **Unlock FMC**, **Reset MCU**, **Run SWD Diagnostics**, and quick UART RPC / **`!SWD → Recover SWD`**.
 
+<details>
+<summary>Full-page preview — Main Flasher &amp; Dumper (<code>/</code>)</summary>
+<p align="center">
+  <img src="images/preview/web_flasher.png" alt="Main Flasher & Dumper Web UI Preview" width="460" />
+</p>
+</details>
+
 ### 2. RAZ Image & Animation Studio — `http://<esp-ip>:8080/studio`
 
+* **Source:** `RAZ_STUDIO_HTML` in [esphome/components/raz_studio_html.h](esphome/components/raz_studio_html.h)
 * Inspect stock SPI Flash layouts (`XD0011V5`, `XD0011V9`, `V9 No-Hdr`, `Old No-Hdr`, or custom `manifest.json`) with live visual thumbnails, export slots to PNG, patch individual slots in place via read-modify-write, or assemble custom **`GRAZ` Gallery TOC** playlists (`0x3FE000`) while preserving the `0x3FF000` `SET1` settings sector.
+
+<details>
+<summary>Full-page preview — RAZ Image &amp; Animation Studio (<code>/studio</code>)</summary>
+<p align="center">
+  <img src="images/preview/web_studio.png" alt="RAZ Image & Animation Studio Web UI Preview" width="460" />
+</p>
+</details>
 
 ### 3. RAZ SLM Optics & Hologram Lab — `http://<esp-ip>:8080/optics`
 
+* **Source:** `RAZ_OPTICS_HTML` in [esphome/components/raz_optics_html.h](esphome/components/raz_optics_html.h)
 * Interactive lab for using a stripped `128×160` XD0011 TFT as a Spatial Light Modulator (SLM):
   * **Laser Hologram (CGH):** Gerchberg-Saxton phase-only (1 polarizer peeled) or amplitude grayscale/binary hologram generator from text, built-in vector shapes, or uploaded images, with selectable laser wavelength (`380–1064 nm`), channel, off-axis placement, phase stroke, and virtual Fresnel lens focus.
   * **Optical Masks & Gratings:** Live dual preview showing both the `128×160` SLM pattern and the simulated far-field laser projection.
   * **Fast Live Flash:** Streams patterns directly to SPI Flash (`~1.5 s`) or adds them to a multi-pattern Gallery playlist.
 
+<details>
+<summary>Full-page preview — RAZ SLM Optics &amp; Hologram Lab (<code>/optics</code>)</summary>
+<p align="center">
+  <img src="images/preview/web_optics.png" alt="RAZ SLM Optics & Hologram Lab Web UI Preview" width="460" />
+</p>
+</details>
+
 ### 4. RAZ Settings & Serial Console — `http://<esp-ip>:8080/settings`
 
+* **Source:** `RAZ_SETTINGS_HTML` in [esphome/components/raz_settings_html.h](esphome/components/raz_settings_html.h)
 * **Programmer Bridge Mode:** One-click switching between **SWD**, **Normal Serial**, **1-Wire CC1**, and **1-Wire CC2** (synced with Home Assistant).
 * **One-Click Remote Serial Test:** Writes the vape's `SET1` boot flag (`0x3FF000`), reboots the vape, flips the bridge pins, waits **5.5 s** for 2-Wire (matching the 5 s boot guard) or **3.6 s** for 1-Wire (matching the 3 s boot guard), and sends `!PING`.
 * **Vape Flash Settings (`0x3FF000`):** Reads and writes all `SET1` fields—brightness, `MAIN`/`GAL`/`SER` sleep timers (including **`∞` Never**), 1-Wire & 2-Wire boot flags, `TV1`/`TV2` PWM duty, `TV1`/`TV2` MIC-Auto masks (byte 15), and MOSFET PWM frequency.
 * **Sync Time Now:** Pushes browser local time live over SWD (`"RTCSYNC!"` SRAM mailbox) or `!TIME` in Serial mode.
 * **Serial Test Console:** Quick RPC chips (`!PING`, `!STAT`, `!TIME`, `!MAIN`, `!GALLERY`, `!WAKE`, `!CLR`, `!BL 50`, `Hello`, `!SWD`), custom command bar, and 1 s unsolicited RX polling.
+
+<details>
+<summary>Full-page preview — RAZ Settings &amp; Serial Console (<code>/settings</code>)</summary>
+<p align="center">
+  <img src="images/preview/web_settings.png" alt="RAZ Settings & Serial Console Web UI Preview" width="460" />
+</p>
+</details>
+
+### Source-Driven Preview Generator & Live Local Server (`preview_web_ui.py`)
+
+Rather than maintaining static mockups or hand-captured screenshots, [preview_web_ui.py](preview_web_ui.py) parses the C++11 raw string literals (`WEB_FLASHER_HTML`, `RAZ_STUDIO_HTML`, `RAZ_OPTICS_HTML`, `RAZ_SETTINGS_HTML`) directly out of `esphome/components/*.h` and serves them through a local mock ESP32 bridge API (backed by a real 4 MB SPI Flash dump and `SET1` sector) into headless WebKit2GTK:
+
+```bash
+# Regenerate all 4 full-page PNGs + 2x2 overview directly from esphome/components/*.h
+python3 Tools/esp32/preview_web_ui.py
+
+# Serve the live HTML headers on localhost (auto-reloads edits to .h files on browser refresh)
+python3 Tools/esp32/preview_web_ui.py --serve --port 8080
+
+# Run the automated extraction, API, canvas, and live source-edit verification suite
+python3 Tools/esp32/test_web_preview.py
+```
+
+Requires Python 3 with `pillow`, `numpy`, `PyGObject` (`gir1.2-webkit2-4.1`), and `broadwayd` (for headless PNG capture; `--serve` requires only Python 3 + `pillow`).
 
 ---
 
