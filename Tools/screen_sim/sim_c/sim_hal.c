@@ -25,7 +25,9 @@
 #include "settings.h"
 #include "gallery.h"
 #include "serial_boot.h"
+#include "oscilloscope.h"
 #include "fft_analyzer.h"
+#include "tdr.h"
 
 /* ============================================================================
  * Global Mock Peripheral Register Instances
@@ -64,11 +66,14 @@ static uint16_t s_cur_x         = 0U;
 static uint16_t s_cur_y         = 0U;
 static bool     s_hi_pending    = false;
 static uint8_t  s_hi_byte       = 0U;
+static uint32_t s_lcd_oob_count = 0UL;
 
 static void sim_lcd_write_pixel16(uint16_t rgb565)
 {
     if (s_cur_x < NV3029_WIDTH && s_cur_y < NV3029_HEIGHT) {
         s_fb[s_cur_y * NV3029_WIDTH + s_cur_x] = rgb565;
+    } else {
+        s_lcd_oob_count++;
     }
     s_cur_x++;
     if (s_cur_x > s_win_x1) {
@@ -98,6 +103,10 @@ static void sim_lcd_spi_byte(uint8_t b)
             s_lcd_args[s_lcd_arg_idx++] = b;
         }
         if (s_lcd_arg_idx == 4U) {
+            if (s_lcd_args[0] != 0U || s_lcd_args[2] != 0U ||
+                s_lcd_args[1] >= NV3029_WIDTH || s_lcd_args[3] >= NV3029_WIDTH) {
+                s_lcd_oob_count++;
+            }
             s_win_x0 = s_lcd_args[1];
             s_win_x1 = s_lcd_args[3];
             if (s_win_x0 >= NV3029_WIDTH)  s_win_x0 = NV3029_WIDTH - 1U;
@@ -109,6 +118,10 @@ static void sim_lcd_spi_byte(uint8_t b)
             s_lcd_args[s_lcd_arg_idx++] = b;
         }
         if (s_lcd_arg_idx == 4U) {
+            if (s_lcd_args[0] != 0U || s_lcd_args[2] != 0U ||
+                s_lcd_args[1] >= NV3029_HEIGHT || s_lcd_args[3] >= NV3029_HEIGHT) {
+                s_lcd_oob_count++;
+            }
             s_win_y0 = s_lcd_args[1];
             s_win_y1 = s_lcd_args[3];
             if (s_win_y0 >= NV3029_HEIGHT) s_win_y0 = NV3029_HEIGHT - 1U;
@@ -182,10 +195,17 @@ static bool     s_stop_on_sleep         = false;
 static uint32_t s_stop_on_delay_val     = 0UL;
 static jmp_buf  s_main_jmp;
 
-/* FFT ADC capture mock */
+/* FFT / Scope ADC capture mock */
 static int16_t  s_fft_samples[256];
 static uint16_t s_fft_sample_idx        = 0U;
 static bool     s_tim1_enabled          = false;
+
+/* TDR ETS ADC capture mock (indexed by TIM1->CCDAT1) */
+static uint16_t s_tdr_trace[128];
+static uint8_t  s_tdr_trace_len         = 128U;
+static uint8_t  s_tdr_step_ticks        = 1U;
+static uint8_t  s_tdr_hw_mode           = 0U;
+static bool     s_tdr_mock_enabled      = false;
 
 /* DMA channel tracking */
 typedef struct {
@@ -218,6 +238,34 @@ static jmp_buf        s_sboot_jmp;
 
 ADC_Module* sim_adc_hook(void)
 {
+    /* External TIM1_CC1 trigger mode used by TDR ETS engine */
+    if (((sim_adc_regs.CTRL2 & (1UL << 20)) != 0UL) &&
+        ((sim_adc_regs.CTRL2 & 0x000E0000UL) == ADC_EXT_TRIGCONV_T1_CC1) &&
+        s_tim1_enabled) {
+        sim_adc_regs.STS |= ADC_FLAG_ENDC;
+        if (s_tdr_mock_enabled && s_tdr_trace_len > 0U) {
+            uint16_t cc1 = sim_tim1_regs.CCDAT1;
+            int32_t idx = 0;
+            if (s_tdr_hw_mode == TDR_MODE_COIL) {
+                int32_t base = (int32_t)TDR_LAUNCH_TICK - (int32_t)(TDR_PRE_LAUNCH_BINS * s_tdr_step_ticks);
+                idx = ((int32_t)cc1 - base) / (int32_t)(s_tdr_step_ticks ? s_tdr_step_ticks : 1U);
+            } else {
+                if ((sim_gpioa.PBSC & GPIO_PIN_4) == 0UL) {
+                    idx = 0;
+                } else {
+                    idx = (int32_t)TDR_PRE_LAUNCH_BINS +
+                          (((int32_t)cc1 - 1) / (int32_t)(s_tdr_step_ticks ? s_tdr_step_ticks : 1U));
+                }
+            }
+            if (idx < 0) idx = 0;
+            if (idx >= (int32_t)s_tdr_trace_len) idx = (int32_t)(s_tdr_trace_len - 1U);
+            sim_adc_regs.DAT = (uint32_t)(s_tdr_trace[idx] & 0x0FFFU);
+        } else {
+            sim_adc_regs.DAT = 2048UL;
+        }
+        return &sim_adc_regs;
+    }
+
     if ((sim_adc_regs.CTRL2 & (1UL << 22)) != 0UL) {
         sim_adc_regs.CTRL2 &= ~(1UL << 22);
         sim_adc_regs.STS   |= ADC_FLAG_ENDC;
@@ -314,6 +362,22 @@ void ADC_ConfigRegularChannel(ADC_Module* ADCx, uint8_t ch, uint8_t rank, uint8_
     (void)ADCx; (void)ch; (void)rank; (void)samp_time;
 }
 
+void TIM_InitTimBaseStruct(TIM_TimeBaseInitType* init) { if (init) memset(init, 0, sizeof(*init)); }
+void TIM_InitTimeBase(TIM_Module* TIMx, TIM_TimeBaseInitType* init)
+{
+    if (TIMx && init) {
+        TIMx->PSC = init->Prescaler;
+        TIMx->AR  = init->Period;
+    }
+}
+void TIM_ConfigArPreload(TIM_Module* TIMx, FunctionalState cmd) { (void)TIMx; (void)cmd; }
+void TIM_InitOcStruct(OCInitType* init) { if (init) memset(init, 0, sizeof(*init)); }
+void TIM_InitOc1(TIM_Module* TIMx, OCInitType* init) { if (TIMx && init) TIMx->CCDAT1 = init->Pulse; }
+void TIM_InitOc3(TIM_Module* TIMx, OCInitType* init) { if (TIMx && init) TIMx->CCDAT3 = init->Pulse; }
+void TIM_ConfigOc1Preload(TIM_Module* TIMx, uint16_t preload) { (void)TIMx; (void)preload; }
+void TIM_ConfigOc3Preload(TIM_Module* TIMx, uint16_t preload) { (void)TIMx; (void)preload; }
+void TIM_SetCmp1(TIM_Module* TIMx, uint16_t cmp1) { if (TIMx) TIMx->CCDAT1 = cmp1; }
+
 void TIM_Enable(TIM_Module* TIMx, FunctionalState cmd)
 {
     if (TIMx == &sim_tim1_regs) {
@@ -321,6 +385,10 @@ void TIM_Enable(TIM_Module* TIMx, FunctionalState cmd)
         if (s_tim1_enabled) {
             s_fft_sample_idx = 0U;
             sim_tim1_regs.STS |= TIM_FLAG_UPDATE;
+            if ((sim_gpioa.PBC & GPIO_PIN_4) != 0UL) {
+                sim_gpioa.PBSC &= ~(uint32_t)GPIO_PIN_4;
+                sim_gpioa.PBC  &= ~(uint32_t)GPIO_PIN_4;
+            }
         }
     }
 }
@@ -796,6 +864,12 @@ void sim_reset_all(void)
     s_sboot_sim_active  = false;
     s_srpc_tx_len       = 0U;
     s_srpc_tx_log[0]    = '\0';
+    s_lcd_oob_count     = 0UL;
+    s_tdr_mock_enabled  = false;
+    sim_adc_regs.CTRL2  = ADC_EXT_TRIGCONV_NONE;
+    sim_adc_regs.STS    = 0UL;
+    sim_gpioa.PBSC      = 0UL;
+    sim_gpioa.PBC       = 0UL;
 
     /* Default GPIO input idle states: PA7 BUTTON HIGH (released), PB1 CHRG HIGH (unplugged),
      * PA3 MIC LOW (no puff), PC15 VPSW HIGH */
@@ -817,13 +891,35 @@ void sim_reset_all(void)
     g_voltage_readings.temp_c_x100  = 2745;
 
     /* Ensure all active firmware modes are cleanly exited */
-    if (FFTAnalyzer_IsActive()) FFTAnalyzer_Exit();
-    if (Settings_IsActive())    Settings_Exit(false);
-    if (Gallery_IsActive())     Gallery_Exit();
-    if (SerialRPC_IsActive())   SerialRPC_ReleaseToSWD();
+    if (TDR_IsActive())          TDR_Exit();
+    if (Oscilloscope_IsActive()) Oscilloscope_Exit();
+    if (FFTAnalyzer_IsActive())  FFTAnalyzer_Exit();
+    if (Settings_IsActive())     Settings_Exit(false);
+    if (Gallery_IsActive())      Gallery_Exit();
+    if (SerialRPC_IsActive())    SerialRPC_ReleaseToSWD();
 
-    /* Reset LCD framebuffer back to black */
+    /* Reset LCD framebuffer back to black and clear any reset-phase OOB counter */
     memset(s_fb, 0, sizeof(s_fb));
+    s_lcd_oob_count = 0UL;
+}
+
+uint32_t sim_get_lcd_oob_count(void)
+{
+    return s_lcd_oob_count;
+}
+
+void sim_tdr_set_trace(const uint16_t *trace, uint8_t count, uint8_t step_ticks, uint8_t hw_mode)
+{
+    if (!trace) {
+        s_tdr_mock_enabled = false;
+        return;
+    }
+    if (count > 128U) count = 128U;
+    memcpy(s_tdr_trace, trace, (size_t)count * sizeof(uint16_t));
+    s_tdr_trace_len    = count;
+    s_tdr_step_ticks   = step_ticks ? step_ticks : 1U;
+    s_tdr_hw_mode      = hw_mode;
+    s_tdr_mock_enabled = true;
 }
 
 const uint16_t* sim_get_framebuffer(void)

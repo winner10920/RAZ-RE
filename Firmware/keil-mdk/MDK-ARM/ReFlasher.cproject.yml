@@ -108,5 +108,7 @@ project:
         - file: ../src/gallery.c
         - file: ../src/settings.c
         - file: ../src/serial_boot.c
+        - file: ../src/oscilloscope.c
         - file: ../src/fft_analyzer.c
+        - file: ../src/tdr.c
 

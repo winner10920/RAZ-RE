@@ -53,7 +53,23 @@
 #include "gallery.h"
 #include "settings.h"
 #include "serial_boot.h"
+#include "oscilloscope.h"
 #include "fft_analyzer.h"
+#include "tdr.h"
+
+#define INST_HOLD_DECISION_MS   2500U
+
+static bool instrument_is_active(void)
+{
+    return Oscilloscope_IsActive() || FFTAnalyzer_IsActive() || TDR_IsActive();
+}
+
+static void instrument_exit_all(void)
+{
+    if (Oscilloscope_IsActive()) Oscilloscope_Exit();
+    if (FFTAnalyzer_IsActive())  FFTAnalyzer_Exit();
+    if (TDR_IsActive())          TDR_Exit();
+}
 
 /* Set from debugger to switch modes:
  *   1 = mainScreen() (live ADC/status display + USART1 RPC terminal)
@@ -284,13 +300,13 @@ void setup(void)
 bool SerialRPC_OnModeCommand(SerialRpcScreenMode_t mode)
 {
     if (mode == SRPC_MODE_TERM) {
-        if (FFTAnalyzer_IsActive()) FFTAnalyzer_Exit();
+        instrument_exit_all();
         if (Settings_IsActive()) Settings_Exit(false);
         if (Gallery_IsActive())  Gallery_Exit();
         return true;
     }
     if (mode == SRPC_MODE_MAIN) {
-        if (FFTAnalyzer_IsActive()) FFTAnalyzer_Exit();
+        instrument_exit_all();
         if (Settings_IsActive()) Settings_Exit(false);
         if (Gallery_IsActive())  Gallery_Exit();
         LCD_fill_screen(COLOR_BLACK);
@@ -298,7 +314,7 @@ bool SerialRPC_OnModeCommand(SerialRpcScreenMode_t mode)
         return true;
     }
     if (mode == SRPC_MODE_GALLERY) {
-        if (FFTAnalyzer_IsActive()) FFTAnalyzer_Exit();
+        instrument_exit_all();
         if (Settings_IsActive()) Settings_Exit(false);
         if (!Gallery_IsActive()) {
             Gallery_Enter();
@@ -322,12 +338,13 @@ void mainScreen(void)
     bool rpc_was_active = false;
     bool low_batt_mode = false;
 
-    /* 3x 2-second hold gesture tracker to enter FFT Spectrum Analyzer from Main Dashboard */
-    uint8_t  fft_hold_count          = 0U;
-    uint32_t fft_last_hold_release   = 0U;
-    uint32_t fft_cur_hold_ms         = 0U;
-    bool     fft_btn_was_pressed     = false;
-    bool     fft_hold_ignore_release = false;
+    /* Consecutive 2-second hold gesture tracker from Main Dashboard:
+     *   2x holds -> Oscilloscope, 3x holds -> FFT Analyzer, 4x holds -> TDR */
+    uint8_t  inst_hold_count          = 0U;
+    uint32_t inst_last_hold_release   = 0U;
+    uint32_t inst_cur_hold_ms         = 0U;
+    bool     inst_btn_was_pressed     = false;
+    bool     inst_hold_ignore_release = false;
 
     LCD_StreamFromFlash(80, 75, 40, 40, 0x0A000);
     displayFullPhotoChunked(0x0);
@@ -343,7 +360,7 @@ void mainScreen(void)
     while (mainran == 1) {
         feed_wdg();
         Button_Update();
-        if (!FFTAnalyzer_IsActive()) {
+        if (!instrument_is_active()) {
             Settings_ServiceMicAuto(low_batt_mode);
             if (GPIO_ReadInputDataBit(MIC_PIN) == SET) {
                 SleepWake_ResetTimer();
@@ -358,9 +375,9 @@ bool rpc_active = rpc_ow || rpc_2w;
 
      if (rpc_active != rpc_was_active) {
          rpc_was_active = rpc_active;
-         fft_hold_count = 0U;
+         inst_hold_count = 0U;
          if (rpc_active) {
-             if (FFTAnalyzer_IsActive()) FFTAnalyzer_Exit();
+             instrument_exit_all();
              Gallery_Exit();
              if (Settings_IsActive()) Settings_Exit(false);
              uint16_t ser_slp = Settings_GetSerialSleepSec();
@@ -381,8 +398,8 @@ bool rpc_active = rpc_ow || rpc_2w;
          }
 uint32_t boot_baud = SerialRPC_TakePendingBootBaud();
 if (boot_baud != 0UL) {
-    fft_hold_count = 0U;
-    if (FFTAnalyzer_IsActive()) FFTAnalyzer_Exit();
+    inst_hold_count = 0U;
+    instrument_exit_all();
     if (Settings_IsActive()) Settings_Exit(false);
     if (Gallery_IsActive())  Gallery_Exit();
     SerialBoot_Run(boot_baud);
@@ -397,11 +414,9 @@ if (boot_baud != 0UL) {
         if (Button_IsPressed()) {
             if (!swd_hold_latched && (Button_GetPressDuration() >= 7000U)) {
                 swd_hold_latched = true;
-                fft_hold_count = 0U;
-                fft_hold_ignore_release = true;
-                if (FFTAnalyzer_IsActive()) {
-                    FFTAnalyzer_Exit();
-                }
+                inst_hold_count = 0U;
+                inst_hold_ignore_release = true;
+                instrument_exit_all();
                 bool now_uart    = SerialRPC_ToggleMode(115200);
                 rpc_was_active   = now_uart;
                 last_action_label = now_uart ? "UART " : "SWD! ";
@@ -421,57 +436,74 @@ if (boot_baud != 0UL) {
             swd_hold_latched = false;
         }
 
-        /* Track 3x consecutive 2-second holds (2000..6999 ms, <= 3000 ms gap) on Main Dashboard */
+        /* Track consecutive 2-second holds (2000..6999 ms) on Main Dashboard:
+         *   1x release: show "HOLD 1/4", wait up to 2500 ms for 2nd hold
+         *   2x release: show "2:OSC (3:FFT 4:TDR)", enter Scope if 2500 ms expires
+         *   3x release: show "3:FFT (4:TDR...)", enter FFT if 2500 ms expires
+         *   4x release: enter TDR immediately
+         * Inter-hold decision timer is paused while button is actively held down. */
         bool on_main_dash = (!SerialRPC_IsActive() && !Gallery_IsActive() &&
-                             !Settings_IsActive() && !FFTAnalyzer_IsActive());
+                             !Settings_IsActive() && !instrument_is_active());
         if (on_main_dash) {
             uint32_t hold_now = Button_GetTicks();
             if (Button_IsPressed()) {
-                if (!fft_btn_was_pressed) {
-                    fft_btn_was_pressed = true;
-                    fft_hold_ignore_release = Button_WasPressedOnWakeup();
-                    fft_cur_hold_ms = 0U;
+                if (!inst_btn_was_pressed) {
+                    inst_btn_was_pressed = true;
+                    inst_hold_ignore_release = Button_WasPressedOnWakeup();
+                    inst_cur_hold_ms = 0U;
                 }
-                fft_cur_hold_ms = Button_GetPressDuration();
+                inst_cur_hold_ms = Button_GetPressDuration();
             } else {
-                if (fft_btn_was_pressed) {
-                    fft_btn_was_pressed = false;
+                if (inst_btn_was_pressed) {
+                    inst_btn_was_pressed = false;
                     uint32_t dur = Button_GetPressDuration();
-                    if (fft_cur_hold_ms > dur) {
-                        dur = fft_cur_hold_ms;
+                    if (inst_cur_hold_ms > dur) {
+                        dur = inst_cur_hold_ms;
                     }
-                    if (!fft_hold_ignore_release && !swd_hold_latched &&
+                    if (!inst_hold_ignore_release && !swd_hold_latched &&
                         (dur >= 2000U) && (dur < 7000U)) {
-                        fft_hold_count++;
-                        fft_last_hold_release = hold_now;
-                        if (fft_hold_count >= 3U) {
-                            fft_hold_count = 0U;
+                        inst_hold_count++;
+                        inst_last_hold_release = hold_now;
+                        if (inst_hold_count >= 4U) {
+                            inst_hold_count = 0U;
                             Button_ClearAction();
                             Button_ClearMultiClickCount();
-                            FFTAnalyzer_Enter();
+                            TDR_Enter();
+                        } else if (inst_hold_count == 3U) {
+                            LCD_draw_string(0, 60, "3:FFT (4:TDR...)    ", COLOR_YELLOW, COLOR_BLACK, 1);
+                        } else if (inst_hold_count == 2U) {
+                            LCD_draw_string(0, 60, "2:OSC (3:FFT 4:TDR) ", COLOR_YELLOW, COLOR_BLACK, 1);
                         } else {
-                            char fbuf[12];
-                            snprintf(fbuf, sizeof(fbuf), "FFT %u/3  ", (unsigned int)fft_hold_count);
-                            LCD_draw_string(0, 60, fbuf, COLOR_YELLOW, COLOR_BLACK, 1);
+                            LCD_draw_string(0, 60, "HOLD 1/4            ", COLOR_YELLOW, COLOR_BLACK, 1);
                         }
                     } else {
-                        if (fft_hold_count > 0U) {
-                            fft_hold_count = 0U;
-                            LCD_draw_string(0, 60, "         ", COLOR_BLACK, COLOR_BLACK, 1);
+                        if (inst_hold_count > 0U) {
+                            inst_hold_count = 0U;
+                            LCD_draw_string(0, 60, "                     ", COLOR_BLACK, COLOR_BLACK, 1);
                         }
                     }
-                    fft_hold_ignore_release = false;
-                    fft_cur_hold_ms = 0U;
-                } else if ((fft_hold_count > 0U) && ((hold_now - fft_last_hold_release) > 3000U)) {
-                    fft_hold_count = 0U;
-                    LCD_draw_string(0, 60, "         ", COLOR_BLACK, COLOR_BLACK, 1);
+                    inst_hold_ignore_release = false;
+                    inst_cur_hold_ms = 0U;
+                } else if ((inst_hold_count > 0U) && ((hold_now - inst_last_hold_release) >= INST_HOLD_DECISION_MS)) {
+                    uint8_t chosen = inst_hold_count;
+                    inst_hold_count = 0U;
+                    LCD_draw_string(0, 60, "                     ", COLOR_BLACK, COLOR_BLACK, 1);
+                    if (chosen == 2U) {
+                        Button_ClearAction();
+                        Button_ClearMultiClickCount();
+                        Oscilloscope_Enter();
+                    } else if (chosen == 3U) {
+                        Button_ClearAction();
+                        Button_ClearMultiClickCount();
+                        FFTAnalyzer_Enter();
+                    }
                 }
             }
         } else {
-            fft_hold_count          = 0U;
-            fft_btn_was_pressed     = false;
-            fft_hold_ignore_release = false;
-            fft_cur_hold_ms         = 0U;
+            inst_hold_count          = 0U;
+            inst_btn_was_pressed     = false;
+            inst_hold_ignore_release = false;
+            inst_cur_hold_ms         = 0U;
         }
 
         if (Button_IsPressed() || (GPIO_ReadInputDataBit(LP4086_CHRG_PIN) == RESET)) {
@@ -488,7 +520,11 @@ if (boot_baud != 0UL) {
              break;
          case BUTTON_STATE_LONG_PRESS:
              last_action_label = "LONG ";
-             if (Settings_IsActive()) {
+             if (TDR_IsActive()) {
+                 TDR_ZeroCalibrate();
+             } else if (Oscilloscope_IsActive()) {
+                 Oscilloscope_ToggleHold();
+             } else if (Settings_IsActive()) {
                  Settings_NextItem();
              } else if (Gallery_IsActive()) {
                  Gallery_Exit();
@@ -511,12 +547,34 @@ if (boot_baud != 0UL) {
      uint8_t clicks = Button_GetMultiClickCount();
      if (clicks > 0U) {
          last_clicks = clicks;
-         fft_hold_count = 0U;
+         inst_hold_count = 0U;
          SleepWake_ResetTimer();
          Button_ClearMultiClickCount();
 
 
-if (FFTAnalyzer_IsActive()) {
+if (TDR_IsActive()) {
+    if (clicks == 1U) {
+        TDR_NextRange();
+    } else if (clicks == 2U) {
+        TDR_NextVF();
+    } else if (clicks == 3U) {
+        TDR_Exit();
+        SleepWake_EnableTimeout(low_batt_mode ? LOW_BATT_TIMEOUT_SEC : Settings_GetMainSleepSec());
+    } else if (clicks >= 4U) {
+        TDR_ToggleHwMode();
+    }
+} else if (Oscilloscope_IsActive()) {
+    if (clicks == 1U) {
+        Oscilloscope_NextTimebase();
+    } else if (clicks == 2U) {
+        Oscilloscope_NextPin();
+    } else if (clicks == 3U) {
+        Oscilloscope_Exit();
+        SleepWake_EnableTimeout(low_batt_mode ? LOW_BATT_TIMEOUT_SEC : Settings_GetMainSleepSec());
+    } else if (clicks >= 4U) {
+        Oscilloscope_ToggleTrigEdge();
+    }
+} else if (FFTAnalyzer_IsActive()) {
     if (clicks == 1U) {
         FFTAnalyzer_NextRange();
     } else if (clicks == 2U) {
@@ -572,10 +630,8 @@ if (FFTAnalyzer_IsActive()) {
 
         /* Inactivity timeout -> enter ultra-low-power STOP (or SWD-safe light sleep) */
         if (SleepWake_CheckTimeout()) {
-            fft_hold_count = 0U;
-            if (FFTAnalyzer_IsActive()) {
-                FFTAnalyzer_Exit();
-            }
+            inst_hold_count = 0U;
+            instrument_exit_all();
             if (use_ultra_low_power) {
                 while (1) {
       		    Settings_ApplyOutputsOff();
@@ -635,7 +691,11 @@ if (FFTAnalyzer_IsActive()) {
         }
 
 
-        if (FFTAnalyzer_IsActive()) {
+        if (TDR_IsActive()) {
+            TDR_Update();
+        } else if (Oscilloscope_IsActive()) {
+            Oscilloscope_Update();
+        } else if (FFTAnalyzer_IsActive()) {
             FFTAnalyzer_Update();
         } else if (Gallery_IsActive()) {
             Gallery_Update();
@@ -646,14 +706,18 @@ if (FFTAnalyzer_IsActive()) {
 	}
 
 
-        /* Throttle ADC telemetry + LCD dashboard (150 ms normally, 1500 ms during FFT mode) */
+        /* Throttle ADC telemetry + LCD dashboard (150 ms normally, 1500 ms during instrument modes) */
         uint32_t now = Button_GetTicks();
-        uint32_t ui_period_ms = FFTAnalyzer_IsActive() ? 1500U : 150U;
+        uint32_t ui_period_ms = instrument_is_active() ? 1500U : 150U;
         if ((now - last_ui_ms) >= ui_period_ms) {
             last_ui_ms = now;
 
-            /* Always keep telemetry fresh (and restore 8 MHz ADC clock when in FFT mode) */
-            if (FFTAnalyzer_IsActive()) {
+            /* Always keep telemetry fresh (restore 8 MHz software-triggered ADC first) */
+            if (TDR_IsActive()) {
+                TDR_PrepareForTelemetry();
+            } else if (Oscilloscope_IsActive()) {
+                Oscilloscope_PrepareForTelemetry();
+            } else if (FFTAnalyzer_IsActive()) {
                 FFTAnalyzer_PrepareForTelemetry();
             }
             VoltageMonitor_UpdateReadings();
@@ -671,7 +735,7 @@ if (g_rtc_sync.apply_flag == 1U) {
 
             /* Tier 2: Critical voltage protection (< 3.10 V unplugged) -> warn and force STOP */
             if (valid_batt && !isCharging && (g_voltage_readings.batt_mv < CRIT_BATT_CUTOFF_MV)) {
-                if (FFTAnalyzer_IsActive()) FFTAnalyzer_Exit();
+                instrument_exit_all();
                 MosfetPWM_AllOff();
                 Settings_ServiceMicAuto(true);
                 Gallery_Exit();
@@ -708,7 +772,7 @@ if (g_rtc_sync.apply_flag == 1U) {
                 }
             }
 
-		if ((!SerialRPC_IsActive() || SerialRPC_IsMainScreenMode()) && !Gallery_IsActive() && !Settings_IsActive() && !FFTAnalyzer_IsActive()){
+		if ((!SerialRPC_IsActive() || SerialRPC_IsMainScreenMode()) && !Gallery_IsActive() && !Settings_IsActive() && !instrument_is_active()){
 
                 uint8_t  button_cur_state = GPIO_ReadInputDataBit(BUTTON_PIN);
                 uint32_t press_duration   = Button_GetPressDuration();
@@ -764,16 +828,27 @@ if (g_rtc_sync.apply_flag == 1U) {
                          (unsigned int)press_duration);
                 LCD_draw_string(0, 50, line_str, COLOR_CYAN, COLOR_BLACK, 1);
 
-                if (fft_btn_was_pressed && !fft_hold_ignore_release &&
-                    (fft_cur_hold_ms >= 2000U) && (fft_cur_hold_ms < 7000U)) {
-                    snprintf(line_str, sizeof(line_str), "FFT %u/3* ", (unsigned int)(fft_hold_count + 1U));
-                    LCD_draw_string(0, 60, line_str, COLOR_CYAN, COLOR_BLACK, 1);
-                } else if (fft_hold_count > 0U) {
-                    snprintf(line_str, sizeof(line_str), "FFT %u/3  ", (unsigned int)fft_hold_count);
-                    LCD_draw_string(0, 60, line_str, COLOR_YELLOW, COLOR_BLACK, 1);
+                if (inst_btn_was_pressed && !inst_hold_ignore_release &&
+                    (inst_cur_hold_ms >= 2000U) && (inst_cur_hold_ms < 7000U)) {
+                    uint8_t next_cnt = (uint8_t)(inst_hold_count + 1U);
+                    if (next_cnt == 2U) {
+                        LCD_draw_string(0, 60, "HOLD 2/4* (OSC)     ", COLOR_CYAN, COLOR_BLACK, 1);
+                    } else if (next_cnt == 3U) {
+                        LCD_draw_string(0, 60, "HOLD 3/4* (FFT)     ", COLOR_CYAN, COLOR_BLACK, 1);
+                    } else if (next_cnt >= 4U) {
+                        LCD_draw_string(0, 60, "HOLD 4/4* (TDR)     ", COLOR_CYAN, COLOR_BLACK, 1);
+                    } else {
+                        LCD_draw_string(0, 60, "HOLD 1/4*           ", COLOR_CYAN, COLOR_BLACK, 1);
+                    }
+                } else if (inst_hold_count == 1U) {
+                    LCD_draw_string(0, 60, "HOLD 1/4            ", COLOR_YELLOW, COLOR_BLACK, 1);
+                } else if (inst_hold_count == 2U) {
+                    LCD_draw_string(0, 60, "2:OSC (3:FFT 4:TDR) ", COLOR_YELLOW, COLOR_BLACK, 1);
+                } else if (inst_hold_count == 3U) {
+                    LCD_draw_string(0, 60, "3:FFT (4:TDR...)    ", COLOR_YELLOW, COLOR_BLACK, 1);
                 } else {
                     LCD_draw_string(0, 60,
-                                    Button_WasPressedOnWakeup() ? "HELD@WAKE" : "         ",
+                                    Button_WasPressedOnWakeup() ? "HELD@WAKE           " : "                     ",
                                     COLOR_RED, COLOR_BLACK, 1);
                 }
 

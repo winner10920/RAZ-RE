@@ -15,6 +15,11 @@
 #define ADC_FLAG_ENDC               (1UL << 1)
 #define ADC_STS_RESERVE_MASK        0xFFFFFFFFUL
 
+#define ADC_EXT_TRIGCONV_T1_CC1     ((uint32_t)0x00000000UL)
+#define ADC_EXT_TRIGCONV_T1_CC2     ((uint32_t)0x00020000UL)
+#define ADC_EXT_TRIGCONV_T1_CC3     ((uint32_t)0x00040000UL)
+#define ADC_EXT_TRIGCONV_NONE       ((uint32_t)0x000E0000UL)
+
 #define ADC_SAMP_TIME_6CYCLES5      0U
 #define ADC_SAMP_TIME_14CYCLES5     1U
 #define ADC_SAMP_TIME_29CYCLES5     2U

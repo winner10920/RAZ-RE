@@ -176,7 +176,11 @@ build:
           category: sourceC
         - file: ../../../../src/serial_boot.c
           category: sourceC
+        - file: ../../../../src/oscilloscope.c
+          category: sourceC
         - file: ../../../../src/fft_analyzer.c
+          category: sourceC
+        - file: ../../../../src/tdr.c
           category: sourceC
   licenses:
     - license: <unknown>

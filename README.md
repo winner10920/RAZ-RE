@@ -33,15 +33,22 @@ For the complete verified `XD0011` pinout, peripheral allocation, and N32G031 re
 
 ## Custom Firmware (`Firmware/`)
 
-The custom bare-metal C firmware (`Firmware/keil-mdk/`) turns an **`XD0011`** PCB into a standalone battery-powered display, sensor monitor, RTC clock, Q15 FFT spectrum analyzer, SPI Flash media gallery, serial terminal/RPC node, and dual-channel MOSFET PWM controller (~42.8 KB Flash / ~5.1 KB SRAM):
+The custom bare-metal C firmware (`Firmware/keil-mdk/`) turns an **`XD0011`** PCB into a standalone battery-powered display, sensor monitor, RTC clock, **3-instrument bench suite (Oscilloscope, Q15 FFT Spectrum Analyzer, and 48 MHz ETS TDR)**, SPI Flash media gallery, serial terminal/RPC node, and dual-channel MOSFET PWM controller (`54.93 KB / 64 KB` Flash, `5.39 KB / 8 KB` SRAM, `1,208 B` max stack):
 
 <p align="center">
-  <img src="Firmware/images/sim/screen_overview.png" alt="Simulated XD0011 Firmware Mode Screens" width="760" />
+  <img src="Firmware/images/sim/screen_overview.png" alt="Simulated XD0011 Firmware Mode Screens" width="840" />
   <br />
   <sub><em>Pixel-accurate 128×160 TFT mode screens rendered directly from the firmware C source via <a href="Tools/screen_sim/README.md"><code>Tools/screen_sim/simulate_screens.py</code></a>.</em></sub>
 </p>
 
-* **Q15 Fixed-Point FFT Spectrum Analyzer ([Firmware/FFT_README.md](Firmware/FFT_README.md)):** Standalone, CMSIS-DSP-free 256-point real-packed Q15 FFT (128 bins = 1 px/bin across the `128×160` TFT) with `TIM1`-paced exact integer sampling across 8 calibrated spans (`1 kHz`–`200 kHz` Nyquist), block-floating-point pre-shift, Q15 Hann windowing, parabolic `P1`/`P2` peak frequency readouts, flicker-free differential bar + decaying peak-hold rendering, configurable `XD0011` analog inputs (`PA0` default, `PA1`/`PA2`/`PA3`/`PA4`/`PB2` compile-time options), and `3×` 2-second hold entry from the Main Dashboard (`1x` span, `2x` freeze/hold, `3x` exit).
+| Oscilloscope (`2×` Hold) | Q15 FFT Analyzer (`3×` Hold) | TDR Reflectometer (`4×` Hold) |
+| :---: | :---: | :---: |
+| <img src="Firmware/images/sim/screen_scope.png" alt="Oscilloscope Mode" width="210" /> | <img src="Firmware/images/sim/screen_fft.png" alt="FFT Spectrum Analyzer" width="210" /> | <img src="Firmware/images/sim/screen_tdr.png" alt="TDR Mode" width="210" /> |
+| [Firmware/SCOPE_README.md](Firmware/SCOPE_README.md) | [Firmware/FFT_README.md](Firmware/FFT_README.md) | [Firmware/TDR_README.md](Firmware/TDR_README.md) |
+
+* **Single-Channel Oscilloscope ([Firmware/SCOPE_README.md](Firmware/SCOPE_README.md)):** `2×` 2-second hold entry from the Main Dashboard (`1x` timebase `80 µs/div`–`16 ms/div` up to `400 kSPS`, `2x` pin `PA0`–`PB2`, `3x` exit, `4x` trigger edge `^`/`v`, `Long` `HOLD`). Auto-midpoint trigger with live `Vpp` and frequency readouts, reusing the shared 1 KB `buffer[]`.
+* **Q15 Fixed-Point FFT Spectrum Analyzer ([Firmware/FFT_README.md](Firmware/FFT_README.md)):** `3×` 2-second hold entry from the Main Dashboard (`1x` span `1 kHz`–`200 kHz`, `2x` runtime input pin `PA0`–`PB2` or PGA gain, `3x` exit). CMSIS-DSP-free 256-point real-packed Q15 FFT (128 bins = 1 px/bin) with Hann-weighted DC removal, EMA + adaptive noise-floor gating, parabolic `P1`/`P2` peak readouts, and differential bar + peak-hold rendering.
+* **48 MHz Equivalent-Time Sampling TDR ([Firmware/TDR_README.md](Firmware/TDR_README.md)):** `4×` 2-second hold entry from the Main Dashboard (`1x` distance range `115 m`–`989 m` @ `VF=0.66`, `2x` `VF` `0.66`–`0.85`, `3x` exit, `4x` `COIL` `TV2→TV1` ↔ `FAST` `PA4→PA0`, `Long` `ZERO` calibration). Hardware `TIM1_CH3` + `TIM1_CH1→ADC` zero-jitter `20.83 ns` ETS stepping (`13.3%` safety-capped duty), `OPEN`/`SHRT`/`MTCH` fault localization in meters & feet.
 * **Live Telemetry & Hardware RTC:** Smoothed ratiometric `VDD`, `VBAT`, `%`, `PA0`, `TV1`/`TV2` sense, and die temperature readings (`18`-sample trimmed mean against internal `1.20 V` `VREFINT`), plus an LSI-clocked hardware RTC that keeps time across `STOP` sleep and syncs live over SWD (`"RTCSYNC!"` SRAM mailbox) or Serial (`!TIME`).
 * **Single-Page Persistent Settings (`0x3FF000`):** On-device 13-row menu controlling brightness, `MAIN` / `GALLERY` / `SERIAL` sleep timers (each supporting `10–60 s` or **`∞` Never**), 1-Wire/2-Wire serial boot options, `TV1`/`TV2` **`OFF` / `AUTO` (MIC-triggered) / `ON!`** modes, PWM duty/frequency, `PA4`, and charger pause.
 * **SPI Flash Gallery Mode:** Streams custom RGB565 stills and animations from external 4 MB SPI Flash (`GRAZ` TOC at `0x3FE000`, with stock fallback) over 3-channel DMA.
@@ -83,8 +90,8 @@ See [Tools/esp32/README.md](Tools/esp32/README.md) for wiring, ESPHome setup, AP
 
 | Directory | Contents | Documentation |
 | :--- | :--- | :--- |
-| **`Firmware/`** | Custom `XD0011` bare-metal C firmware (`keil-mdk/`), portable `build.sh`, OpenOCD configs, N32G031 vendor SDK & datasheets (`Libraries/`), register map | [Firmware/README.md](Firmware/README.md), [FFT_README.md](Firmware/FFT_README.md), [flash_registers.md](Firmware/flash_registers.md) |
+| **`Firmware/`** | Custom `XD0011` bare-metal C firmware (`keil-mdk/`), portable `build.sh`, OpenOCD configs, N32G031 vendor SDK & datasheets (`Libraries/`), register map | [Firmware/README.md](Firmware/README.md), [SCOPE_README.md](Firmware/SCOPE_README.md), [FFT_README.md](Firmware/FFT_README.md), [TDR_README.md](Firmware/TDR_README.md), [flash_registers.md](Firmware/flash_registers.md) |
 | **`Tools/esp32/`** | ESP32-C6 ESPHome Wi-Fi SWD bridge, embedded Web UIs (`/`, `/studio`, `/optics`, `/settings`), OpenOCD Wi-Fi config | [Tools/esp32/README.md](Tools/esp32/README.md) |
-| **`Tools/`** | Host-side Python/JS/shell utilities: `screen_sim/` (source-driven TFT screen simulator), `flash_tools/` (`serial_flash.py`, `verify_sram_copier.py`, `myFlasherC6.py`), `gemini_image_tool/` (`flash_asset_tool.py`, `make_hologram.py`), `image_tools/`, `image_extraction/`, `FFT/`, `bfv.parser/`, `jlink_cmds/`, `gdb/`, `hex/` | [Tools/README.md](Tools/README.md), [screen_sim/README.md](Tools/screen_sim/README.md) |
+| **`Tools/`** | Host-side Python/JS/shell utilities: `screen_sim/` (source-driven TFT screen simulator & layout tests), `flash_tools/` (`serial_flash.py`, `verify_sram_copier.py`, `test_scope_math.py`, `test_fft_math.py`, `test_tdr_math.py`, `myFlasherC6.py`), `gemini_image_tool/` (`flash_asset_tool.py`, `make_hologram.py`), `image_tools/`, `image_extraction/`, `FFT/`, `bfv.parser/`, `jlink_cmds/`, `gdb/`, `hex/` | [Tools/README.md](Tools/README.md), [screen_sim/README.md](Tools/screen_sim/README.md) |
 | **`Variants/`** | Stock MCU/SRAM/SPI Flash dumps, PCB photos, LCD init tables, and RE notes for `XD0011` (10+ flavors), `XD0007`, `XD0022`, `BD0027`, `BD0053`, and `XL947` | [Variants/README.md](Variants/README.md), [Variants/XD0011/README.md](Variants/XD0011/README.md) |
 | **`Flash/`** | Legacy `XD0007` 1 MB SPI Flash dumps, extracted BMPs, and original `XD0007` `reflasher.py` utility | [Flash/README.md](Flash/README.md) |

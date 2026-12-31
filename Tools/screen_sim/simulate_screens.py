@@ -61,10 +61,34 @@ FFT_PIN_MACROS = {
     "PB2": "FFT_INPUT_PB2",
 }
 
+# Exact calibrated sampling rates matching k_scope_ranges[] in oscilloscope.c
+SCOPE_RANGE_FS_HZ = [
+    400000,  # 0:  80 us/div (320 us span)
+    200000,  # 1: 160 us/div (640 us span)
+    100000,  # 2: 320 us/div (1.28 ms span)
+    40000,   # 3: 800 us/div (3.20 ms span, default)
+    20000,   # 4: 1.6 ms/div (6.40 ms span)
+    10000,   # 5: 3.2 ms/div (12.8 ms span)
+    5000,    # 6: 6.4 ms/div (25.6 ms span)
+    2000,    # 7:  16 ms/div (64.0 ms span)
+]
+
+# TDR range step ticks and sample counts matching k_tdr_ranges[] in tdr.c
+TDR_RANGES = [
+    (64, 1),   # 0: 2x Zoom (64 pts x 2 px, 20.83 ns/step)
+    (128, 1),  # 1: 1 tick/px (default, 20.83 ns/px)
+    (128, 2),  # 2: 2 ticks/px (41.67 ns/px)
+    (128, 4),  # 3: 4 ticks/px (83.33 ns/px)
+]
+TDR_VF_PRESETS = [66, 70, 78, 85]
+
 DEFAULT_MODES = [
     "dashboard",
-    "settings",
+    "scope",
     "fft",
+    "tdr",
+    "tdr_shrt",
+    "settings",
     "gallery",
     "serial_terminal",
     "serial_boot",
@@ -77,8 +101,14 @@ ALL_MODES = [
     "low_batt",
     "uart_mode",
     "settings",
+    "scope",
+    "scope_hold",
     "fft",
-    "fft_hold",
+    "fft_pin",
+    "tdr",
+    "tdr_shrt",
+    "tdr_mtch",
+    "tdr_fast",
     "gallery",
     "gallery_boost",
     "serial_terminal",
@@ -215,7 +245,9 @@ def _compute_build_hash(fw_dir: Path, extra_cflags: Sequence[str]) -> str:
         fw_dir / "src" / "main.c",
         fw_dir / "src" / "nv3029.c",
         fw_dir / "src" / "settings.c",
+        fw_dir / "src" / "oscilloscope.c",
         fw_dir / "src" / "fft_analyzer.c",
+        fw_dir / "src" / "tdr.c",
         fw_dir / "src" / "gallery.c",
         fw_dir / "src" / "serial_rpc.c",
         fw_dir / "src" / "serial_boot.c",
@@ -295,7 +327,9 @@ def compile_firmware_sim_lib(
         (sim_c / "sim_hal.c", build_dir / "sim_hal.o", []),
         (nv3029_staged, build_dir / "nv3029.o", []),
         (fw_src / "settings.c", build_dir / "settings.o", []),
+        (fw_src / "oscilloscope.c", build_dir / "oscilloscope.o", []),
         (fw_src / "fft_analyzer.c", build_dir / "fft_analyzer.o", []),
+        (fw_src / "tdr.c", build_dir / "tdr.o", []),
         (fw_src / "gallery.c", build_dir / "gallery.o", []),
         (srpc_staged, build_dir / "serial_rpc.o", []),
         (sboot_staged, build_dir / "serial_boot.o", []),
@@ -348,6 +382,10 @@ class RazScreenSimulator:
         lib = self.lib
         lib.sim_reset_all.argtypes = []
         lib.sim_get_framebuffer.restype = ctypes.POINTER(ctypes.c_uint16)
+        lib.sim_get_lcd_oob_count.restype = ctypes.c_uint32
+        lib.sim_tdr_set_trace.argtypes = [
+            ctypes.POINTER(ctypes.c_uint16), ctypes.c_uint8, ctypes.c_uint8, ctypes.c_uint8
+        ]
         lib.sim_flash_clear.argtypes = []
         lib.sim_flash_load.argtypes = [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32]
         lib.sim_set_ticks.argtypes = [ctypes.c_uint32]
@@ -379,11 +417,27 @@ class RazScreenSimulator:
         lib.Settings_NextItem.argtypes = []
         lib.Settings_Adjust.argtypes = [ctypes.c_int8]
 
+        lib.Oscilloscope_Enter.argtypes = []
+        lib.Oscilloscope_Exit.argtypes = []
+        lib.Oscilloscope_Update.argtypes = []
+        lib.Oscilloscope_NextTimebase.argtypes = []
+        lib.Oscilloscope_NextPin.argtypes = []
+        lib.Oscilloscope_ToggleTrigEdge.argtypes = []
+        lib.Oscilloscope_ToggleHold.argtypes = []
+
         lib.FFTAnalyzer_Enter.argtypes = []
         lib.FFTAnalyzer_Exit.argtypes = []
         lib.FFTAnalyzer_Update.argtypes = []
         lib.FFTAnalyzer_NextRange.argtypes = []
         lib.FFTAnalyzer_SecondaryAction.argtypes = []
+
+        lib.TDR_Enter.argtypes = []
+        lib.TDR_Exit.argtypes = []
+        lib.TDR_Update.argtypes = []
+        lib.TDR_NextRange.argtypes = []
+        lib.TDR_NextVF.argtypes = []
+        lib.TDR_ToggleHwMode.argtypes = []
+        lib.TDR_ZeroCalibrate.argtypes = []
 
         lib.Gallery_Enter.argtypes = []
         lib.Gallery_Exit.argtypes = []
@@ -402,6 +456,9 @@ class RazScreenSimulator:
         self.lib.sim_flash_clear()
         self.lib.sim_flash_load(data, len(data), 0)
         self.flash_loaded = True
+
+    def lcd_oob_count(self) -> int:
+        return int(self.lib.sim_get_lcd_oob_count())
 
     def framebuffer_rgb565(self) -> np.ndarray:
         ptr = self.lib.sim_get_framebuffer()
@@ -513,6 +570,129 @@ class RazScreenSimulator:
 
         return self.framebuffer_image()
 
+    def render_scope(
+        self,
+        *,
+        range_idx: int = 3,
+        freq_hz: float = 1000.0,
+        vpp_v: float = 2.40,
+        waveform: str = "sine",
+        pin_steps: int = 0,
+        hold_mode: bool = False,
+        falling_edge: bool = False,
+        frames: int = 2,
+    ) -> Image.Image:
+        """Run the actual Oscilloscope engine in oscilloscope.c on synthetic ADC samples."""
+        self.lib.sim_reset_all()
+        self.lib.sim_set_telemetry(3920, 78, 3000, 1500, 0, 0, 2745)
+        self.lib.Oscilloscope_Enter()
+
+        steps = (range_idx - 3) % len(SCOPE_RANGE_FS_HZ)
+        for _ in range(steps):
+            self.lib.Oscilloscope_NextTimebase()
+        for _ in range(pin_steps):
+            self.lib.Oscilloscope_NextPin()
+        if falling_edge:
+            self.lib.Oscilloscope_ToggleTrigEdge()
+
+        fs = SCOPE_RANGE_FS_HZ[range_idx % len(SCOPE_RANGE_FS_HZ)]
+        n = np.arange(256, dtype=np.float64)
+        amp_adc = (vpp_v / 2.0) * (4095.0 / 3.0)
+
+        for f_idx in range(max(1, frames)):
+            self.lib.sim_advance_ticks(160)
+            phase = 0.9 + f_idx * 0.4
+            if waveform == "square":
+                sig = 2048.0 + amp_adc * np.sign(np.sin(2.0 * math.pi * freq_hz * n / fs + phase))
+            else:
+                sig = 2048.0 + amp_adc * np.sin(2.0 * math.pi * freq_hz * n / fs + phase)
+            samples = np.clip(np.round(sig), 0, 4095).astype(np.int16)
+            self.lib.sim_fft_set_samples(
+                samples.ctypes.data_as(ctypes.POINTER(ctypes.c_int16)), 256
+            )
+            self.lib.Oscilloscope_Update()
+
+        if hold_mode:
+            self.lib.Oscilloscope_ToggleHold()
+
+        return self.framebuffer_image()
+
+    def render_tdr(
+        self,
+        *,
+        fault: str = "open",
+        distance_m: float = 42.5,
+        range_idx: int = 1,
+        vf_idx: int = 0,
+        fast_mode: bool = False,
+        zero_cal: bool = False,
+        noise_adc: float = 12.0,
+        seed: int = 7,
+    ) -> Image.Image:
+        """Run the actual TDR ETS engine in tdr.c on a synthetic physical cable waveform."""
+        self.lib.sim_reset_all()
+        self.lib.TDR_Enter()
+
+        # Default range_idx on entry is 1 (1 tick/px); step to target range
+        for _ in range((range_idx - 1) % len(TDR_RANGES)):
+            self.lib.TDR_NextRange()
+        for _ in range(vf_idx % len(TDR_VF_PRESETS)):
+            self.lib.TDR_NextVF()
+        if fast_mode:
+            self.lib.TDR_ToggleHwMode()
+
+        num_pts, step_ticks = TDR_RANGES[range_idx % len(TDR_RANGES)]
+        vf = TDR_VF_PRESETS[vf_idx % len(TDR_VF_PRESETS)] / 100.0
+        hw_mode = 1 if fast_mode else 0
+        rng = np.random.default_rng(seed)
+
+        # Physical step-response builder with smooth ~2-bin ADC aperture edge
+        t0_idx = 8.0
+        v_low = 120.0
+        v_plat = 1980.0
+        v_high = 3840.0
+
+        def _sigmoid(x: np.ndarray, center: float, width: float = 0.65) -> np.ndarray:
+            return 1.0 / (1.0 + np.exp(-np.clip((x - center) / width, -20.0, 20.0)))
+
+        x = np.arange(num_pts, dtype=np.float64)
+
+        if zero_cal:
+            # Open-lead calibration trace rises directly to v_high at t0_idx
+            cal_tr = v_low + (v_high - v_low) * _sigmoid(x, t0_idx)
+            cal_u16 = np.clip(np.round(cal_tr), 0, 4095).astype(np.uint16)
+            self.lib.sim_tdr_set_trace(
+                cal_u16.ctypes.data_as(ctypes.POINTER(ctypes.c_uint16)),
+                num_pts, step_ticks, hw_mode,
+            )
+            self.lib.TDR_ZeroCalibrate()
+            # Advance past 1.2s banner so normal fault readout is shown on the subsequent capture
+            self.lib.sim_advance_ticks(1500)
+
+        # Round-trip time dt_ns = distance_m / (0.149896229 * vf)
+        dt_ns = distance_m / (0.149896229 * vf)
+        step_ns = step_ticks * (1000.0 / 48.0)
+        flt_idx = t0_idx + (dt_ns / step_ns)
+
+        tr = v_low + (v_plat - v_low) * _sigmoid(x, t0_idx)
+        if fault == "open":
+            tr += (v_high - v_plat) * _sigmoid(x, flt_idx)
+        elif fault == "short":
+            tr -= (v_plat - v_low) * _sigmoid(x, flt_idx)
+        # else "matched": stays flat at v_plat
+
+        if noise_adc > 0.0:
+            tr += rng.normal(0.0, noise_adc, size=num_pts)
+
+        tr_u16 = np.clip(np.round(tr), 0, 4095).astype(np.uint16)
+        self.lib.sim_tdr_set_trace(
+            tr_u16.ctypes.data_as(ctypes.POINTER(ctypes.c_uint16)),
+            num_pts, step_ticks, hw_mode,
+        )
+        self.lib.sim_advance_ticks(200)
+        self.lib.TDR_Update()
+        return self.framebuffer_image()
+
     def render_fft(
         self,
         *,
@@ -538,15 +718,12 @@ class RazScreenSimulator:
 
         fs = FFT_RANGE_FS_HZ[range_idx % len(FFT_RANGE_FS_HZ)]
         if tones_hz_amp is None:
-            # Rich multi-tone test spectrum scaled cleanly to the active Nyquist span (Fs/2):
-            # Strong fundamental (P1), secondary harmonic (P2), plus upper harmonics
+            # Default 1 kHz 50% square-wave harmonics on 20 kHz span (or scaled to active span):
+            # Clean odd harmonics (1, 3, 5, 7, 9, 11...) decaying as 1/n
             nyq = fs / 2.0
+            f0 = nyq * 0.05  # 1.00 kHz on 20 kHz span
             tones_hz_amp = [
-                (nyq * 0.16, 0.78),   # P1: e.g. 3.20 kHz on 20 kHz span (reaches red zone)
-                (nyq * 0.48, 0.30),   # P2: e.g. 9.60 kHz (yellow zone)
-                (nyq * 0.32, 0.095),  # 2nd harmonic (green zone)
-                (nyq * 0.72, 0.045),  # Upper overtone (green zone)
-                (nyq * 0.86, 0.022),  # Low-level spur
+                (f0 * h, 0.85 / h) for h in (1, 3, 5, 7, 9, 11, 13, 15) if f0 * h < nyq * 0.95
             ]
 
         rng = np.random.default_rng(seed)
@@ -769,12 +946,18 @@ def generate_mode_images(
         "low_batt": lambda: sim.render_low_batt(),
         "uart_mode": lambda: sim.render_uart_mode(),
         "settings": lambda: sim.render_settings(),
+        "scope": lambda: sim.render_scope(range_idx=3, freq_hz=1000.0, vpp_v=2.40, waveform="sine"),
+        "scope_hold": lambda: sim.render_scope(range_idx=3, freq_hz=1000.0, vpp_v=2.40, hold_mode=True),
         "fft": lambda: sim.render_fft(
             range_idx=fft_range, tones_hz_amp=fft_tones, pga_steps=fft_pga_steps
         ),
-        "fft_hold": lambda: sim.render_fft(
+        "fft_pin": lambda: sim.render_fft(
             range_idx=fft_range, tones_hz_amp=fft_tones, hold_mode=True
         ),
+        "tdr": lambda: sim.render_tdr(fault="open", distance_m=42.5, range_idx=1, vf_idx=0, zero_cal=True),
+        "tdr_shrt": lambda: sim.render_tdr(fault="short", distance_m=18.0, range_idx=0, vf_idx=0, zero_cal=True),
+        "tdr_mtch": lambda: sim.render_tdr(fault="matched", range_idx=1, vf_idx=0, zero_cal=True),
+        "tdr_fast": lambda: sim.render_tdr(fault="open", distance_m=28.0, range_idx=0, vf_idx=1, fast_mode=True),
         "gallery": lambda: sim.render_gallery(entry_index=0),
         "gallery_boost": lambda: sim.render_gallery(entry_index=1),
         "serial_terminal": lambda: sim.render_serial_terminal(),
@@ -907,13 +1090,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if want_overview:
         overview_panels = [
             ("Main Dashboard", raw_images["dashboard"]),
+            ("Oscilloscope (2x)", raw_images["scope"]),
+            ("Q15 FFT Analyzer (3x)", raw_images["fft"]),
+            ("TDR Reflectometer (4x)", raw_images["tdr"]),
             ("Settings Menu", raw_images["settings"]),
-            ("Q15 FFT Analyzer", raw_images["fft"]),
             ("SPI Flash Gallery", raw_images["gallery"]),
             ("Serial Terminal / RPC", raw_images["serial_terminal"]),
             ("Serial Flash Mode", raw_images["serial_boot"]),
         ]
-        grid_img = make_overview_grid(overview_panels, scale=max(2, args.scale - 1), cols=3)
+        grid_img = make_overview_grid(overview_panels, scale=max(2, args.scale - 1), cols=4)
         grid_path = args.out_dir / "screen_overview.png"
         grid_img.save(grid_path)
         print(f"[OK] {grid_path} ({grid_img.width}x{grid_img.height})")

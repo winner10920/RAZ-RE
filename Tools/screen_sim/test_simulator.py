@@ -29,6 +29,7 @@ import simulate_screens as sim_mod
 # RGB565 constants from Firmware/keil-mdk/inc/nv3029.h
 COLOR_BLACK     = 0x0000
 COLOR_NAVY      = 0x000F
+COLOR_DARKCYAN  = 0x03EF
 COLOR_DARKGREY  = 0x7BEF
 COLOR_LIGHTGREY = 0xC618
 COLOR_BLUE      = 0x001F
@@ -38,6 +39,7 @@ COLOR_RED       = 0xF800
 COLOR_MAGENTA   = 0xF81F
 COLOR_YELLOW    = 0xFFE0
 COLOR_WHITE     = 0xFFFF
+COLOR_ORANGE    = 0xFD20
 
 
 class TestRazScreenSimulator(unittest.TestCase):
@@ -145,10 +147,99 @@ class TestRazScreenSimulator(unittest.TestCase):
         # Quiet distant bins (x=90..115) are completely silent (black)
         self.assertTrue(np.all(fb[24:136, 90:115] == COLOR_BLACK))
 
-        # Hold mode switches header indicator from GREEN ("PA0 1x") to YELLOW ("PA0 HOLD")
+        # Secondary action (2x click, FFT_USE_PGA == 0) cycles active pin (PA0 -> PA1) with zero OOB draws
         self.sim.render_fft(range_idx=4, tones_hz_amp=[(5000.0, 0.85)], noise_amp=0.0, frames=2, hold_mode=True)
-        fb_hold = self.sim.framebuffer_rgb565()
-        self.assertTrue(np.any(fb_hold[1:9, 72:126] == COLOR_YELLOW))
+        fb_pin = self.sim.framebuffer_rgb565()
+        self.assertEqual(self.sim.lcd_oob_count(), 0)
+        self.assertTrue(np.any(fb_pin[1:9, 72:126] == COLOR_GREEN))
+        # Verify strict non-overlapping zones: header (0..9), readout (10..19), border (20),
+        # axis (136), footer divider (149), footer text (151..158), bottom margin (159)
+        self.assertTrue(np.all(fb_pin[19, :] == COLOR_BLACK))
+        self.assertTrue(np.all(fb_pin[148, :] == COLOR_BLACK))
+        self.assertTrue(np.all(fb_pin[159, :] == COLOR_BLACK))
+
+    def test_oscilloscope_layout_trigger_and_hold(self) -> None:
+        self.sim.render_scope(range_idx=3, freq_hz=1000.0, vpp_v=2.40, waveform="sine", frames=2)
+        fb = self.sim.framebuffer_rgb565()
+        self.assertEqual(fb.shape, (160, 128))
+        self.assertEqual(self.sim.lcd_oob_count(), 0)
+
+        # Header bar (y=0..9) is NAVY with CYAN "OSC", GREEN pin, and GREEN "TRG" badge
+        self.assertEqual(int(fb[0, 0]), COLOR_NAVY)
+        self.assertTrue(np.any(fb[1:9, 2:60] == COLOR_CYAN))
+        self.assertTrue(np.any(fb[1:9, 74:122] == COLOR_GREEN))
+        # Measurement line (y=11..18) has WHITE text and zero overlap with row 19 / border 20
+        self.assertTrue(np.any(fb[11:19, 2:126] == COLOR_WHITE))
+        self.assertTrue(np.all(fb[19, :] == COLOR_BLACK))
+        self.assertTrue(np.all(fb[20, :] == COLOR_DARKGREY))
+        # Waveform area (y=21..136) has GREEN connected trace & YELLOW left-edge trigger tick
+        self.assertGreater(int(np.sum(fb[21:137, :] == COLOR_GREEN)), 120)
+        self.assertTrue(np.any(fb[21:137, 0:3] == COLOR_YELLOW))
+        # Axis line (y=137), footer divider (y=149), footer text (y=151..158), row 159 clean
+        self.assertTrue(np.all(fb[137, :] == COLOR_LIGHTGREY))
+        self.assertTrue(np.all(fb[148, :] == COLOR_BLACK))
+        self.assertTrue(np.all(fb[149, :] == COLOR_DARKGREY))
+        self.assertTrue(np.any(fb[151:159, 4:124] == COLOR_DARKGREY))
+        self.assertTrue(np.all(fb[159, :] == COLOR_BLACK))
+
+        # HOLD mode switches header badge to YELLOW
+        self.sim.render_scope(range_idx=3, freq_hz=1000.0, vpp_v=2.40, hold_mode=True)
+        fb_h = self.sim.framebuffer_rgb565()
+        self.assertEqual(self.sim.lcd_oob_count(), 0)
+        self.assertTrue(np.any(fb_h[1:9, 98:124] == COLOR_YELLOW))
+
+    def test_tdr_open_short_matched_and_fast_layouts(self) -> None:
+        # 1. OPEN cable fault (42.5m on range 1, VF=0.66, ZERO calibrated)
+        self.sim.render_tdr(fault="open", distance_m=42.5, range_idx=1, vf_idx=0, zero_cal=True)
+        fb = self.sim.framebuffer_rgb565()
+        self.assertEqual(fb.shape, (160, 128))
+        self.assertEqual(self.sim.lcd_oob_count(), 0)
+
+        # Header (y=0..9): NAVY bg, CYAN title + Z badge, GREEN "COIL .66"
+        self.assertEqual(int(fb[0, 0]), COLOR_NAVY)
+        self.assertTrue(np.any(fb[1:9, 2:56] == COLOR_CYAN))
+        self.assertTrue(np.any(fb[1:9, 68:118] == COLOR_GREEN))
+        self.assertTrue(np.any(fb[1:9, 120:126] == COLOR_CYAN))
+        # Status line (y=11..18): YELLOW "OPEN ...m ...ft" with zero leftover GREEN from ZEROED!
+        self.assertTrue(np.any(fb[11:19, 2:120] == COLOR_YELLOW))
+        self.assertFalse(np.any(fb[11:19, :] == COLOR_GREEN))
+        self.assertTrue(np.all(fb[19, :] == COLOR_BLACK))
+        self.assertTrue(np.all(fb[20, :] == COLOR_DARKGREY))
+        # Marker strip (y=21..23): CYAN t0 tick + YELLOW fault caret
+        self.assertTrue(np.any(fb[21:24, 5:14] == COLOR_CYAN))
+        self.assertTrue(np.any(fb[21:24, 20:50] == COLOR_YELLOW))
+        # Graph area (y=24..135): GREEN trace + DARKCYAN 50% ref + YELLOW vertical dashed marker
+        self.assertGreater(int(np.sum(fb[24:136, :] == COLOR_GREEN)), 120)
+        self.assertTrue(np.any(fb[24:136, :] == COLOR_DARKCYAN))
+        self.assertTrue(np.any(fb[24:136, 20:50] == COLOR_YELLOW))
+        # Axis (y=136), footer divider (y=149), footer text (y=151..158), clean margins
+        self.assertTrue(np.all(fb[136, :] == COLOR_LIGHTGREY))
+        self.assertTrue(np.all(fb[148, :] == COLOR_BLACK))
+        self.assertTrue(np.all(fb[149, :] == COLOR_DARKGREY))
+        self.assertTrue(np.any(fb[151:159, 4:124] == COLOR_DARKGREY))
+        self.assertTrue(np.all(fb[159, :] == COLOR_BLACK))
+
+        # 2. SHORT cable fault (18.0m on 2x zoom range 0) -> RED status/caret + ORANGE trace
+        self.sim.render_tdr(fault="short", distance_m=18.0, range_idx=0, vf_idx=0, zero_cal=True)
+        fb_s = self.sim.framebuffer_rgb565()
+        self.assertEqual(self.sim.lcd_oob_count(), 0)
+        self.assertTrue(np.any(fb_s[11:19, 2:120] == COLOR_RED))
+        self.assertTrue(np.any(fb_s[21:24, 20:70] == COLOR_RED))
+        self.assertGreater(int(np.sum(fb_s[24:136, :] == COLOR_ORANGE)), 120)
+
+        # 3. MATCHED load -> CYAN status line, no fault caret in y=21..23
+        self.sim.render_tdr(fault="matched", range_idx=1, vf_idx=0, zero_cal=True)
+        fb_m = self.sim.framebuffer_rgb565()
+        self.assertEqual(self.sim.lcd_oob_count(), 0)
+        self.assertTrue(np.any(fb_m[11:19, 2:120] == COLOR_CYAN))
+        self.assertFalse(np.any(fb_m[21:24, :] == COLOR_YELLOW))
+        self.assertFalse(np.any(fb_m[21:24, :] == COLOR_RED))
+
+        # 4. FAST (PA4->PA0) mode -> YELLOW header indicator ("PA4  .70")
+        self.sim.render_tdr(fault="open", distance_m=28.0, range_idx=0, vf_idx=1, fast_mode=True)
+        fb_f = self.sim.framebuffer_rgb565()
+        self.assertEqual(self.sim.lcd_oob_count(), 0)
+        self.assertTrue(np.any(fb_f[1:9, 68:118] == COLOR_YELLOW))
 
     def test_fft_compile_time_pga_and_pin_override(self) -> None:
         sim_pga = sim_mod.RazScreenSimulator(

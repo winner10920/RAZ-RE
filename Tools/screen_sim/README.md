@@ -2,7 +2,7 @@
 
 Pixel-accurate **`128 × 160` RGB565 NV3029** screen simulator for the **`XD0011`** custom firmware.
 
-Rather than re-implementing screens by hand in Python, `simulate_screens.py` **compiles and executes the actual bare-metal C firmware sources** (`main.c`, `settings.c`, `fft_analyzer.c`, `gallery.c`, `serial_rpc.c`, `serial_boot.c`, and `nv3029.c`) directly on your host via `gcc -shared` + `ctypes` against a lightweight N32G031 HAL mock and virtual NV3029 framebuffer (`sim_c/`).
+Rather than re-implementing screens by hand in Python, `simulate_screens.py` **compiles and executes the actual bare-metal C firmware sources** (`main.c`, `settings.c`, `oscilloscope.c`, `fft_analyzer.c`, `tdr.c`, `gallery.c`, `serial_rpc.c`, `serial_boot.c`, and `nv3029.c`) directly on your host via `gcc -shared` + `ctypes` against a lightweight N32G031 HAL mock and virtual NV3029 framebuffer (`sim_c/`).
 
 Any edit to firmware C code—font glyphs (`font5x8`), RGB565 colors, coordinates, strings, settings rows, Q15 FFT math/scaling, terminal layout, or progress bars—is automatically detected (SHA-256 cache), rebuilt in `< 0.5 s`, and reflected pixel-for-pixel in the rendered PNGs.
 
@@ -47,18 +47,24 @@ python3 Tools/screen_sim/simulate_screens.py --modes gallery gallery_boost \
 | :--- | :--- | :--- |
 | `dashboard` | `main.c` | Live telemetry dashboard (`BAT`, `VDD`, `PA0`, `TV1`/`TV2`, `TMP`, `LCD ID`, `BTN`, `SWD`, `ACT`, `CLK`, RTC, `MIC`, sleep countdown) |
 | `dashboard_charging` | `main.c` | Main Dashboard while charging (green `CHRG` and green `--` countdown) |
-| `dashboard_fft_hold` | `main.c` | Main Dashboard mid-gesture showing `FFT 2/3*` hold progress and blue button edge bar |
+| `dashboard_fft_hold` | `main.c` | Main Dashboard mid-gesture showing `HOLD 2/4* (OSC)` hold progress and blue button edge bar |
 | `low_batt` | `main.c` | Tier 2 critical battery cutoff warning (`LOW BATT! / PLUG IN USB`) |
 | `uart_mode` | `main.c` | 7-second hold `UART MODE` transition banner |
 | `settings` | `settings.c` | Single-page 13-row persistent Settings UI (custom `∞` glyph, `TV1 AUTO`, cursor highlight) |
-| `fft` | `fft_analyzer.c` | Live 256-point Q15 fixed-point FFT spectrum analyzer (`P1`/`P2`, yellow caret, G/Y/R bars, peak-hold caps) |
-| `fft_hold` | `fft_analyzer.c` | Frozen FFT spectrum (`PA0 HOLD` yellow banner) |
+| `scope` | `oscilloscope.c` | Triggered `1.00 kHz` sine waveform on `PA0` (`800us/div`, `TRG` badge, `Vpp`/`Freq`, graticule) |
+| `scope_hold` | `oscilloscope.c` | Frozen oscilloscope trace (`HOLD` yellow badge) |
+| `fft` | `fft_analyzer.c` | Live 256-point Q15 fixed-point FFT spectrum analyzer (`1 kHz` square wave odd harmonics, `P1`/`P2`, yellow caret, G/Y/R bars, peak-hold caps) |
+| `fft_pin` | `fft_analyzer.c` | Runtime `2x` pin-cycled FFT view (`PA1 1x`) |
+| `tdr` | `tdr.c` | 48 MHz ETS TDR open-cable reflection (`OPEN 42.5m 139ft`, `COIL .66 Z`, cyan `t0` tick, 50% line, yellow fault marker) |
+| `tdr_shrt` | `tdr.c` | 2× zoom TDR shorted-cable reflection (`SHRT 18.2m 60ft`, red fault marker, orange trace) |
+| `tdr_mtch` | `tdr.c` | Terminated matched-load TDR trace (`MATCHED / NO FLT`) |
+| `tdr_fast` | `tdr.c` | `FAST` push-pull (`PA4` → `PA0`) TDR trace |
 | `gallery` | `gallery.c` | SPI Flash Gallery Mode (`NORMAL Mode` still streamed via `LCD_StreamFromFlash`) |
 | `gallery_boost` | `gallery.c` | SPI Flash Gallery Mode (`BOOST Mode` still) |
 | `serial_terminal` | `serial_rpc.c` | 21×20 auto-scrolling TFT terminal + `!COLOR` / `!RECT` / `!TXT` RPC demo |
 | `serial_boot` | `serial_boot.c` | SPI-staged Serial Self-Updater actively staging CRC16 frames (`65%` progress bar) |
 | `serial_boot_wait` | `serial_boot.c` | Serial Flash Mode waiting for host with `AUTO-RESET IN 60s` countdown |
-| `overview` | *(composite)* | Labeled 3×2 showcase grid of the 6 primary firmware modes |
+| `overview` | *(composite)* | Labeled 4×2 showcase grid of all 8 primary firmware modes |
 
 ---
 

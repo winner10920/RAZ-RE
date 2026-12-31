@@ -14,7 +14,7 @@ Source files:
 <p align="center">
   <img src="images/sim/screen_fft.png" alt="Q15 FFT Spectrum Analyzer Simulation" width="240" />
   <br />
-  <sub><em>Simulated 20 kHz span rendered directly by the Q15 FFT engine in <code>fft_analyzer.c</code> (<code>P1:3.20k</code>, <code>P2:9.60k</code>, yellow peak caret, green/yellow/red bar zones, and decaying white peak-hold caps).</em></sub>
+  <sub><em>Simulated 1.00 kHz 50% square wave on the 20 kHz span rendered directly by the Q15 FFT engine in <code>fft_analyzer.c</code> (odd harmonics decaying as <code>1/n</code>, <code>P1:991Hz</code>, <code>P2:2.99k</code>, yellow peak caret, green/yellow/red bar zones, and decaying white peak-hold caps).</em></sub>
 </p>
 
 | Parameter | Specification |
@@ -44,11 +44,11 @@ The FFT module reuses the existing 4-byte-aligned 1,024-byte global `buffer[BUFF
 
 All lookup tables live strictly in **`const` Flash** (`k_fft_sin256[256]` = 512 B, `k_fft_bitrev128[128]` = 128 B; 640 B total — the periodic Hann window is computed inline from `k_fft_sin256`). When `FFT_NR_ENABLE == 1` (default), `s_smooth_mag[128]` adds `256 B` of static SRAM for full 16-bit EMA state (reduced to `~12 B` total static SRAM if `FFT_NR_ENABLE == 0`):
 
-- **`fft_analyzer.o` footprint:** `5,388 B` Code + `1,061 B` RO-data + **`272 B` static SRAM** (`2 B` RW + `270 B` ZI)
-- **Full firmware totals (AC6 / MicroLIB):**
-  - **Flash (`Code + RO + RW`):** `44,908 B` (`43.86 KB / 64 KB`, > 20 KB free)
-  - **SRAM (`RW + ZI`, incl. 3 KB stack):** `5,488 B` (`5.36 KB / 8 KB`, > 2.6 KB free)
-  - **Max stack depth (`ReFlasher.htm`):** `1,208 B` (`FFTAnalyzer_Update` max depth is `504 B`)
+- **`fft_analyzer.o` footprint:** `5,388 B` Code + `1,037 B` RO-data + **`272 B` static SRAM** (`2 B` RW + `270 B` ZI)
+- **Full firmware totals (AC6 / MicroLIB, incl. Oscilloscope & TDR):**
+  - **Flash (`Code + RO + RW`):** `56,252 B` (`54.93 KB / 64 KB`, `9.07 KB` free)
+  - **SRAM (`RW + ZI`, incl. 3 KB stack):** `5,520 B` (`5.39 KB / 8 KB`, `2.61 KB` free)
+  - **Max stack depth (`ReFlasher.htm`):** `1,208 B` (`FFTAnalyzer_Update` stack frame is `176 B`)
 
 ---
 
@@ -126,18 +126,18 @@ All 8 ranges divide `48,000,000 Hz` with **zero integer remainder (0.000% timer 
 ## 5. On-Device Controls, Runtime Pin Cycling & Safety Behavior
 
 <p align="center">
-  <img src="images/sim/screen_dashboard_fft_hold.png" alt="FFT Hold Gesture Prompt" width="220" />
+  <img src="images/sim/screen_dashboard_fft_hold.png" alt="Instrument Hold Gesture Prompt" width="220" />
   <br />
-  <sub><em>Entry gesture prompt (<code>FFT 2/3*</code>) on the Main Dashboard.</em></sub>
+  <sub><em>Instrument entry gesture prompt (<code>HOLD 2/4* (OSC)</code>) on the Main Dashboard.</em></sub>
 </p>
 
-### Entering FFT Mode (from Main Dashboard)
-- Perform **`3×` consecutive 2-second holds** on `PA7` (`BUTTON`), each held **`>= 2.0 s` and `< 7.0 s`** (avoiding the 7-second SWD/UART toggle), with **`<= 3.0 s`** between release and the next press.
-- Visual feedback on the Main Dashboard status line (`y = 60`):
-  - While crossing 2.0 s: `FFT 1/3*` / `FFT 2/3*` / `FFT 3/3*` (cyan)
-  - After releasing the 1st and 2nd holds: `FFT 1/3` / `FFT 2/3` (yellow)
-  - Releasing the 3rd qualifying hold enters FFT Spectrum Analyzer mode immediately.
-- Any short click, timeout (`> 3 s`), mode switch, or 7-second UART/SWD toggle resets the hold counter cleanly.
+### Entering Instrument Modes (from Main Dashboard)
+- Perform consecutive **2-second holds** on `PA7` (`BUTTON`), each held **`>= 2.0 s` and `< 7.0 s`** (avoiding the 7-second SWD/UART toggle):
+  - **`2×` holds** (then release & wait `2.5 s` on `2:OSC (3:FFT 4:TDR)`) → **Oscilloscope Mode** ([SCOPE_README.md](SCOPE_README.md))
+  - **`3×` holds** (then release & wait `2.5 s` on `3:FFT (4:TDR...)`) → **Q15 FFT Spectrum Analyzer**
+  - **`4×` holds** (immediately on 4th release) → **TDR Reflectometer** ([TDR_README.md](TDR_README.md))
+- The `2.5 s` inter-hold decision timer automatically **pauses while the button is actively held down**, so holding 2 seconds for press #3 or #4 never expires the timer mid-hold.
+- Any short click, timeout, mode switch, or 7-second UART/SWD toggle resets the hold counter cleanly.
 
 ### Controls Inside FFT Mode
 
@@ -192,10 +192,11 @@ All parameters are configurable via macros in [fft_analyzer.h](keil-mdk/inc/fft_
 - **Asymmetric Pulses (e.g., 25% duty cycle) or Clipped Signals:** Any departure from 50% symmetry (or ADC rail clipping at `0 V` / `VDDA`) genuinely introduces **even harmonics** (`2, 4, 6... kHz`).
 - **Aliasing Without an External LPF:** The N32G031 ADC has no built-in brick-wall anti-aliasing filter. Sharp digital edges contain strong harmonics above Nyquist (`Fs/2`), which fold back into the displayed band (`|k·Fs - f_harm|`) and slightly lift upper odd harmonics near Nyquist (e.g., on an unfiltered 1 kHz square wave at `Fs = 40 kHz`, `H9` rises from `1/9 = 0.1111` to `sin(π/40)/sin(9π/40) = 0.1208`). Add a simple passive RC low-pass filter (cutoff `~0.3–0.4 × Fs`) before the ADC pin when measuring broadband or fast-edge signals.
 
-### Running the Standalone Q15 FFT Verification Test
+### Running the Host Q15 FFT & Screen-Simulation Tests
 
-A host test suite ([test_fft_math.py](../Tools/flash_tools/test_fft_math.py)) compiles the **exact firmware `fft_analyzer.c`** natively with `gcc` and verifies pure sine SFDR (`>= 45 dB` off-bin / `>= 71 dB` exact-bin), 50% square-wave odd harmonics & even-harmonic suppression, 25% pulse even harmonics, full-scale `0..4095` overflow immunity against double-precision `numpy.fft.rfft`, all 8 `TIM1`/ADC span timings, runtime `2x` pin cycling (`EXTI3`/`PA4`/`PA12`), and noise reduction:
+A host test suite ([test_fft_math.py](../Tools/flash_tools/test_fft_math.py)) compiles the **exact firmware `fft_analyzer.c`** natively with `gcc` and verifies pure sine SFDR (`>= 45 dB` off-bin / `>= 71 dB` exact-bin), 50% square-wave odd harmonics & even-harmonic suppression, 25% pulse even harmonics, full-scale `0..4095` overflow immunity against double-precision `numpy.fft.rfft`, all 8 `TIM1`/ADC span timings, runtime `2x` pin cycling (`EXTI3`/`PA4`/`PA12`), and noise reduction; `test_simulator.py` verifies exact `128×160` RGB565 rendering and non-overlapping UI bounds:
 
 ```bash
 python3 Tools/flash_tools/test_fft_math.py
+python3 Tools/screen_sim/test_simulator.py
 ```

@@ -91,7 +91,17 @@ typedef struct {
     __IO uint16_t _pad10;
     __IO uint16_t AR;        /* 0x2C */
     __IO uint16_t _pad11;
-    __IO uint32_t _pad_tail[8];
+    __IO uint16_t REPCNT;    /* 0x30 */
+    __IO uint16_t _pad12;
+    __IO uint16_t CCDAT1;    /* 0x34 */
+    __IO uint16_t _pad13;
+    __IO uint16_t CCDAT2;    /* 0x38 */
+    __IO uint16_t _pad14;
+    __IO uint16_t CCDAT3;    /* 0x3C */
+    __IO uint16_t _pad15;
+    __IO uint16_t CCDAT4;    /* 0x40 */
+    __IO uint16_t _pad16;
+    __IO uint32_t _pad_tail[4];
 } TIM_Module;
 
 typedef struct {
