@@ -297,6 +297,8 @@ def make_handler(state: MockBridgeState):
 
             if path == "/api/status":
                 with state.lock:
+                    spd_preset = 2 if state.fast_mode else 0
+                    spd_lbl = ["500 kHz", "2 MHz", "4 MHz", "8 MHz"][spd_preset]
                     self._send_json(
                         200,
                         {
@@ -305,6 +307,10 @@ def make_handler(state: MockBridgeState):
                             "fast_mode": state.fast_mode,
                             "uart_mode": state.bridge_code != 0,
                             "uart_baud": state.uart_baud,
+                            "swd_speed": spd_preset,
+                            "swd_speed_label": spd_lbl,
+                            "swd_active_label": spd_lbl,
+                            "dedic_gpio": True,
                         },
                     )
                 return
@@ -397,8 +403,26 @@ def make_handler(state: MockBridgeState):
                             "jedec": state.jedec,
                             "size_bytes": FLASH_SIZE,
                             "swapped": False,
+                            "pll_48m": True,
+                            "hw_spi2": True,
+                            "spi_mhz": 12,
+                            "loader_v2": True,
                         },
                     )
+                return
+
+            if path == "/api/spi_erase_64k":
+                addr = int(qs.get("addr", ["0"])[0], 0)
+                preserve = int(qs.get("preserve_settings", ["1"])[0], 0) != 0
+                if (addr & 0xFFFF) != 0 or addr < 0 or addr >= FLASH_SIZE:
+                    self._send_text(400, "text/plain", "ERR_BAD_64K_ADDR")
+                    return
+                if preserve and addr == 0x3F0000:
+                    self._send_text(403, "text/plain", "ERR_PRESERVED_BLOCK")
+                    return
+                with state.lock:
+                    state.spi_flash[addr : addr + 0x10000] = b"\xff" * 0x10000
+                self._send_text(200, "text/plain", "BLOCK64K_OK")
                 return
 
             if path == "/api/spi_write_sector":
@@ -436,13 +460,25 @@ def make_handler(state: MockBridgeState):
                     )
                 return
 
+            if path == "/api/swd_speed":
+                preset = int(qs.get("preset", ["2"])[0], 10)
+                preset = max(0, min(3, preset))
+                lbl = ["500 kHz", "2 MHz", "4 MHz", "8 MHz"][preset]
+                with state.lock:
+                    state.fast_mode = preset != 0
+                self._send_json(
+                    200,
+                    {"ok": True, "preset": preset, "label": lbl, "active": lbl, "dedic_gpio": True},
+                )
+                return
+
             if path == "/api/fast_mode":
                 with state.lock:
                     state.fast_mode = not state.fast_mode
                     msg = (
-                        "FAST (~1.7MHz, 0us delay)"
+                        "FAST (4 MHz Dedicated GPIO)"
                         if state.fast_mode
-                        else "SLOW (~500kHz, 1us delay)"
+                        else "SLOW (500 kHz Safe)"
                     )
                 self._send_text(200, "text/plain", msg)
                 return

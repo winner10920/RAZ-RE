@@ -8,9 +8,13 @@ Firmware/keil-mdk/MDK-ARM/uv2csolution.log
 
 # Python bytecode, virtualenvs & scratch logs
 .venv/
+Tools/esp32/.venv/
 __pycache__/
 *.py[cod]
 Tools/image_extraction/*.log
 
-# ESPHome local secrets
+# ESPHome local secrets & build caches
 secrets.yaml
+.esphome/
+.esphome-check/
+Tools/esp32/esphome/.esphome/

@@ -349,7 +349,7 @@ python3 Tools/flash_tools/serial_flash.py /dev/ttyACM0 \
 
 The companion ESPHome firmware ([Tools/esp32/README.md](../Tools/esp32/README.md)) turns a **XIAO ESP32-C6** into a wireless SWD debug probe, 4 MB SPI Flash programmer, multi-mode UART bridge, and local web studio on port **`8080`**:
 
-* **`/`** — Internal 64 KB MCU Flash & 8 KB SRAM backups/flashing, 156 B zero-mod SRAM SPI loader, SWD speed toggle & diagnostics.
+* **`/`** — Internal 64 KB MCU Flash & 8 KB SRAM backups/flashing, 1248 B v2 SRAM SPI loader (48 MHz PLL + 12 MHz `SPI2`, ping-pong buffering, safe `0xD8` 64 KB block erase), stepped Dedicated GPIO SWD speeds (`500 kHz`–`8 MHz`), & diagnostics.
 * **`/studio`** — Visual SPI Flash asset picker, PNG export, direct-slot RMW patching, and `GRAZ` Gallery playlist builder (preserves `0x3FF000` `SET1` settings sector).
 * **`/optics`** — SLM Optics & Hologram Lab (Gerchberg-Saxton CGH + optical masks/gratings with far-field simulation and ~1.5 s direct flash).
 * **`/settings`** — Bridge mode switcher (`SWD` / `Normal Serial` / `1-Wire CC1` / `1-Wire CC2`), `0x3FF000` `SET1` editor (including `∞` Never sleep & `TV1`/`TV2` MIC-Auto), one-click RTC sync, and local serial console (`!PING`, `!STAT`, `!TIME`, `!MAIN`, `!GALLERY`, `!WAKE`, `!CLR`, `!BL 50`, `!SWD`).

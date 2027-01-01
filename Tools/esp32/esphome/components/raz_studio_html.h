@@ -1485,11 +1485,12 @@ async function spiReadSector(sectorAddr) {
   throw new Error(`spi_read_sector(0x${sectorAddr.toString(16)}) failed: ${lastErr}`);
 }
 
-async function spiWriteBatch(startAddr, bytes) {
+async function spiWriteBatch(startAddr, bytes, preErased = false) {
   let lastErr = '';
+  const url = apiUrl(`/api/spi_write_sector?addr=${startAddr}${preErased ? '&pre_erased=1' : ''}`);
   for (let attempt = 1; attempt <= 5; attempt++) {
     try {
-      const r = await fetch(apiUrl(`/api/spi_write_sector?addr=${startAddr}`), {
+      const r = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/octet-stream' },
         body: bytes
@@ -1503,6 +1504,19 @@ async function spiWriteBatch(startAddr, bytes) {
     await new Promise(res => setTimeout(res, 350 * attempt));
   }
   throw new Error(`spi_write_sector(0x${startAddr.toString(16)}) failed after 5 retries: ${lastErr}`);
+}
+
+async function spiErase64k(blockAddr, preserveSettings = true) {
+  // Never erase 0x3F0000 block via 0xD8 when preserving 0x3FF000 SET1/SNK1
+  if (preserveSettings && blockAddr === 0x3F0000) return false;
+  try {
+    const r = await fetch(apiUrl(`/api/spi_erase_64k?addr=${blockAddr}&preserve_settings=${preserveSettings ? 1 : 0}`), {
+      method: 'POST'
+    });
+    return r.ok;
+  } catch (_) {
+    return false;
+  }
 }
 
 async function spiWriteSector(sectorAddr, data4k) {
@@ -1589,22 +1603,41 @@ async function flashWorkingBin(dirtyOnly) {
     log(`Flashing ${sectors.length} sector(s) (${dirtyOnly ? 'Edited Only' : 'Full Image'}) to JEDEC=${j.jedec}...`);
     const t0 = Date.now();
 
+    // Pre-erase full 64 KB blocks with 0xD8 during Full Flash (strictly skipping 0x3F0000 when preserving 0x3FF000)
+    const erased64k = new Set();
+    if (!dirtyOnly && j.loader_v2) {
+      const max64kEnd = preserveSettings ? 0x3F0000 : FLASH_SIZE;
+      const neededBlocks = new Set();
+      for (const sAddr of sectors) {
+        const blk = sAddr & ~0xFFFF;
+        if (blk + 0x10000 <= max64kEnd) neededBlocks.add(blk);
+      }
+      if (neededBlocks.size > 0) {
+        log(`Fast 64 KB Block Erase (0xD8) on ${neededBlocks.size} block(s)...`);
+        for (const blk of Array.from(neededBlocks).sort((a, b) => a - b)) {
+          if (await spiErase64k(blk, preserveSettings)) erased64k.add(blk);
+        }
+      }
+    }
+
     let i = 0;
     let batchesDone = 0;
     while (i < sectors.length) {
       const runStart = sectors[i];
+      const runBlk = runStart & ~0xFFFF;
       let runCount = 1;
 
       while (
         runCount < 4 &&
         (i + runCount) < sectors.length &&
-        sectors[i + runCount] === runStart + (runCount * SECTOR_SIZE)
+        sectors[i + runCount] === runStart + (runCount * SECTOR_SIZE) &&
+        ((sectors[i + runCount] & ~0xFFFF) === runBlk)
       ) {
         runCount++;
       }
 
       const runLen = runCount * SECTOR_SIZE;
-      await spiWriteBatch(runStart, workingFlash.subarray(runStart, runStart + runLen));
+      await spiWriteBatch(runStart, workingFlash.subarray(runStart, runStart + runLen), erased64k.has(runBlk));
 
       i += runCount;
       writtenSectors = i;
@@ -1997,9 +2030,18 @@ async function flashGalleryAll() {
     if ('wakeLock' in navigator) {
       try { wakeLock = await navigator.wakeLock.request('screen'); } catch (_) {}
     }
-    await spiInit();
+    const j = await spiInit();
     loaderActive = true;
     const totalBytes = galleryItems.reduce((s, it) => s + it.bytes.length, 0);
+
+    // Pre-erase full 64 KB blocks covered by the Gallery payload (strictly never 0x3F0000!)
+    if (j.loader_v2 && totalBytes >= 0x10000) {
+      const maxBlkEnd = Math.min(0x3F0000, totalBytes & ~0xFFFF);
+      for (let blk = 0; blk < maxBlkEnd; blk += 0x10000) {
+        await spiErase64k(blk, true);
+      }
+    }
+
     let flashAddr = 0, writtenBytes = 0;
 
     for (let i = 0; i < galleryItems.length; i++) {

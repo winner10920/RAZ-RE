@@ -289,6 +289,10 @@ class TestEsp32WebUi(unittest.TestCase):
                 check_js_syntax(js, f"{key}_{idx}", self.js_runtime)
 
     def test_04_studio_gallery_video_controls_and_cache_present(self) -> None:
+        _delim, flasher_html, _decl = self.pages["flasher"]
+        for req in ['id="swdSpeed"', "setSwdSpeed", "500 kHz", "2 MHz", "4 MHz", "8 MHz"]:
+            self.assertIn(req, flasher_html, f"n32_swd_bridge.h missing {req}")
+
         _delim, html, _decl = self.pages["studio"]
         for required_id in [
             'id="vidMetaText"',

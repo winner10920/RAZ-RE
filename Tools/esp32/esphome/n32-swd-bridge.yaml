@@ -69,6 +69,7 @@ esphome:
   name: $devicename
   friendly_name: $device_friendly_name
   includes:
+    - components/n32_sram_loader_bin.h
     - components/raz_settings_html.h
     - components/n32_swd_bridge.h
     - components/raz_studio_html.h
@@ -171,6 +172,23 @@ select:
       - lambda: |-
           n32_swd::bridge_set_mode(n32_swd::bridge_mode_from_name(x));
           id(bridge_mode_select).publish_state(n32_swd::bridge_mode_name());
+
+  - platform: template
+    id: swd_speed_select
+    name: "SWD Clock Speed"
+    icon: "mdi:speedometer"
+    optimistic: false
+    restore_value: false
+    initial_option: "4 MHz"
+    options:
+      - "500 kHz"
+      - "2 MHz"
+      - "4 MHz"
+      - "8 MHz"
+    set_action:
+      - lambda: |-
+          n32_swd::swd_set_speed_preset(n32_swd::swd_speed_from_name(x));
+          id(swd_speed_select).publish_state(n32_swd::swd_speed_name());
 
 
 binary_sensor:
@@ -280,12 +298,12 @@ switch:
       return n32_swd::fast_mode;
     turn_on_action:
       - lambda: |-
-          n32_swd::fast_mode = true;
-          ESP_LOGI("swd", "SWD Fast Mode ENABLED (~2MHz direct register I/O)");
+          n32_swd::swd_set_speed_preset(n32_swd::SWD_SPEED_4M);
+          ESP_LOGI("swd", "SWD Fast Mode ENABLED (4 MHz Dedicated GPIO)");
     turn_off_action:
       - lambda: |-
-          n32_swd::fast_mode = false;
-          ESP_LOGI("swd", "SWD Slow Mode ENABLED (~450kHz safe 1us delay)");
+          n32_swd::swd_set_speed_preset(n32_swd::SWD_SPEED_500K);
+          ESP_LOGI("swd", "SWD Slow Mode ENABLED (500 kHz safe)");
 
 # Periodic SWD connectivity & DPIDR probe (skipped while OpenOCD or UART mode is active)
 interval:
@@ -312,6 +330,10 @@ interval:
           if (n32_swd::bridge_mode_sync_needed) {
             n32_swd::bridge_mode_sync_needed = false;
             id(bridge_mode_select).publish_state(n32_swd::bridge_mode_name());
+          }
+          if (n32_swd::swd_speed_sync_needed) {
+            n32_swd::swd_speed_sync_needed = false;
+            id(swd_speed_select).publish_state(n32_swd::swd_speed_name());
           }
           n32_swd::bridge_poll_serial_rx();
           std::string rx_line;

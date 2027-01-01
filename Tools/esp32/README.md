@@ -45,41 +45,65 @@ Default pins passed to `n32_swd::start_bridge(swclk_gpio, swdio_gpio, nrst_gpio)
 
 Stock `XD0011` boards have **5.1 kΩ pulldown resistors** on both `CC1` (`PA13`) and `CC2` (`PA14`):
 
-| Wiring Setup | Slow SWD (~500 kHz) | Fast SWD (~1.7 MHz) | 2-Wire Serial | 1-Wire CC1/CC2 RX |
-| :--- | :---: | :---: | :---: | :---: |
-| **100 Ω series only** (baseline) | Yes | Yes | Yes | No (`~0.34 V` idle) |
-| **1 kΩ series only** | Yes | No (slow RC edge) | Yes | No (`~0.33 V` idle) |
-| **100 Ω series + 1 kΩ pull-up to 3.3 V** | Yes | Yes | Yes | **Yes** (`~2.76 V` idle / `~0.30 V` LOW) |
+| Wiring Setup | `500 kHz` (Safe) | `2 MHz` (Cable) | `4–8 MHz` (Dedicated GPIO) | 2-Wire Serial | 1-Wire CC1/CC2 RX |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **33–47 Ω series** (short leads) | Yes | Yes | **Yes (Best)** | Yes | No (`~0.34 V` idle) |
+| **100 Ω series** (baseline) | Yes | Yes | `4 MHz` typ. | Yes | No (`~0.34 V` idle) |
+| **1 kΩ series only** | Yes | No (slow RC edge) | No | Yes | No (`~0.33 V` idle) |
+| **100 Ω series + 1 kΩ pull-up to 3.3 V** | Yes | Yes | `4 MHz` typ. | Yes | **Yes** (`~2.76 V` idle / `~0.30 V` LOW) |
 
-* **Always keep the 100 Ω series resistors** to limit contention current without rounding off `1.7 MHz` SWD edges.
-* **For 1-Wire CC1/CC2 Serial:** Add **1 kΩ pull-ups** to the CC lines (either via two spare switchable ESP32-C6 GPIOs, or fixed 1 kΩ pull-ups to 3.3 V while holding the inactive line LOW).
+* **Dedicated GPIO SWD Speed Tiers (`500 kHz` / `2 MHz` / `4 MHz` / `8 MHz`):** The ESP32-C6 bridge uses RISC-V **Dedicated GPIO** (`driver/dedic_gpio.h` + `hal/dedic_gpio_cpu_ll.h`) for single-cycle CSR toggling. Initial DAP connect always runs at safe **`500 kHz`**, then automatically steps up to your selected preset (with automatic `500 kHz` fallback on signal errors).
+* **High-Speed Signal Integrity Tip (`>= 4 MHz`):** On `CC1`/`CC2`, **`33–47 Ω`** series damping resistors with short USB-C leads produce cleaner edges at `4–8 MHz` than `100 Ω`. Keep `100 Ω` if you prefer extra contention-current margin, and keep **1 kΩ pull-ups** for 1-Wire CC1/CC2 Serial.
 
 ---
 
-## Development Environment / Prerequisites (Ubuntu / Debian)
+## Development Environment / Prerequisites (Fresh Ubuntu / Debian)
 
-### 1. ESPHome CLI (Isolated Python `venv`)
+Verified from scratch inside a clean **`x86_64` Ubuntu 24.04 LTS** container (compatible with **Ubuntu 22.04+ / Debian 12+**).
 
-Install ESPHome in a dedicated virtual environment so its dependency tree stays isolated from `Tools/requirements.txt`:
+### 1. System Packages (`apt`) & Isolated ESPHome Virtual Environment
 
 ```bash
-sudo apt-get update && sudo apt-get install -y python3 python3-venv python3-pip git
-python3 -m venv .venv-esphome
-source .venv-esphome/bin/activate
-pip install esphome
+sudo apt-get update && sudo apt-get install -y \
+  python3 python3-venv python3-pip git curl ca-certificates
+
+# Create a dedicated ESPHome venv inside Tools/esp32/.venv (gitignored)
+python3 -m venv Tools/esp32/.venv
+Tools/esp32/.venv/bin/pip install esphome
 
 # Allow non-root USB flashing of the XIAO ESP32-C6 (/dev/ttyACM0)
 sudo usermod -aG dialout "$USER"
 # Log out and back in (or run `newgrp dialout`)
 ```
 
-### 2. Local `secrets.yaml`
+### 2. Standalone Local Validation & ESP32-C6 Compile Check (`check_esphome_build.sh`)
 
-Copy the template and fill in your local Wi-Fi, API encryption key, and OTA password (`secrets.yaml` is gitignored):
+You can validate and compile the full ESP32-C6 ESP-IDF firmware locally **without** needing Home Assistant's `common/base.yaml` or any real credentials:
 
 ```bash
-cp Tools/esp32/esphome/secrets.yaml.example Tools/esp32/esphome/secrets.yaml
+# Incremental compile (reuses .esphome-check/ cache; first run downloads ESP-IDF + RISC-V toolchain)
+bash Tools/esp32/check_esphome_build.sh
+
+# Fast YAML-only check or forced clean rebuild
+bash Tools/esp32/check_esphome_build.sh --config-only
+bash Tools/esp32/check_esphome_build.sh --clean
 ```
+
+`check_esphome_build.sh` stages `Tools/esp32/esphome/n32-swd-bridge.yaml` and `components/*.h` into `.esphome-check/` (gitignored) alongside a synthetic `common/base.yaml` + dummy `secrets.yaml`, runs `esphome config` and `esphome compile`, and reports ESP32-C6 RAM/Flash usage.
+
+### 3. Rebuilding the N32G031 SRAM SPI Flash Loader (`sram_loader/`)
+
+The embedded 1248-byte N32G031 SRAM SPI loader binary (`components/n32_sram_loader_bin.h`) is built reproducibly from `Tools/esp32/sram_loader/sram_loader.c` using `arm-none-eabi-gcc` (auto-detected from `PATH` or `~/.vcpkg/artifacts`):
+
+```bash
+bash Tools/esp32/sram_loader/build_loader.sh
+python3 Tools/flash_tools/test_swd_spi_loader.py
+```
+
+### 4. Flashing via USB or Syncing to Home Assistant ESPHome
+
+* **Direct USB Flash:** Copy [secrets.yaml.example](esphome/secrets.yaml.example) to `Tools/esp32/esphome/secrets.yaml` (gitignored), ensure `common/base.yaml` (or standalone `wifi`/`api`/`ota`) is present, and run `Tools/esp32/.venv/bin/esphome run Tools/esp32/esphome/n32-swd-bridge.yaml`.
+* **Home Assistant ESPHome OTA:** Copy `Tools/esp32/esphome/n32-swd-bridge.yaml` and `Tools/esp32/esphome/components/*.h` (including `n32_sram_loader_bin.h`) into your HA `/config/esphome/` directory and trigger an OTA install from the ESPHome dashboard.
 
 ### 3. OpenOCD & GDB (Optional — for Wireless SWD Debugging on Port `3335`)
 
@@ -111,7 +135,8 @@ Place the YAML and custom headers inside your ESPHome config directory:
 ├── n32-swd-bridge.yaml
 ├── secrets.yaml                 # Copy from secrets.yaml.example (or wire into common/base.yaml)
 └── components/
-    ├── n32_swd_bridge.h         # SWD bitbang, SRAM SPI loader, UART bridge, TCP/HTTP servers
+    ├── n32_sram_loader_bin.h    # Auto-generated 1248 B N32G031 v2 SRAM SPI loader binary
+    ├── n32_swd_bridge.h         # Dedicated-GPIO SWD, v2 SRAM SPI loader, UART bridge, TCP/HTTP servers
     ├── raz_studio_html.h        # Embedded HTML/JS for /studio (Image & Animation Studio)
     ├── raz_optics_html.h        # Embedded HTML/JS for /optics (SLM Optics & Hologram Lab)
     └── raz_settings_html.h      # Embedded HTML/JS for /settings (Settings, RTC & Serial Console)
@@ -133,6 +158,7 @@ esphome:
   name: $devicename
   friendly_name: $device_friendly_name
   includes:
+    - components/n32_sram_loader_bin.h
     - components/raz_settings_html.h
     - components/n32_swd_bridge.h
     - components/raz_studio_html.h
@@ -156,7 +182,7 @@ esp32:
 ```
 
 The included [n32-swd-bridge.yaml](esphome/n32-swd-bridge.yaml) also defines:
-* **`select` (`Bridge Mode`):** `SWD`, `Normal Serial`, `1-Wire Serial (CC1)`, `1-Wire Serial (CC2)`.
+* **`select` (`Bridge Mode` & `SWD Clock Speed`):** `SWD` / `Normal Serial` / `1-Wire Serial (CC1)` / `1-Wire Serial (CC2)` and stepped SWD clock presets (`500 kHz`, `2 MHz`, `4 MHz`, `8 MHz`, plus backward-compatible `SWD Fast Mode` switch).
 * **`api.actions`:** `send_serial`, `read_memory`, `write_memory`, `write_memory_byte`.
 * **`binary_sensor` / `text_sensor`:** `N32G031 SWD Connected`, `Wi-Fi Debugger Active`, `N32G031 DPIDR`, `Last Memory Operation`, and `Last Serial Reply`.
 * **`interval`:** 5 s lightweight `swd_connect_and_init_dap()` connectivity/DPIDR probe (skipped in OpenOCD/UART modes) and 50 ms serial RX pump publishing `esphome.raz_serial_rx` events.
@@ -187,8 +213,8 @@ The included [n32-swd-bridge.yaml](esphome/n32-swd-bridge.yaml) also defines:
 
 * **Source:** `WEB_FLASHER_HTML` in [esphome/components/n32_swd_bridge.h](esphome/components/n32_swd_bridge.h)
 * **Internal 64 KB MCU Flash & 8 KB SRAM:** One-click backups (`/dump_flash.bin`, `/dump_sram.bin`, `/dump_custom.bin?addr=...&len=...`) and unlock → mass erase → flash for `ReFlasher.bin`.
-* **External 4 MB SPI Flash (Zero-Mod 156 B SRAM Loader):** Injects a 156-byte Thumb-1 SPI Mode-0 driver into target SRAM (`0x20000000`) to probe JEDEC ID (auto-detecting swapped `PA10`/`PA11`), download `/dump_spiflash.bin`, or stream `.bin` uploads in resilient 16 KB batches (`4 × 4 KB` sectors) with automatic DAP/loader recovery and Screen Wake Lock.
-* **SWD Speed & Control:** Toggle **Slow (~500 kHz)** vs. **Fast (~1.7 MHz)**, **Halt CPU (+Feed WDT)**, **Run (Go)**, **Unlock FMC**, **Reset MCU**, **Run SWD Diagnostics**, and quick UART RPC / **`!SWD → Recover SWD`**.
+* **External 4 MB SPI Flash (Upgraded v2 SRAM Loader):** Injects a 1248-byte Thumb-1 SPI driver (`"RAZ2"`) into target SRAM (`0x20000000`) that steps N32G031 up to **48 MHz PLL + 12 MHz hardware `SPI2`** (with 48 MHz swapped-pin fallback), runs **on-chip multi-page programming + `WIP` polling**, supports **64 KB Block Erase (`0xD8`)** (strictly guarding `0x3F0000` when preserving `0x3FF000`), and overlaps SWD + SPI transfers via **2 KB ping-pong double buffering**.
+* **SWD Speed & Control:** Stepped Dedicated GPIO SWD clock selector (**`500 kHz` / `2 MHz` / `4 MHz` / `8 MHz`** with safe `500 kHz` connect + auto-stepup), **Halt CPU (+Feed WDT)**, **Run (Go)**, **Unlock FMC**, **Reset MCU**, **Run SWD Diagnostics**, and quick UART RPC / **`!SWD → Recover SWD`**.
 
 <details>
 <summary>Full-page preview — Main Flasher &amp; Dumper (<code>/</code>)</summary>
@@ -330,7 +356,10 @@ ESP="http://192.168.0.196:8080"
 curl -s "$ESP/api/status"
 curl -s "$ESP/api/diag"
 
-# Toggle Slow (500 kHz) / Fast (1.7 MHz) SWD clock
+# Set stepped Dedicated GPIO SWD clock preset: 0=500kHz | 1=2MHz | 2=4MHz | 3=8MHz
+curl -s -X POST "$ESP/api/swd_speed?preset=2"
+
+# Legacy Slow/Fast toggle (500 kHz <-> 4 MHz)
 curl -s -X POST "$ESP/api/fast_mode"
 
 # Halt (+auto-feed WDT), Run, or Reset target
@@ -374,38 +403,40 @@ curl -s -o spiflash_4m.bin  "$ESP/dump_spiflash.bin"
 
 ---
 
-# N32G031 156-Byte SRAM SPI Mode-0 Loader (`SPI_SRAM_LOADER`)
+# N32G031 High-Speed SRAM SPI Flash Loader v2 (`sram_loader/`)
 
-A zero-modification, hand-assembled **ARMv6-M Thumb-1** applet (`78 × uint16_t` = **156 bytes**) injected directly into the N32G031K8's 8 KB SRAM over SWD. It turns the target MCU into a high-speed SPI Mode-0 coprocessor controlled through a shared SRAM mailbox—allowing full 4 MB external SPI NOR Flash dumps, sector patching, and JEDEC probing without touching internal 64 KB MCU Flash.
+A reproducible bare-metal **ARMv6-M Thumb-1** applet (`1248 bytes`, built from [sram_loader/sram_loader.c](sram_loader/sram_loader.c) via [sram_loader/build_loader.sh](sram_loader/build_loader.sh) into [esphome/components/n32_sram_loader_bin.h](esphome/components/n32_sram_loader_bin.h)) injected directly into the N32G031K8's 8 KB SRAM over SWD. It turns the target MCU into a high-speed SPI Flash coprocessor without touching internal 64 KB MCU Flash:
+
+* **On-Chip 48 MHz PLL + 12 MHz Hardware `SPI2`:** Safely steps N32G031 HCLK from 8 MHz HSI up to **48 MHz PLL** (`FLASH_AC` 2 wait states + prefetch), powers `PB4` LOW, and configures `SPI2` (`PA9`/`PA10`/`PA11` `AF0`) at **`PCLK2 / 4` = `12 MHz`** (strictly within the N32G031 datasheet's `18 MHz` SPI maximum), with automatic fallback to fast 48 MHz bit-bang if `PA10`/`PA11` are swapped.
+* **On-Chip Multi-Page Programming & Local `WIP` Polling:** Programs up to 2048 B (`8 × 256 B` pages) per mailbox command with zero SWD traffic during programming, skipping all-`0xFF` pages automatically and feeding `IWDG` (`0xAAAA`) in every polling loop.
+* **Ping-Pong Double Buffering:** Overlaps SWD upload/download of Buffer A (`2 KB`) while N32G031 simultaneously executes `SPI2` programming or reading on Buffer B (`2 KB`).
+* **64 KB Block Erase (`0xD8`) Safety Rules:** Supports both `0x20` (4 KB Sector Erase) and `0xD8` (64 KB Block Erase via `POST /api/spi_erase_64k`). When preserving `0x3FF000` (`SET1`/`SNK1`), both firmware and Studio JS **strictly refuse `0xD8` on `0x3F0000–0x3FFFFF`** and automatically fall back to 4 KB `0x20` sector erases for `0x3F0000–0x3FE000`.
 
 ## 8 KB SRAM Memory Map (`0x20000000 – 0x20001FFF`)
 
 | Address Range | Size | Purpose |
 | :--- | :---: | :--- |
-| `0x20000000 – 0x2000009B` | 156 B | `SPI_SRAM_LOADER` Thumb-1 executable code + 12-byte literal pool |
-| `0x20000400 – 0x20000427` | 40 B | **Mailbox header & GPIO pin config** (`SRAM_LOADER_MB_ADDR`) |
-| `0x20000428 – 0x20000437` | 16 B | **`TX1` command/address buffer** (e.g., `0x03`/`0x02`/`0x20` + 24-bit SPI address) |
-| `0x20000440 – 0x2000044F` | 16 B | **Scratch buffer** for `0x9F` (JEDEC) & `0x05` (RDSR) |
-| `0x20000800 – 0x200017FF` | 4096 B | **4 KB sector staging buffer** (`SRAM_LOADER_BUF_ADDR`) |
-| `0x20001FFC` (growing down) | ~2 KB free | **Main Stack Pointer (`MSP`)** — stub pushes 12 bytes (`{R6, R7, LR}`) |
+| `0x20000000 – 0x200004FF` | `1248 / 1280 B` | `SRAM_LOADER_CODE` Thumb-1 executable (`_start` at `0x20000000`, zero `.data`/`.bss`) |
+| `0x20000500 – 0x200005FF` | `256 B` | **Mailbox control registers** (`cmd`, `status`, `spi_addr`, `buf_addr`, `length`, `result0`, `result1`, `magic="RAZ2"`) |
+| `0x20000600 – 0x20000DFF` | `2048 B` | **Ping-Pong Buffer A** (`8 × 256 B` SPI Flash pages) |
+| `0x20000E00 – 0x200015FF` | `2048 B` | **Ping-Pong Buffer B** (`8 × 256 B` SPI Flash pages) |
+| `0x20001600 – 0x20001FFF` | `2560 B` | **Dedicated Loader Stack** (`MSP` starts at `0x20002000`) |
 
-### Mailbox Struct Layout (`0x20000400`)
+### Mailbox Struct Layout (`0x20000500`)
 
 | Offset | Field | Written By | Description |
 | :---: | :--- | :--- | :--- |
-| `+0x00` | `cmd` | Host → `1`, MCU → `0` | Doorbell flag: host writes `1` to start; MCU writes `0` when `CS` returns HIGH |
-| `+0x04` | `tx1_len` | Host | Byte count to transmit from `0x20000428` (`TX1`) |
-| `+0x08` | `tx2_len` | Host | Byte count to transmit from `data_ptr` |
-| `+0x0C` | `rx_len` | Host | Byte count to clock in (sending `0xFF`) and store at `data_ptr` |
-| `+0x10` | `data_ptr` | Host | Target SRAM address for `TX2` or `RX` (`0x20000800` or scratch `0x20000440`) |
-| `+0x14` | `cs_mask` | Host | Bitmask for `CS` pin (`1 << 8` for `PA8`) |
-| `+0x18` | `sck_mask` | Host | Bitmask for `SCK` pin (`1 << 9` for `PA9`) |
-| `+0x1C` | `mosi_mask` | Host | Bitmask for `MOSI` pin (`1 << 11` for `PA11`, or `1 << 10` if swapped) |
-| `+0x20` | `miso_mask` | Host | Bitmask for `MISO` pin (`1 << 10` for `PA10`, or `1 << 11` if swapped) |
-| `+0x24` | `gpio_base` | Host | Peripheral base address of the GPIO port (`0x40010800` for `GPIOA`) |
+| `+0x00` | `cmd` | Host → `1..6`, MCU → `0` | Doorbell: `1=INIT`, `2=READ_BUF`, `3=PROG_BUF`, `4=ERASE_4K`, `5=ERASE_64K`, `6=JEDEC` |
+| `+0x04` | `status` | MCU | Result code: `0=OK`, `1=BAD_CMD`, `2=BAD_ARGS`, `3=WIP_TIMEOUT`, `4=NO_FLASH` |
+| `+0x08` | `spi_addr` | Host | 24-bit SPI NOR Flash address |
+| `+0x0C` | `buf_addr` | Host | Target SRAM buffer address (`0x20000600` Buf A or `0x20000E00` Buf B) |
+| `+0x10` | `length` | Host | Transfer length in bytes (`1..2048`) |
+| `+0x14` | `result0` | MCU | JEDEC ID (`0x9F`) |
+| `+0x18` | `result1` | MCU | Flags: `bit0=PLL48`, `bit1=HW_SPI2`, `bit2=SWAPPED`, `bits[15:8]=SPI MHz` |
+| `+0x1C` | `magic` | MCU | `0x52415A32` (`"RAZ2"`) written once `_start` enters its command loop |
 
 ### Execution Lifecycle
 
-1. **Boot (`spi_loader_boot`):** Halts Cortex-M0, stretches `IWDG` (~35 s), uploads the 156 B stub to `0x20000000`, enables `GPIOA`/`GPIOB` clocks, pulls `PB4` LOW to power the SPI Flash rail, sets `PRIMASK = 1`, `SP = 0x20001FFC`, `PC = 0x20000000`, `xPSR = 0x01000000`, releases the core, and probes `0x9F` JEDEC ID (auto-swapping `PA10`/`PA11` in `pin_cfg` if needed).
-2. **Transaction (`spi_loader_xfer`):** Host writes `TX1`/`TX2` + lengths, writes `1` to `0x20000400`, and polls until the MCU clears `cmd` to `0` (while feeding `IWDG` in `wait_loop`).
-3. **Exit:** Host triggers `AIRCR.SYSRESETREQ` (`0x05FA0004`), cleanly rebooting the unmodified internal MCU firmware.
+1. **Boot (`spi_loader_boot`):** Connects at safe `500 kHz`, halts Cortex-M0, stretches `IWDG` (~35 s), uploads `SRAM_LOADER_CODE` (`1248 B`) to `0x20000000`, zeros mailbox, sets `PRIMASK=1`, `SP=0x20002000`, `PC=0x20000000`, `xPSR=0x01000000`, releases core, waits for `magic == "RAZ2"`, runs `CMD_INIT` (48 MHz PLL + 12 MHz `SPI2` + JEDEC probe), then steps SWD up to the user's selected clock preset (`2/4/8 MHz`).
+2. **Overlapped Transfer:** Writes upload chunk `N+1` into the alternate 2 KB buffer while N32G031 programs chunk `N` on-chip; reads kick off `SPI2` read into Buffer B while draining Buffer A over SWD.
+3. **Exit:** Host resets `spi_erased_64k_mask` and triggers `AIRCR.SYSRESETREQ` (`0x05FA0004`), cleanly rebooting internal MCU firmware.
