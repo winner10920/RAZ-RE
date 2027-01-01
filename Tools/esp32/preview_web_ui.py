@@ -394,11 +394,42 @@ def make_handler(state: MockBridgeState):
                 self._send_bytes(200, "application/octet-stream", chunk)
                 return
 
-            if path == "/dump_spiflash.bin":
-                size = int(qs.get("size", [str(FLASH_SIZE)])[0], 0)
-                size = max(SECTOR_SIZE, min(size, FLASH_SIZE))
+            if path == "/api/spi_dump":
+                addr = int(qs.get("addr", ["0"])[0], 0)
+                length = int(qs.get("len", ["0"])[0], 0)
+                if addr < 0 or addr >= FLASH_SIZE or (length > 0 and addr + length > FLASH_SIZE):
+                    self._send_text(400, "text/plain", "SPI dump addr/len out of range")
+                    return
+                total = length if length > 0 else (FLASH_SIZE - addr)
                 with state.lock:
-                    data = bytes(state.spi_flash[:size])
+                    data = bytes(state.spi_flash[addr : addr + total])
+                    use_fast_spi = getattr(state, "spi_use_fast_loader", False)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                self.send_header("Access-Control-Allow-Headers", "Content-Type")
+                self.send_header("Access-Control-Allow-Private-Network", "true")
+                self.send_header("Access-Control-Expose-Headers", "X-SPI-JEDEC, X-SPI-Size, X-SPI-Loader")
+                self.send_header("X-SPI-JEDEC", state.jedec)
+                self.send_header("X-SPI-Size", str(FLASH_SIZE))
+                self.send_header("X-SPI-Loader", "fast" if use_fast_spi else "legacy")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(data)
+                return
+
+            if path == "/dump_spiflash.bin":
+                addr = int(qs.get("addr", ["0"])[0], 0)
+                length = int(qs.get("len", qs.get("size", [str(FLASH_SIZE - addr)]))[0], 0)
+                if addr < 0 or addr >= FLASH_SIZE:
+                    self._send_text(400, "text/plain", "SPI dump addr out of range")
+                    return
+                total = max(1, min(length if length > 0 else (FLASH_SIZE - addr), FLASH_SIZE - addr))
+                with state.lock:
+                    data = bytes(state.spi_flash[addr : addr + total])
                 self._send_bytes(200, "application/octet-stream", data)
                 return
 

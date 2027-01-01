@@ -192,15 +192,24 @@ def build_synthetic_webm(default_duration_ns: int) -> bytes:
 
 
 def extract_studio_pure_js(studio_html: str) -> str:
-    """Extract the pure-JS video math & container parser section from raz_studio_html.h."""
+    """Extract the pure-JS video math, container parsers & GRAZ TOC codec from raz_studio_html.h."""
     scripts = extract_scripts(studio_html)
     assert len(scripts) == 1
     js = scripts[0]
     m_start = re.search(r"/\*\s*---\s*Pure-JS Native Video FPS Detection", js)
     m_end = re.search(r"async\s+function\s+detectContainerFps\b", js)
     if not m_start or not m_end:
-        raise AssertionError("Could not locate pure-JS video parser block in raz_studio_html.h")
-    return "const SERIAL_BOOT_STAGE_ADDR = 0x3E0000;\n" + js[m_start.start():m_end.start()]
+        raise AssertionError("Could not locate pure-JS video/GRAZ codec block in raz_studio_html.h")
+    consts = (
+        "const FLASH_SIZE = 4 * 1024 * 1024;\n"
+        "const SECTOR_SIZE = 4096;\n"
+        "const SERIAL_BOOT_STAGE_ADDR = 0x3E0000;\n"
+        "const GALLERY_TOC_ADDR = 0x3FE000;\n"
+        "const GALLERY_MAGIC = 0x5A415247;\n"
+        "const GALLERY_VERSION = 1;\n"
+        "const GALLERY_MAX_ENTRIES = 64;\n"
+    )
+    return consts + js[m_start.start():m_end.start()]
 
 
 class TestEsp32WebUi(unittest.TestCase):
@@ -321,10 +330,17 @@ class TestEsp32WebUi(unittest.TestCase):
             'id="btnVidPlayPause"',
             'id="vidFrameCounter"',
             'id="vidScrub"',
+            'id="btnPullFull"',
+            'id="galTocMap"',
             "videoPreviewCache",
             "detectContainerFps",
             "probeVideoFpsViaRvfc",
             "previewGalleryVideo",
+            "packGrazTocSector",
+            "parseGrazTocSector",
+            "parseGrazToc",
+            "spiDumpRange",
+            "/api/spi_dump",
         ]:
             self.assertIn(required_id, html, f"raz_studio_html.h missing {required_id}")
         # Old manual delay input must be removed
@@ -421,6 +437,116 @@ const r = computeGalleryVideoParams(0.0, 0.3, 10, 0x3FE000 - 0x3D0000, 40960, 0x
         self.assertEqual(r["frameCount"], 3)
         self.assertFalse(r["exceedsToc"])
         self.assertTrue(r["crossesSerialStage"])
+
+    def test_07_graz_toc_roundtrip_and_gallery_h_match(self) -> None:
+        self.assertIsNotNone(self.js_runtime)
+        # Cross-check firmware gallery.h constants & struct layout
+        gal_h = (REPO_ROOT / "Firmware" / "keil-mdk" / "inc" / "gallery.h").read_text(encoding="utf-8")
+        self.assertIn("0x3FE000UL", gal_h)
+        self.assertIn("0x5A415247UL", gal_h)
+        self.assertIn("#define GALLERY_VERSION         1U", gal_h)
+        self.assertIn("#define GALLERY_MAX_ENTRIES     64U", gal_h)
+
+        _delim, studio_html, _decl = self.pages["studio"]
+        pure_js = extract_studio_pure_js(studio_html)
+        printer = "console.log" if self.js_runtime == "node" else "print"
+
+        # Multi-slot Custom Gallery:
+        #   Slot 1: 128x160 static (x=0, y=0, 1f, 0ms, 40960 B @ 0x000000)
+        #   Slot 2: 128x160 anim   (x=0, y=0, 3f, 83ms, 122880 B @ 0x00A000)
+        #   Slot 3: 64x48 cropped  (x=32, y=40, 2f, 120ms, 12288 B @ 0x028000)
+        driver = f"""
+{pure_js}
+
+function makePattern(len, seed) {{
+  const a = new Uint8Array(len);
+  for (let i = 0; i < len; i++) a[i] = (seed + i * 37) & 0xFF;
+  return a;
+}}
+
+const s1 = makePattern(128 * 160 * 2, 0x11);
+const s2 = makePattern(128 * 160 * 2 * 3, 0x42);
+const s3 = makePattern(64 * 48 * 2 * 2, 0x99);
+
+const items = [
+  {{ name: 'bg',    x: 0,  y: 0,  w: 128, h: 160, frames: 1, delayMs: 0,   stride: 128*160*2, bytes: s1 }},
+  {{ name: 'clip',  x: 0,  y: 0,  w: 128, h: 160, frames: 3, delayMs: 83,  stride: 128*160*2, bytes: s2 }},
+  {{ name: 'badge', x: 32, y: 40, w: 64,  h: 48,  frames: 2, delayMs: 120, stride: 64*48*2,   bytes: s3 }},
+];
+
+const tocSec = packGrazTocSector(items);
+const parsedSec = parseGrazTocSector(tocSec);
+
+const img = new Uint8Array(FLASH_SIZE);
+img.fill(0xFF);
+img.set(s1, 0);
+img.set(s2, s1.length);
+img.set(s3, s1.length + s2.length);
+img.set(tocSec, GALLERY_TOC_ADDR);
+
+const parsedFull = parseGrazToc(img);
+
+function eqBytes(a, b) {{
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}}
+
+const blankImg = new Uint8Array(FLASH_SIZE);
+blankImg.fill(0xFF);
+const parsedBlank = parseGrazToc(blankImg);
+
+const badToc = new Uint8Array(SECTOR_SIZE);
+badToc.fill(0xFF);
+const badDv = new DataView(badToc.buffer);
+badDv.setUint32(0, GALLERY_MAGIC, true);
+badDv.setUint16(4, 1, true);
+badDv.setUint16(6, 1, true);
+badDv.setUint32(8, 0x3FD000, true); // overflows 0x3FE000!
+badDv.setUint8(12, 0); badDv.setUint8(13, 0); badDv.setUint8(14, 128); badDv.setUint8(15, 160);
+badDv.setUint16(16, 1, true); badDv.setUint16(18, 0, true); badDv.setUint32(20, 40960, true);
+
+const out = {{
+  tocHex: Array.from(tocSec.subarray(0, 8 + 3 * 16)),
+  entryCount: parsedSec.entryCount,
+  totalBytes: parsedSec.totalBytes,
+  maxEnd: parsedSec.maxEnd,
+  maxEndAligned4k: parsedSec.maxEndAligned4k,
+  entries: parsedFull.entries,
+  itemMatches: [
+    eqBytes(parsedFull.items[0].bytes, s1),
+    eqBytes(parsedFull.items[1].bytes, s2),
+    eqBytes(parsedFull.items[2].bytes, s3),
+  ],
+  parsedBlank: parsedBlank,
+  parsedOverflow: parseGrazTocSector(badToc),
+}};
+{printer}(JSON.stringify(out));
+"""
+        res = json.loads(run_js_snippet(driver, self.js_runtime))
+
+        # Cross-check binary layout against C struct GalleryHeader_t / GalleryEntry_t
+        raw = bytes(res["tocHex"])
+        magic, ver, cnt = struct.unpack_from("<IHH", raw, 0)
+        self.assertEqual(magic, 0x5A415247)
+        self.assertEqual(ver, 1)
+        self.assertEqual(cnt, 3)
+
+        e0 = struct.unpack_from("<IBBBBHH I", raw, 8)
+        e1 = struct.unpack_from("<IBBBBHH I", raw, 24)
+        e2 = struct.unpack_from("<IBBBBHH I", raw, 40)
+        self.assertEqual(e0, (0x000000, 0, 0, 128, 160, 1, 0, 40960))
+        self.assertEqual(e1, (0x00A000, 0, 0, 128, 160, 3, 83, 40960))
+        self.assertEqual(e2, (0x028000, 32, 40, 64, 48, 2, 120, 6144))
+
+        self.assertEqual(res["entryCount"], 3)
+        self.assertEqual(res["totalBytes"], 40960 + 122880 + 12288)
+        self.assertEqual(res["maxEnd"], 40960 + 122880 + 12288)
+        self.assertEqual(res["maxEndAligned4k"], 0x02B000)
+        self.assertEqual(res["itemMatches"], [True, True, True])
+        self.assertAlmostEqual(res["entries"][1]["fps"], 1000.0 / 83.0, places=3)
+        self.assertIsNone(res["parsedBlank"])
+        self.assertIsNone(res["parsedOverflow"])
 
 
 if __name__ == "__main__":

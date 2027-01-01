@@ -2861,53 +2861,156 @@ inline void stream_memory_download(int fd, uint32_t start_addr, uint32_t total_l
   free(chunk_buf);
 }
 
-inline void stream_spiflash_download(int fd, uint32_t override_size = 0) {
+inline void stream_spiflash_range(int fd, uint32_t start_addr, uint32_t req_len, bool as_attachment) {
   uint8_t *sector_buf = static_cast<uint8_t *>(malloc(4096));
   if (!sector_buf) {
     send_http_text(fd, 500, "Internal Error", "text/plain", "Out of memory");
     return;
   }
 
+  bool was_running = spi_loader_running;
   remote_debugger_active = true;
-  uint32_t jedec = 0, detected_size = 4194304UL;
-  if (!spi_loader_boot(&jedec, &detected_size)) {
-    swd_reset_target();
-    remote_debugger_active = false;
+  uint32_t jedec = cached_jedec_id;
+  uint32_t detected_size = (cached_spi_size > 0) ? cached_spi_size : SPI_FLASH_TOTAL_SIZE;
+
+  if (!was_running) {
+    if (!spi_loader_boot(&jedec, &detected_size)) {
+      swd_reset_target();
+      swd_run_core();
+      remote_debugger_active = false;
+      free(sector_buf);
+      send_http_text(fd, 503, "Service Unavailable", "text/plain",
+                     "Failed to boot SRAM SPI loader or detect JEDEC ID");
+      return;
+    }
+  }
+
+  if (detected_size == 0) detected_size = SPI_FLASH_TOTAL_SIZE;
+  if (start_addr >= detected_size || (req_len > 0 && req_len > (detected_size - start_addr))) {
+    if (!was_running) {
+      swd_reset_target();
+      swd_run_core();
+      remote_debugger_active = false;
+    }
     free(sector_buf);
-    send_http_text(fd, 503, "Service Unavailable", "text/plain", "Failed to boot SRAM SPI loader or detect JEDEC ID");
+    send_http_text(fd, 400, "Bad Request", "text/plain", "SPI dump addr/len out of range");
     return;
   }
 
-  uint32_t total_len = (override_size > 0) ? override_size : detected_size;
-  char fname[64];
-  snprintf(fname, sizeof(fname), "raz_spiflash_%06lX_%luKB.bin",
-           (unsigned long)jedec, (unsigned long)(total_len / 1024));
-
-  char hdr[320];
-  int hlen = snprintf(hdr, sizeof(hdr),
-                      "HTTP/1.1 200 OK\r\n"
-                      "Content-Type: application/octet-stream\r\n"
-                      "Content-Disposition: attachment; filename=\"%s\"\r\n"
-                      "Content-Length: %lu\r\n"
-                      "Connection: close\r\n\r\n",
-                      fname, (unsigned long)total_len);
+  uint32_t total_len = (req_len > 0) ? req_len : (detected_size - start_addr);
+  char hdr[480];
+  int hlen = 0;
+  if (as_attachment) {
+    char fname[64];
+    snprintf(fname, sizeof(fname), "raz_spiflash_%06lX_%luKB.bin",
+             (unsigned long)jedec, (unsigned long)((total_len + 1023UL) / 1024UL));
+    hlen = snprintf(hdr, sizeof(hdr),
+                    "HTTP/1.1 200 OK\r\n"
+                    "Content-Type: application/octet-stream\r\n"
+                    "Content-Disposition: attachment; filename=\"%s\"\r\n"
+                    "Content-Length: %lu\r\n"
+                    "Access-Control-Allow-Origin: *\r\n"
+                    "Access-Control-Allow-Private-Network: true\r\n"
+                    "Access-Control-Expose-Headers: X-SPI-JEDEC, X-SPI-Size, X-SPI-Loader\r\n"
+                    "X-SPI-JEDEC: 0x%06lX\r\n"
+                    "X-SPI-Size: %lu\r\n"
+                    "X-SPI-Loader: %s\r\n"
+                    "Connection: close\r\n\r\n",
+                    fname, (unsigned long)total_len,
+                    (unsigned long)jedec, (unsigned long)detected_size, spi_loader_name());
+  } else {
+    hlen = snprintf(hdr, sizeof(hdr),
+                    "HTTP/1.1 200 OK\r\n"
+                    "Content-Type: application/octet-stream\r\n"
+                    "Content-Length: %lu\r\n"
+                    "Access-Control-Allow-Origin: *\r\n"
+                    "Access-Control-Allow-Private-Network: true\r\n"
+                    "Access-Control-Expose-Headers: X-SPI-JEDEC, X-SPI-Size, X-SPI-Loader\r\n"
+                    "X-SPI-JEDEC: 0x%06lX\r\n"
+                    "X-SPI-Size: %lu\r\n"
+                    "X-SPI-Loader: %s\r\n"
+                    "Connection: close\r\n\r\n",
+                    (unsigned long)total_len,
+                    (unsigned long)jedec, (unsigned long)detected_size, spi_loader_name());
+  }
   send_all(fd, hdr, hlen);
 
-  uint32_t offset = 0;
-  while (offset < total_len) {
-    uint32_t clen = (total_len - offset > 4096) ? 4096 : (total_len - offset);
-    if (!spi_flash_read_sector(offset, sector_buf, clen)) {
-      break;
+  if (spi_use_fast_loader && spi_loader_active_is_fast) {
+    // Continuous ping-pong streaming across the entire range: overlaps N32G031 SPI2
+    // read into alternate SRAM buffer with SWD drain + Wi-Fi TCP send of current chunk.
+    uint32_t offset = 0;
+    uint32_t cur_buf = SRAM_LOADER_BUFA_ADDR;
+    uint32_t nxt_buf = SRAM_LOADER_BUFB_ADDR;
+    uint32_t first_len = (total_len > SRAM_LOADER_BUF_SIZE) ? SRAM_LOADER_BUF_SIZE : total_len;
+    bool stream_ok = spi_loader_start_cmd(SPI_LOADER_CMD_READ_BUF, start_addr, cur_buf, first_len);
+    uint32_t chunks_sent = 0;
+
+    while (stream_ok && offset < total_len) {
+      uint32_t cur_len = ((total_len - offset) > SRAM_LOADER_BUF_SIZE) ? SRAM_LOADER_BUF_SIZE : (total_len - offset);
+      if (!spi_loader_wait_done(1500)) {
+        stream_ok = false;
+        break;
+      }
+
+      uint32_t next_off = offset + cur_len;
+      bool has_next = (next_off < total_len);
+      if (has_next) {
+        uint32_t next_len = ((total_len - next_off) > SRAM_LOADER_BUF_SIZE) ? SRAM_LOADER_BUF_SIZE : (total_len - next_off);
+        if (!spi_loader_start_cmd(SPI_LOADER_CMD_READ_BUF, start_addr + next_off, nxt_buf, next_len)) {
+          stream_ok = false;
+          break;
+        }
+      }
+
+      {
+        SwdLock lock;
+        if (!swd_read_block(cur_buf, sector_buf, cur_len, false)) {
+          stream_ok = false;
+        }
+      }
+      if (!stream_ok) {
+        if (has_next) spi_loader_wait_done(1500);
+        break;
+      }
+      if (!send_all(fd, sector_buf, cur_len)) {
+        if (has_next) spi_loader_wait_done(1500);
+        break;
+      }
+
+      offset = next_off;
+      uint32_t tmp = cur_buf;
+      cur_buf = nxt_buf;
+      nxt_buf = tmp;
+      chunks_sent++;
+      if ((chunks_sent & 7U) == 0U) vTaskDelay(pdMS_TO_TICKS(1));
+      else taskYIELD();
     }
-    if (!send_all(fd, sector_buf, clen)) break;
-    offset += clen;
-    vTaskDelay(pdMS_TO_TICKS(1));
+  } else {
+    uint32_t offset = 0;
+    uint32_t sectors_sent = 0;
+    while (offset < total_len) {
+      uint32_t clen = (total_len - offset > 4096) ? 4096 : (total_len - offset);
+      if (!spi_flash_read_sector(start_addr + offset, sector_buf, clen)) {
+        break;
+      }
+      if (!send_all(fd, sector_buf, clen)) break;
+      offset += clen;
+      sectors_sent++;
+      if ((sectors_sent & 3U) == 0U) vTaskDelay(pdMS_TO_TICKS(1));
+      else taskYIELD();
+    }
   }
 
-  swd_reset_target();
-  swd_run_core();
-  remote_debugger_active = false;
+  if (!was_running) {
+    swd_reset_target();
+    swd_run_core();
+    remote_debugger_active = false;
+  }
   free(sector_buf);
+}
+
+inline void stream_spiflash_download(int fd, uint32_t override_size = 0) {
+  stream_spiflash_range(fd, 0UL, override_size, true);
 }
 
 inline void web_flasher_server_task(void *pvParameters) {
@@ -3424,11 +3527,23 @@ if (target == BRIDGE_MODE_SWD && bridge_mode != BRIDGE_MODE_SWD) {
         }
       }
 
+    } else if (strncmp(req_buf, "GET /api/spi_dump", 17) == 0) {
+      uint32_t d_addr = 0, d_len = 0;
+      char *pa = strstr(req_buf, "addr=");
+      char *pl = strstr(req_buf, "len=");
+      if (pa && pa < req_buf + header_end) d_addr = strtoul(pa + 5, nullptr, 0);
+      if (pl && pl < req_buf + header_end) d_len  = strtoul(pl + 4, nullptr, 0);
+      stream_spiflash_range(client_fd, d_addr, d_len, false);
+
     } else if (strncmp(req_buf, "GET /dump_spiflash.bin", 22) == 0) {
-      uint32_t ov_size = 0;
+      uint32_t d_addr = 0, d_len = 0;
+      char *pa = strstr(req_buf, "addr=");
+      char *pl = strstr(req_buf, "len=");
       char *ps = strstr(req_buf, "size=");
-      if (ps && ps < req_buf + header_end) ov_size = strtoul(ps + 5, nullptr, 10);
-      stream_spiflash_download(client_fd, ov_size);
+      if (pa && pa < req_buf + header_end) d_addr = strtoul(pa + 5, nullptr, 0);
+      if (pl && pl < req_buf + header_end) d_len  = strtoul(pl + 4, nullptr, 0);
+      else if (ps && ps < req_buf + header_end) d_len = strtoul(ps + 5, nullptr, 0);
+      stream_spiflash_range(client_fd, d_addr, d_len, true);
 
      } else if (strncmp(req_buf, "POST /api/spi_write_sector", 26) == 0) {
 

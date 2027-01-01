@@ -57,8 +57,11 @@ static const char RAZ_STUDIO_HTML[] = R"studio_eof(
   .bar-bg { width:100%; height:11px; background:#0f172a; border-radius:6px; overflow:hidden; margin:8px 0 2px; border:1px solid #334155; }
   .bar-fill { height:100%; width:0%; background:var(--ok); transition:width 0.1s; }
   .item { display:flex; align-items:center; justify-content:space-between; gap:8px; background:#0f172a; border:1px solid #334155; border-radius:7px; padding:8px; margin-bottom:6px; font-size:0.82rem; }
+  .item-left { display:flex; align-items:center; gap:9px; min-width:0; cursor:pointer; flex:1; }
+  .item-thumb { flex:0 0 auto; border:1px solid #475569; border-radius:4px; background:#000; }
   .item-meta { color:var(--mut); font-size:0.73rem; font-family:monospace; }
   .item button { flex:0 0 auto; min-width:auto; padding:5px 8px; font-size:0.75rem; }
+  .toc-map { background:#020617; border:1px solid #334155; border-radius:7px; padding:8px; margin:6px 0 8px; font-family:monospace; font-size:0.72rem; color:var(--mut); line-height:1.4; max-height:120px; overflow:auto; white-space:pre-wrap; }
   .hint { font-size:0.76rem; color:var(--mut); margin-bottom:8px; line-height:1.35; }
   .vid-meta { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; background:#0f172a; border:1px solid #334155; border-radius:7px; padding:7px 9px; margin-bottom:8px; font-size:0.75rem; color:var(--txt); font-family:monospace; }
   .vid-meta button { flex:0 0 auto; min-width:auto; padding:4px 8px; font-size:0.72rem; }
@@ -108,7 +111,8 @@ static const char RAZ_STUDIO_HTML[] = R"studio_eof(
     <input type="file" id="manifestFile" accept=".json" class="hidden" onchange="importManifestFile(this.files[0])">
     <div class="btn-row">
       <button class="sec" onclick="document.getElementById('workBinFile').click()">Load Base .bin</button>
-      <button class="sec" id="btnPullWork" onclick="pullWorkingBinFromVape()">Pull From Vape</button>
+      <button class="sec" id="btnPullWork" onclick="pullWorkingBinFromVape(false)">Pull From Vape</button>
+      <button class="sec" id="btnPullFull" onclick="pullWorkingBinFromVape(true)">Pull Full 4 MB</button>
       <button class="teal" id="btnSaveWork" onclick="saveWorkingBin()" disabled>Save Full .bin</button>
     </div>
     <div class="btn-row">
@@ -281,6 +285,7 @@ static const char RAZ_STUDIO_HTML[] = R"studio_eof(
   <div id="galleryPanel" class="card gal hidden">
     <h2>3. Gallery Playlist &amp; TOC (0x3FE000)</h2>
     <div id="galUsage" class="hint">0 / 102 full-screen frames used (0 KB / 4088 KB)</div>
+    <div id="galTocMap" class="toc-map hidden"></div>
     <div id="galList"></div>
     <div class="btn-row">
       <button class="ok" id="btnFlashGallery" onclick="flashGalleryAll()">Flash Gallery &rarr; Vape</button>
@@ -304,6 +309,8 @@ const SERIAL_BOOT_STAGE_ADDR = 0x3E0000;
 const GALLERY_TOC_ADDR       = 0x3FE000;
 const SETTINGS_SECTOR_ADDR   = 0x3FF000;
 const GALLERY_MAGIC          = 0x5A415247; // "GRAZ"
+const GALLERY_VERSION        = 1;
+const GALLERY_MAX_ENTRIES    = 64;
 
 function mkRange(idPre, namePre, startAddr, count, step, w, h, group, frames = 1) {
   const arr = [];
@@ -397,6 +404,7 @@ let galleryItems  = [];
 
 let workingFlash  = null;     // Uint8Array(4 MB)
 let workingName   = 'raz_spiflash';
+let workingIsGraz = false;
 let dirtySectors  = new Set();
 let editedSlotIds = new Set();
 
@@ -599,10 +607,11 @@ function updateWorkingUI() {
   if (!has) {
     st.textContent = 'No base .bin loaded — load a stock .bin to visually browse & edit all icons/animations offline, or flash slots directly to a vape.';
   } else {
+    const layoutTag = workingIsGraz ? `GRAZ (${galleryItems.length} slots)` : LAYOUTS[activeLayout].label;
     const edits = editedSlotIds.size > 0
       ? `${editedSlotIds.size} slot(s) edited • ${dirtySectors.size} dirty 4KB sectors`
       : 'Unmodified base image';
-    st.textContent = `Loaded: ${workingName} (${(workingFlash.length / 1024).toFixed(0)} KB • ${LAYOUTS[activeLayout].label}) — ${edits}`;
+    st.textContent = `Loaded: ${workingName} (${(workingFlash.length / 1024).toFixed(0)} KB • ${layoutTag}) — ${edits}`;
   }
 }
 
@@ -750,6 +759,14 @@ async function loadWorkingBinFile(file) {
     dirtySectors.clear();
     editedSlotIds.clear();
 
+    const graz = parseGrazToc(workingFlash);
+    if (graz) {
+      loadGrazIntoGallery(graz, workingFlash, `from ${file.name}`);
+      updateWorkingUI();
+      return;
+    }
+
+    workingIsGraz = false;
     const det = detectLayoutFromSectors(
       workingFlash.subarray(0, 4096),
       workingFlash.subarray(0x380000, 0x381000)
@@ -776,12 +793,138 @@ function triggerDownload(bytes, filename) {
 function saveWorkingBin() {
   if (!workingFlash) return;
   const tag = editedSlotIds.size > 0 ? '_patched' : '_backup';
-  const fname = `${workingName}_${LAYOUTS[activeLayout].label.replace(/\s+/g,'')}${tag}.bin`;
+  const lbl = workingIsGraz ? 'GRAZ' : LAYOUTS[activeLayout].label.replace(/\s+/g, '');
+  const fname = `${workingName}_${lbl}${tag}.bin`;
   triggerDownload(workingFlash, fname);
   log(`Saved 4 MB image to phone: ${fname}`);
 }
 
-/* --- Pure-JS Native Video FPS Detection & Gallery Video Math --- */
+/* --- Pure-JS Native Video FPS Detection, Gallery Video Math & GRAZ TOC Codec --- */
+
+function packGrazTocSector(items) {
+  const buf = new Uint8Array(SECTOR_SIZE);
+  buf.fill(0xFF);
+  const count = Math.min(items.length, GALLERY_MAX_ENTRIES);
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  dv.setUint32(0, GALLERY_MAGIC, true);
+  dv.setUint16(4, GALLERY_VERSION, true);
+  dv.setUint16(6, count, true);
+
+  let flashAddr = 0;
+  for (let i = 0; i < count; i++) {
+    const it = items[i];
+    const x = Math.max(0, Math.min(127, (it.x | 0)));
+    const y = Math.max(0, Math.min(159, (it.y | 0)));
+    const w = Math.max(1, Math.min(128 - x, (it.w | 0) || 128));
+    const h = Math.max(1, Math.min(160 - y, (it.h | 0) || 160));
+    const frames = Math.max(1, (it.frames | 0) || 1);
+    const delayMs = frames > 1 ? Math.max(0, (it.delayMs | 0)) : 0;
+    const stride = (it.stride && it.stride >= w * h * 2) ? (it.stride >>> 0) : (w * h * 2);
+    const byteLen = (it.bytes && it.bytes.length) ? it.bytes.length : (frames * stride);
+    const entryAddr = (typeof it.flash_addr === 'number' && Number.isFinite(it.flash_addr))
+      ? (it.flash_addr >>> 0)
+      : flashAddr;
+
+    const off = 8 + i * 16;
+    dv.setUint32(off + 0,  entryAddr, true);
+    dv.setUint8 (off + 4,  x);
+    dv.setUint8 (off + 5,  y);
+    dv.setUint8 (off + 6,  w);
+    dv.setUint8 (off + 7,  h);
+    dv.setUint16(off + 8,  frames, true);
+    dv.setUint16(off + 10, delayMs, true);
+    dv.setUint32(off + 12, stride, true);
+    flashAddr = entryAddr + byteLen;
+  }
+  return buf;
+}
+
+function parseGrazTocSector(toc4k) {
+  if (!toc4k || toc4k.length < 24) return null;
+  const dv = new DataView(toc4k.buffer, toc4k.byteOffset, toc4k.byteLength);
+  const magic = dv.getUint32(0, true);
+  const version = dv.getUint16(4, true);
+  const entryCount = dv.getUint16(6, true);
+  if (magic !== GALLERY_MAGIC || version !== GALLERY_VERSION) return null;
+  if (entryCount < 1 || entryCount > GALLERY_MAX_ENTRIES) return null;
+  if (8 + entryCount * 16 > toc4k.length) return null;
+
+  const entries = [];
+  let totalBytes = 0;
+  let maxEnd = 0;
+  for (let i = 0; i < entryCount; i++) {
+    const off = 8 + i * 16;
+    const flashAddr = dv.getUint32(off + 0, true);
+    const x = dv.getUint8(off + 4);
+    const y = dv.getUint8(off + 5);
+    const w = dv.getUint8(off + 6);
+    const h = dv.getUint8(off + 7);
+    const frames = dv.getUint16(off + 8, true);
+    const delayMs = dv.getUint16(off + 10, true);
+    const rawStride = dv.getUint32(off + 12, true);
+
+    if (w < 1 || w > 128 || h < 1 || h > 160) return null;
+    if (x + w > 128 || y + h > 160) return null;
+    if (frames < 1) return null;
+
+    const minStride = w * h * 2;
+    const stride = rawStride > 0 ? rawStride : minStride;
+    if (stride < minStride) return null;
+
+    const byteLen = frames * stride;
+    if (byteLen <= 0 || flashAddr + byteLen > GALLERY_TOC_ADDR) return null;
+
+    const fps = (frames > 1 && delayMs > 0) ? (1000 / delayMs) : 0;
+    entries.push({
+      index: i,
+      flash_addr: flashAddr,
+      x, y, w, h,
+      frames,
+      delayMs,
+      stride,
+      byteLen,
+      fps
+    });
+    totalBytes += byteLen;
+    if (flashAddr + byteLen > maxEnd) maxEnd = flashAddr + byteLen;
+  }
+
+  const maxEndAligned4k = Math.min(
+    GALLERY_TOC_ADDR,
+    Math.ceil(maxEnd / SECTOR_SIZE) * SECTOR_SIZE
+  );
+
+  return {
+    magic,
+    version,
+    entryCount,
+    entries,
+    totalBytes,
+    maxEnd,
+    maxEndAligned4k
+  };
+}
+
+function parseGrazToc(buf4mb) {
+  if (!buf4mb || buf4mb.length < GALLERY_TOC_ADDR + SECTOR_SIZE) return null;
+  const tocSec = buf4mb.subarray(GALLERY_TOC_ADDR, GALLERY_TOC_ADDR + SECTOR_SIZE);
+  const toc = parseGrazTocSector(tocSec);
+  if (!toc) return null;
+  const items = toc.entries.map(e => ({
+    name: `Slot #${e.index + 1}${e.frames > 1 ? ' Anim' : ' Still'}`,
+    flash_addr: e.flash_addr,
+    x: e.x,
+    y: e.y,
+    w: e.w,
+    h: e.h,
+    frames: e.frames,
+    delayMs: e.delayMs,
+    stride: e.stride,
+    fps: e.fps,
+    bytes: buf4mb.slice(e.flash_addr, e.flash_addr + e.byteLen)
+  }));
+  return { ...toc, items };
+}
 
 function formatFps(fps) {
   if (!Number.isFinite(fps) || fps <= 0) return 'Unknown';
@@ -1529,6 +1672,75 @@ async function spiFinish() {
   } catch (_) {}
 }
 
+async function spiDumpRange(startAddr, len, onProgress) {
+  let lastErr = '';
+  const url = apiUrl(`/api/spi_dump?addr=0x${(startAddr >>> 0).toString(16)}&len=${len >>> 0}`);
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const r = await fetch(url);
+      if (!r.ok) {
+        lastErr = `HTTP ${r.status}: ${await r.text()}`;
+      } else if (r.body && typeof r.body.getReader === 'function') {
+        const expected = parseInt(r.headers.get('Content-Length') || String(len), 10) || len;
+        const out = new Uint8Array(expected);
+        const reader = r.body.getReader();
+        let got = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value && value.length > 0) {
+            const take = Math.min(value.length, expected - got);
+            if (take > 0) {
+              out.set(value.subarray(0, take), got);
+              got += take;
+            }
+            if (onProgress) onProgress(got, expected);
+          }
+        }
+        if (got === expected) return out;
+        lastErr = `Short stream (${got}/${expected} B)`;
+      } else {
+        const buf = new Uint8Array(await r.arrayBuffer());
+        if (buf.length === len) {
+          if (onProgress) onProgress(buf.length, len);
+          return buf;
+        }
+        lastErr = `Short read (${buf.length}/${len} B)`;
+      }
+    } catch (e) {
+      lastErr = e.message || String(e);
+    }
+    if (attempt < 2) await new Promise(res => setTimeout(res, 300));
+  }
+  throw new Error(`spi_dump(0x${startAddr.toString(16)}, ${len}) failed: ${lastErr}`);
+}
+
+function loadGrazIntoGallery(graz, flashBuf, sourceNote) {
+  workingIsGraz = true;
+  galleryItems = graz.entries.map(e => ({
+    name: `Slot #${e.index + 1}${e.frames > 1 ? ' Anim' : ' Still'}`,
+    x: e.x,
+    y: e.y,
+    w: e.w,
+    h: e.h,
+    frames: e.frames,
+    delayMs: e.delayMs,
+    stride: e.stride,
+    fps: e.fps,
+    bytes: flashBuf ? flashBuf.slice(e.flash_addr, e.flash_addr + e.byteLen) : new Uint8Array(0)
+  }));
+  const badge = document.getElementById('layoutBadge');
+  badge.textContent = `GRAZ (${graz.entryCount})`;
+  badge.style.background = '#6d28d9';
+  setMode('gallery');
+  renderGalleryList(graz);
+  if (galleryItems.length > 0 && galleryItems[0].bytes.length >= galleryItems[0].w * galleryItems[0].h * 2) {
+    previewGalleryItem(0);
+  }
+  const usedKb = Math.round(graz.totalBytes / 1024);
+  log(`Layout: Custom Gallery (GRAZ) — ${graz.entryCount} slots, ${usedKb} KB used (${sourceNote})`);
+}
+
 async function detectConnectedVape() {
   const btn = document.getElementById('btnDetect');
   const b   = document.getElementById('espBadge');
@@ -1543,13 +1755,27 @@ async function detectConnectedVape() {
     loaderActive = true;
     b.textContent = `SPI ${j.jedec}`;
     b.style.background = '#166534';
-    log(`Target connected! JEDEC=${j.jedec} (${(j.size_bytes / 1048576).toFixed(1)} MB). Reading layout...`);
+    log(`Target connected! JEDEC=${j.jedec} (${(j.size_bytes / 1048576).toFixed(1)} MB, loader=${j.spi_loader || 'legacy'}). Checking GRAZ TOC @ 0x3FE000...`);
 
-    const sec0 = await spiReadSector(0);
+    const tocSec = await spiDumpRange(GALLERY_TOC_ADDR, SECTOR_SIZE);
+    const graz = parseGrazTocSector(tocSec);
+    if (graz) {
+      workingIsGraz = true;
+      const badge = document.getElementById('layoutBadge');
+      badge.textContent = `GRAZ (${graz.entryCount})`;
+      badge.style.background = '#6d28d9';
+      setMode('gallery');
+      renderGalleryTocSummary(graz);
+      log(`Layout: Custom Gallery (GRAZ) — ${graz.entryCount} slots, ${Math.round(graz.totalBytes / 1024)} KB used (JEDEC=${j.jedec}) — tap "Pull From Vape" for fast TOC-only pull.`);
+      return;
+    }
+
+    workingIsGraz = false;
+    const sec0 = await spiDumpRange(0, SECTOR_SIZE);
     const hdr = String.fromCharCode(...sec0.subarray(0, 8));
     let sec380k = new Uint8Array(SECTOR_SIZE);
     if (hdr !== 'XD0011V5' && hdr !== 'XD0011V9') {
-      sec380k = await spiReadSector(0x380000);
+      sec380k = await spiDumpRange(0x380000, SECTOR_SIZE);
     }
 
     const det = detectLayoutFromSectors(sec0, sec380k);
@@ -1670,9 +1896,10 @@ async function flashWorkingBin(dirtyOnly) {
   }
 }
 
-async function pullWorkingBinFromVape() {
+async function pullWorkingBinFromVape(forceFull = false) {
   const btn = document.getElementById('btnPullWork');
-  btn.disabled = true;
+  const btnFull = document.getElementById('btnPullFull');
+  btn.disabled = btnFull.disabled = true;
   setProgress(1);
   let wakeLock = null;
   let loaderActive = false;
@@ -1683,31 +1910,69 @@ async function pullWorkingBinFromVape() {
     }
     const j = await spiInit();
     loaderActive = true;
-    log(`Pulling full 4 MB SPI Flash (JEDEC=${j.jedec}) into phone RAM...`);
-    const buf = new Uint8Array(FLASH_SIZE);
-    const totalSectors = FLASH_SIZE / SECTOR_SIZE;
     const t0 = Date.now();
+    let lastLogMs = t0;
+    let buf = null;
+    let pulledBytes = 0;
 
-    for (let s = 0; s < totalSectors; s++) {
-      const addr = s * SECTOR_SIZE;
-      buf.set(await spiReadSector(addr), addr);
-      if ((s & 15) === 0 || s + 1 === totalSectors) {
-        setProgress(Math.round(((s + 1) / totalSectors) * 100));
+    const onProg = (got, total) => {
+      const pct = Math.max(2, Math.round((got / Math.max(1, total)) * 100));
+      setProgress(pct);
+      const now = Date.now();
+      if (now - lastLogMs >= 2000 || got === total) {
+        lastLogMs = now;
+        const sec = Math.max(0.05, (now - t0) / 1000);
+        const kbps = (got / 1024) / sec;
+        log(`Streaming ${(got / 1024).toFixed(0)}/${(total / 1024).toFixed(0)} KB (${pct}%, ${kbps.toFixed(1)} KB/s)...`);
+      }
+    };
+
+    if (!forceFull) {
+      log(`Checking 0x3FE000 GRAZ TOC (JEDEC=${j.jedec}, loader=${j.spi_loader || 'legacy'})...`);
+      const tocSec = await spiDumpRange(GALLERY_TOC_ADDR, SECTOR_SIZE);
+      const graz = parseGrazTocSector(tocSec);
+      if (graz && graz.maxEndAligned4k > 0) {
+        log(`GRAZ TOC detected (${graz.entryCount} slots, ${Math.round(graz.totalBytes / 1024)} KB used) — fast-pulling used region (${Math.round(graz.maxEndAligned4k / 1024)} KB) only...`);
+        const usedData = await spiDumpRange(0, graz.maxEndAligned4k, onProg);
+        buf = new Uint8Array(FLASH_SIZE);
+        buf.fill(0xFF);
+        buf.set(usedData, 0);
+        buf.set(tocSec, GALLERY_TOC_ADDR);
+        pulledBytes = usedData.length + tocSec.length;
       }
     }
+
+    if (!buf) {
+      log(`Streaming full 4 MB SPI Flash (JEDEC=${j.jedec}, loader=${j.spi_loader || 'legacy'})...`);
+      buf = await spiDumpRange(0, FLASH_SIZE, onProg);
+      pulledBytes = buf.length;
+    }
+
     await spiFinish();
     loaderActive = false;
+
+    const elapsedSec = Math.max(0.05, (Date.now() - t0) / 1000);
+    const kbps = (pulledBytes / 1024) / elapsedSec;
 
     workingFlash = buf;
     workingName  = `raz_spiflash_${j.jedec.replace(/^0x/i,'')}`;
     dirtySectors.clear();
     editedSlotIds.clear();
+    setProgress(100);
 
+    const graz = parseGrazToc(workingFlash);
+    if (graz) {
+      loadGrazIntoGallery(graz, workingFlash, `pulled in ${elapsedSec.toFixed(1)}s, ${kbps.toFixed(1)} KB/s`);
+      updateWorkingUI();
+      return;
+    }
+
+    workingIsGraz = false;
     const det = detectLayoutFromSectors(
       workingFlash.subarray(0, 4096),
       workingFlash.subarray(0x380000, 0x381000)
     );
-    applyLayout(det.key, `pulled in ${((Date.now() - t0) / 1000).toFixed(1)}s, header=${det.magic}`);
+    applyLayout(det.key, `pulled in ${elapsedSec.toFixed(1)}s, ${kbps.toFixed(1)} KB/s, header=${det.magic}`);
     updateWorkingUI();
     previewExistingSlot();
   } catch (e) {
@@ -1717,7 +1982,7 @@ async function pullWorkingBinFromVape() {
     if (wakeLock) {
       try { await wakeLock.release(); } catch (_) {}
     }
-    btn.disabled = false;
+    btn.disabled = btnFull.disabled = false;
   }
 }
 
@@ -1918,7 +2183,7 @@ async function addToGallery() {
     }
 
     galleryItems.push({
-      name: mediaName, w: 128, h: 160, frames, delayMs: frames > 1 ? delayMs : 0,
+      name: mediaName, x: 0, y: 0, w: 128, h: 160, frames, delayMs: frames > 1 ? delayMs : 0,
       stride: 128 * 160 * 2, bytes
     });
     renderGalleryList();
@@ -1944,52 +2209,115 @@ window.addEventListener('beforeunload', () => {
   }
 });
 
-function renderGalleryList() {
+function previewGalleryItem(idx) {
+  const it = galleryItems[idx];
+  if (!it || !it.bytes || it.bytes.length < it.w * it.h * 2) return;
+  sizePreviewCanvas(it.w, it.h);
+  drawRgb565ToCtx(ctx, it.bytes, 0, it.w, it.h);
+  const fpsNote = (it.frames > 1 && it.delayMs > 0) ? ` @ ${it.delayMs}ms (${formatFps(1000 / it.delayMs)} fps)` : '';
+  document.getElementById('previewInfo').textContent =
+    `GRAZ #${idx + 1}: ${it.name} (${it.w}×${it.h} @(${it.x || 0},${it.y || 0}) • ${it.frames}f${fpsNote})`;
+}
+
+function renderGalleryTocSummary(tocInfo) {
+  const el = document.getElementById('galTocMap');
+  if (!tocInfo || !tocInfo.entries || tocInfo.entries.length === 0) {
+    el.classList.add('hidden');
+    el.textContent = '';
+    return;
+  }
+  const lines = [`GRAZ TOC v${tocInfo.version} @ 0x3FE000 (${tocInfo.entryCount} slots, ${Math.round(tocInfo.totalBytes / 1024)} KB used, ${Math.round((GALLERY_TOC_ADDR - tocInfo.maxEnd) / 1024)} KB free):`];
+  tocInfo.entries.forEach(e => {
+    const a0 = '0x' + e.flash_addr.toString(16).toUpperCase().padStart(6, '0');
+    const a1 = '0x' + (e.flash_addr + e.byteLen).toString(16).toUpperCase().padStart(6, '0');
+    const timing = (e.frames > 1) ? ` ${e.frames}f @ ${e.delayMs}ms (${formatFps(e.fps)} fps)` : ' 1f still';
+    lines.push(`  #${e.index + 1} ${a0}..${a1}  ${e.w}×${e.h}@(${e.x},${e.y})${timing}  (${Math.round(e.byteLen / 1024)} KB)`);
+  });
+  el.textContent = lines.join('\n');
+  el.classList.remove('hidden');
+}
+
+function renderGalleryList(tocInfo = null) {
   const list = document.getElementById('galList');
   list.innerHTML = '';
   let addr = 0, totalFrames = 0;
+  const mapEntries = [];
 
   galleryItems.forEach((it, idx) => {
+    const itemAddr = addr;
+    const itemX = it.x || 0;
+    const itemY = it.y || 0;
+    const fpsStr = (it.frames > 1 && it.delayMs > 0) ? ` (${formatFps(1000 / it.delayMs)} fps)` : '';
     const div = document.createElement('div');
     div.className = 'item';
-    div.innerHTML = `
-      <div>
-        <div><strong>#${idx + 1} ${it.name}</strong></div>
-        <div class="item-meta">0x${addr.toString(16).padStart(6,'0')} • ${it.w}×${it.h} • ${it.frames}f${it.frames > 1 ? ' @ ' + it.delayMs + 'ms' : ''}</div>
-      </div>
-      <button class="err" onclick="removeGalleryItem(${idx})">✕</button>
+
+    const left = document.createElement('div');
+    left.className = 'item-left';
+    left.onclick = () => previewGalleryItem(idx);
+
+    if (it.bytes && it.bytes.length >= it.w * it.h * 2) {
+      const tc = document.createElement('canvas');
+      tc.className = 'item-thumb';
+      tc.width = it.w;
+      tc.height = it.h;
+      const scale = Math.min(44 / it.w, 44 / it.h, 2);
+      tc.style.width = Math.max(18, Math.round(it.w * scale)) + 'px';
+      tc.style.height = Math.max(18, Math.round(it.h * scale)) + 'px';
+      drawRgb565ToCtx(tc.getContext('2d'), it.bytes, 0, it.w, it.h);
+      left.appendChild(tc);
+    }
+
+    const info = document.createElement('div');
+    const posStr = (itemX || itemY) ? ` @(${itemX},${itemY})` : '';
+    info.innerHTML = `
+      <div><strong>#${idx + 1} ${it.name}</strong></div>
+      <div class="item-meta">0x${itemAddr.toString(16).padStart(6,'0')} • ${it.w}×${it.h}${posStr} • ${it.frames}f${it.frames > 1 ? ' @ ' + it.delayMs + 'ms' + fpsStr : ''} • ${Math.round(it.bytes.length / 1024)} KB</div>
     `;
+    left.appendChild(info);
+
+    const rmBtn = document.createElement('button');
+    rmBtn.className = 'err';
+    rmBtn.textContent = '✕';
+    rmBtn.onclick = () => removeGalleryItem(idx);
+
+    div.appendChild(left);
+    div.appendChild(rmBtn);
     list.appendChild(div);
+
+    mapEntries.push({
+      index: idx,
+      flash_addr: itemAddr,
+      x: itemX, y: itemY, w: it.w, h: it.h,
+      frames: it.frames,
+      delayMs: it.delayMs,
+      byteLen: it.bytes.length,
+      fps: (it.frames > 1 && it.delayMs > 0) ? (1000 / it.delayMs) : 0
+    });
     addr += it.bytes.length;
     totalFrames += it.frames;
   });
 
+  const freeKb = Math.max(0, Math.round((GALLERY_TOC_ADDR - addr) / 1024));
   document.getElementById('galUsage').textContent =
-    `${totalFrames} / 102 full-screen frames used (${(addr / 1024).toFixed(0)} KB / ${(GALLERY_TOC_ADDR / 1024).toFixed(0)} KB)`;
+    `${totalFrames} / 102 full-screen frames used (${(addr / 1024).toFixed(0)} KB / ${(GALLERY_TOC_ADDR / 1024).toFixed(0)} KB • ${freeKb} KB free)`;
+
+  if (tocInfo) {
+    renderGalleryTocSummary(tocInfo);
+  } else if (mapEntries.length > 0) {
+    renderGalleryTocSummary({
+      version: GALLERY_VERSION,
+      entryCount: mapEntries.length,
+      entries: mapEntries,
+      totalBytes: addr,
+      maxEnd: addr
+    });
+  } else {
+    renderGalleryTocSummary(null);
+  }
 }
 
 function buildGalleryTocSector() {
-  const buf = new Uint8Array(SECTOR_SIZE);
-  buf.fill(0xFF);
-  const dv = new DataView(buf.buffer);
-  dv.setUint32(0, GALLERY_MAGIC, true);
-  dv.setUint16(4, 1, true);
-  dv.setUint16(6, galleryItems.length, true);
-
-  let flashAddr = 0;
-  galleryItems.forEach((it, i) => {
-    const off = 8 + i * 16;
-    dv.setUint32(off + 0,  flashAddr, true);
-    dv.setUint8 (off + 4,  0);
-    dv.setUint8 (off + 5,  0);
-    dv.setUint8 (off + 6,  it.w);
-    dv.setUint8 (off + 7,  it.h);
-    dv.setUint16(off + 8,  it.frames, true);
-    dv.setUint16(off + 10, it.delayMs, true);
-    dv.setUint32(off + 12, it.stride, true);
-    flashAddr += it.bytes.length;
-  });
-  return buf;
+  return packGrazTocSector(galleryItems);
 }
 
 function saveGalleryAs4MBBin() {
