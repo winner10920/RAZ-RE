@@ -40,7 +40,7 @@ typedef enum {
  * Adjust BUTTON_LONG_PRESS_MS / BUTTON_VERY_LONG_PRESS_MS as desired;
  * no dead zone exists even if BUTTON_SHORT_PRESS_MS < BUTTON_LONG_PRESS_MS.
  */
-#define BUTTON_DEBOUNCE_MS           30U         /* Press & release settle time (ms) */
+#define BUTTON_DEBOUNCE_MS           20U         /* Press & release settle time (ms) */
 #define BUTTON_SHORT_PRESS_MS        500U        /* Max duration for a short press (ms) */
 #define BUTTON_LONG_PRESS_MS         500U        /* Hold time to trigger LONG_PRESS live (ms) */
 #define BUTTON_VERY_LONG_PRESS_MS    5000U       /* Hold time to trigger VERY_LONG_PRESS live (ms) */
@@ -127,6 +127,12 @@ void Button_ClearMultiClickCount(void);
  * @brief Override multi-click finalization window in ms (0 restores BUTTON_MULTICLICK_WINDOW_MS)
  */
 void Button_SetMultiClickWindow(uint16_t window_ms);
+
+/**
+ * @brief Override max click count for immediate finalization on release
+ *        (0 restores BUTTON_MULTICLICK_MAX; clamped to 1..BUTTON_MULTICLICK_MAX)
+ */
+void Button_SetMultiClickMax(uint8_t max_clicks);
 
 /**
  * @brief Suppress all actions/clicks from the current hold until the button is released

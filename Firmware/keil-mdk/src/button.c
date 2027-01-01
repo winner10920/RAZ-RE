@@ -33,6 +33,7 @@ static volatile ButtonHandler_t g_button_handler = {0};
 static volatile uint32_t s_ms_ticks = 0;
 static volatile uint16_t s_last_tim_cnt = 0;
 static volatile uint16_t s_multiclick_window_ms = BUTTON_MULTICLICK_WINDOW_MS;
+static volatile uint8_t  s_multiclick_max       = BUTTON_MULTICLICK_MAX;
 
 /* Critical section helpers (CMSIS Cortex-M0 PRIMASK save/restore) */
 static uint32_t button_irq_lock(void)
@@ -131,7 +132,7 @@ static void button_finalize_release_locked(uint32_t release_ts)
             }
             g_button_handler.last_click_time = release_ts;
 
-            if (g_button_handler.click_count >= BUTTON_MULTICLICK_MAX)
+            if (g_button_handler.click_count >= s_multiclick_max)
             {
                 g_button_handler.completed_clicks = g_button_handler.click_count;
                 g_button_handler.click_count      = 0U;
@@ -178,6 +179,7 @@ void Button_Init(void)
     s_last_tim_cnt         = (uint16_t)TIM_GetCnt(BUTTON_TIMER);
     s_ms_ticks             = 0U;
     s_multiclick_window_ms = BUTTON_MULTICLICK_WINDOW_MS;
+    s_multiclick_max       = BUTTON_MULTICLICK_MAX;
 
     g_button_handler.press_start_time     = 0U;
     g_button_handler.press_duration       = 0U;
@@ -227,7 +229,15 @@ void Button_Update(void)
         }
         else if (g_button_handler.release_pending)
         {
-            g_button_handler.release_pending = false;
+            if ((now - g_button_handler.release_start_time) >= BUTTON_DEBOUNCE_MS)
+            {
+                button_finalize_release_locked(g_button_handler.release_start_time);
+                button_begin_press_locked(now);
+            }
+            else
+            {
+                g_button_handler.release_pending = false;
+            }
         }
 
         uint32_t held_ms = now - g_button_handler.press_start_time;
@@ -373,6 +383,25 @@ void Button_SetMultiClickWindow(uint16_t window_ms)
         if (window_ms < 80U)   window_ms = 80U;
         if (window_ms > 1000U) window_ms = 1000U;
         s_multiclick_window_ms = window_ms;
+    }
+    button_irq_unlock(primask);
+}
+
+void Button_SetMultiClickMax(uint8_t max_clicks)
+{
+    uint32_t primask = button_irq_lock();
+    if (max_clicks == 0U || max_clicks > BUTTON_MULTICLICK_MAX)
+    {
+        s_multiclick_max = BUTTON_MULTICLICK_MAX;
+    }
+    else
+    {
+        s_multiclick_max = max_clicks;
+    }
+    if ((g_button_handler.click_count >= s_multiclick_max) && !g_button_handler.raw_pressed)
+    {
+        g_button_handler.completed_clicks = g_button_handler.click_count;
+        g_button_handler.click_count      = 0U;
     }
     button_irq_unlock(primask);
 }

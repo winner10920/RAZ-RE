@@ -1,11 +1,12 @@
 /**
  * @file snake.c
- * @brief Lightweight Snake game for 128x160 NV3029 TFT (reuses buffer[0..255])
+ * @brief Lightweight Snake game for 128x160 NV3029 TFT with 2-deep FIFO turn
+ *        queue and compact single-burst 8x8 pixel-art sprites (reuses buffer[0..255]).
  *
  * Layout (128 x 160, strict non-overlapping zones):
  *   y =   0.. 11 : Navy header bar (SCORE + BEST)
  *   y =  14..145 : 2 px border around 15x16 grid (8x8 px cells -> x=4..123, y=16..143)
- *   y = 147..159 : Footer divider + control hints ("1x:L 2x:R 3s:Exit")
+ *   y = 147..159 : Footer divider + control hints ("1x:L  2x:R  3s:Exit")
  */
 
 #include "snake.h"
@@ -15,6 +16,7 @@
 #include "settings.h"
 #include "button.h"
 #include "sleep_wake.h"
+#include "n32g031_spi.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -33,8 +35,75 @@
 #define SNAKE_X(p)              ((uint8_t)((p) & 0x0FU))
 #define SNAKE_Y(p)              ((uint8_t)(((p) >> 4) & 0x0FU))
 
-#define SNAKE_BASE_STEP_MS      260U
-#define SNAKE_MIN_STEP_MS       130U
+/* ============================================================================
+ * Compact 4-bit-Indexed 8x8 Pixel-Art Sprites (const Flash, ~276 B total)
+ *   0 = Black BG            5 = Dark pupil (#081010)
+ *   1 = Dark green outline  6 = Bright red (apple body / tongue)
+ *   2 = Vibrant green fill  7 = Deep crimson (apple shading)
+ *   3 = Bright lime sheen   8 = Warm brown (apple stem)
+ *   4 = Crisp white (eyes)  9 = Soft pink specular highlight (apple)
+ * ============================================================================ */
+
+static const uint16_t k_snake_palette[10] = {
+    0x0000U, /* 0: Black background */
+    0x0360U, /* 1: Dark forest green border/outline */
+    0x0660U, /* 2: Vibrant snake green */
+    0x8FE4U, /* 3: Bright lime scale highlight / apple leaf tip */
+    0xFFFFU, /* 4: Crisp white (eye sclera / apple gleam) */
+    0x0841U, /* 5: Near-black eye pupil */
+    0xF800U, /* 6: Bright red (apple body & nose tongue) */
+    0xA800U, /* 7: Deep crimson (apple shading & dimple) */
+    0x8280U, /* 8: Warm brown (apple stem) */
+    0xFDBEU  /* 9: Soft pink specular highlight */
+};
+
+/* Directional Head template facing RIGHT (nose at col 6..7, eyes at col 3..4) */
+static const uint8_t k_spr_head_r[8][8] = {
+    { 0, 1, 1, 1, 1, 0, 0, 0 },
+    { 1, 2, 3, 4, 5, 1, 0, 0 },
+    { 1, 2, 3, 2, 2, 2, 1, 0 },
+    { 1, 2, 2, 3, 2, 2, 6, 6 }, /* col 6..7 = red tongue (col 7 flickers) */
+    { 1, 2, 2, 3, 2, 2, 1, 0 },
+    { 1, 2, 3, 2, 2, 2, 1, 0 },
+    { 1, 2, 3, 4, 5, 1, 0, 0 },
+    { 0, 1, 1, 1, 1, 0, 0, 0 }
+};
+
+/* Jointed/scaly rounded Body Segment */
+static const uint8_t k_spr_body[8][8] = {
+    { 0, 0, 1, 1, 1, 1, 0, 0 },
+    { 0, 1, 2, 2, 2, 2, 1, 0 },
+    { 1, 2, 3, 3, 2, 2, 2, 1 },
+    { 1, 2, 3, 2, 2, 2, 2, 1 },
+    { 1, 2, 2, 2, 2, 3, 2, 1 },
+    { 1, 2, 2, 2, 3, 3, 2, 1 },
+    { 0, 1, 2, 2, 2, 2, 1, 0 },
+    { 0, 0, 1, 1, 1, 1, 0, 0 }
+};
+
+/* Tapered Tail Tip oriented toward RIGHT (thick base at col 7, tapered tip at col 1) */
+static const uint8_t k_spr_tail_r[8][8] = {
+    { 0, 0, 0, 0, 0, 0, 1, 0 },
+    { 0, 0, 0, 0, 1, 1, 2, 1 },
+    { 0, 0, 1, 1, 2, 2, 3, 1 },
+    { 0, 1, 2, 3, 2, 2, 2, 1 },
+    { 0, 1, 2, 2, 2, 2, 2, 1 },
+    { 0, 0, 1, 1, 2, 2, 2, 1 },
+    { 0, 0, 0, 0, 1, 1, 2, 1 },
+    { 0, 0, 0, 0, 0, 0, 1, 0 }
+};
+
+/* Stereotypical Red Apple with brown stem, bright green leaf, dimple & highlight */
+static const uint8_t k_spr_apple[8][8] = {
+    { 0, 0, 0, 8, 0, 3, 0, 0 },
+    { 0, 0, 0, 8, 3, 2, 0, 0 },
+    { 0, 7, 6, 7, 6, 6, 7, 0 },
+    { 7, 6, 4, 6, 6, 6, 6, 7 },
+    { 7, 6, 9, 6, 6, 6, 6, 7 },
+    { 7, 6, 6, 6, 6, 6, 7, 7 },
+    { 0, 7, 6, 6, 6, 7, 7, 0 },
+    { 0, 0, 7, 7, 7, 7, 0, 0 }
+};
 
 static bool                s_active       = false;
 static bool                s_game_over    = false;
@@ -42,9 +111,11 @@ static uint8_t             s_head_idx     = 0U;
 static uint8_t             s_tail_idx     = 0U;
 static uint8_t             s_len          = 0U;
 static SnakeDir_t          s_dir          = SNAKE_DIR_RIGHT;
-static int8_t              s_queued_turn  = 0;   /* -1 = left, +1 = right, 0 = none */
+static int8_t              s_turn_queue[SNAKE_TURN_QUEUE_CAP];
+static uint8_t             s_turn_q_len   = 0U;
 static uint8_t             s_food_pos     = 0U;
 static uint16_t            s_score        = 0U;
+static uint8_t             s_tick_phase   = 0U;
 static int8_t              s_last_rank    = -1;
 static uint32_t            s_last_step_ms = 0U;
 static uint32_t            s_rng_state    = 0x13579BDFUL;
@@ -60,6 +131,30 @@ static uint32_t snake_rand_next(void)
     x ^= x << 5;
     s_rng_state = x ? x : 0xA5A55A5AUL;
     return s_rng_state;
+}
+
+static void snake_enqueue_turn(int8_t turn_dir)
+{
+    if (s_turn_q_len < SNAKE_TURN_QUEUE_CAP) {
+        s_turn_queue[s_turn_q_len++] = turn_dir;
+    } else {
+        /* Overwrite oldest safely if player queues >2 turns within one step */
+        s_turn_queue[0] = s_turn_queue[1];
+        s_turn_queue[1] = turn_dir;
+    }
+}
+
+static int8_t snake_dequeue_turn(void)
+{
+    if (s_turn_q_len == 0U) {
+        return 0;
+    }
+    int8_t t = s_turn_queue[0];
+    if (s_turn_q_len > 1U) {
+        s_turn_queue[0] = s_turn_queue[1];
+    }
+    s_turn_q_len--;
+    return t;
 }
 
 SnakeDir_t Snake_ApplyRelativeTurn(SnakeDir_t cur, int8_t turn_dir)
@@ -166,12 +261,92 @@ static bool snake_occupies(uint8_t pos)
     return false;
 }
 
-static void snake_draw_cell(uint8_t pos, uint16_t color, uint8_t inset)
+/* ============================================================================
+ * Fast Single-Window SPI1 8x8 Cell Blitter (Zero Full-Screen Flicker)
+ * ============================================================================ */
+
+static void snake_spi1_tx_pixel(uint16_t color)
 {
-    uint8_t px = (uint8_t)(SNAKE_FIELD_X + SNAKE_X(pos) * SNAKE_CELL_PX + inset);
-    uint8_t py = (uint8_t)(SNAKE_FIELD_Y + SNAKE_Y(pos) * SNAKE_CELL_PX + inset);
-    uint8_t sz = (uint8_t)(SNAKE_CELL_PX - (inset * 2U));
-    LCD_FillRect(px, py, sz, sz, color);
+    uint8_t hi = (uint8_t)(color >> 8);
+    uint8_t lo = (uint8_t)(color & 0xFFU);
+
+    while (SPI_I2S_GetStatus(NV3029_SPI, SPI_I2S_TE_FLAG) == RESET) {}
+    SPI_I2S_TransmitData(NV3029_SPI, hi);
+    while (SPI_I2S_GetStatus(NV3029_SPI, SPI_I2S_TE_FLAG) == RESET) {}
+    SPI_I2S_TransmitData(NV3029_SPI, lo);
+}
+
+static void snake_spi1_wait_done(void)
+{
+    while (SPI_I2S_GetStatus(NV3029_SPI, SPI_I2S_TE_FLAG) == RESET) {}
+    while (SPI_I2S_GetStatus(NV3029_SPI, SPI_I2S_BUSY_FLAG) == SET) {}
+}
+
+/**
+ * @brief Blit an 8x8 palette-indexed sprite into one grid cell in a single
+ *        LCD_SetWindow + 64-pixel SPI1 burst, rotating a RIGHT-facing template
+ *        into any SnakeDir_t orientation on the fly.
+ */
+static void snake_blit_sprite(uint8_t pos, const uint8_t spr[8][8],
+                              SnakeDir_t dir, bool hide_tongue_tip)
+{
+    uint8_t px = (uint8_t)(SNAKE_FIELD_X + SNAKE_X(pos) * SNAKE_CELL_PX);
+    uint8_t py = (uint8_t)(SNAKE_FIELD_Y + SNAKE_Y(pos) * SNAKE_CELL_PX);
+
+    spi1_config(false);
+    LCD_cs_low();
+    LCD_SetWindow(px, py, (uint8_t)(px + 7U), (uint8_t)(py + 7U));
+    LCD_dc_data();
+
+    for (uint8_t r = 0U; r < 8U; r++) {
+        for (uint8_t c = 0U; c < 8U; c++) {
+            uint8_t sr, sc;
+            switch (dir) {
+            case SNAKE_DIR_RIGHT: sr = r;                  sc = c;                  break;
+            case SNAKE_DIR_DOWN:  sr = (uint8_t)(7U - c);  sc = r;                  break;
+            case SNAKE_DIR_LEFT:  sr = r;                  sc = (uint8_t)(7U - c);  break;
+            case SNAKE_DIR_UP:
+            default:              sr = c;                  sc = (uint8_t)(7U - r);  break;
+            }
+            uint8_t idx = spr[sr][sc];
+            if (hide_tongue_tip && (sr == 3U) && (sc == 7U)) {
+                idx = 0U; /* Subtle 1 px <-> 2 px tongue flicker */
+            }
+            snake_spi1_tx_pixel(k_snake_palette[idx]);
+        }
+    }
+
+    snake_spi1_wait_done();
+    LCD_cs_high();
+}
+
+static void snake_erase_cell(uint8_t pos)
+{
+    uint8_t px = (uint8_t)(SNAKE_FIELD_X + SNAKE_X(pos) * SNAKE_CELL_PX);
+    uint8_t py = (uint8_t)(SNAKE_FIELD_Y + SNAKE_Y(pos) * SNAKE_CELL_PX);
+    LCD_FillRect(px, py, SNAKE_CELL_PX, SNAKE_CELL_PX, COLOR_BLACK);
+}
+
+static SnakeDir_t snake_dir_between(uint8_t from_pos, uint8_t to_pos)
+{
+    int8_t dx = (int8_t)SNAKE_X(to_pos) - (int8_t)SNAKE_X(from_pos);
+    int8_t dy = (int8_t)SNAKE_Y(to_pos) - (int8_t)SNAKE_Y(from_pos);
+    if (dx > 0) return SNAKE_DIR_RIGHT;
+    if (dx < 0) return SNAKE_DIR_LEFT;
+    if (dy > 0) return SNAKE_DIR_DOWN;
+    return SNAKE_DIR_UP;
+}
+
+static void snake_draw_tail_cell(void)
+{
+    if (s_len < 2U) {
+        return;
+    }
+    const uint8_t *ring = snake_ring();
+    uint8_t tail_pos = ring[s_tail_idx];
+    uint8_t next_pos = ring[(uint8_t)((s_tail_idx + 1U) & SNAKE_RING_MASK)];
+    SnakeDir_t tdir  = snake_dir_between(tail_pos, next_pos);
+    snake_blit_sprite(tail_pos, k_spr_tail_r, tdir, false);
 }
 
 static void snake_draw_header(void)
@@ -198,7 +373,7 @@ static void snake_spawn_food(void)
         uint8_t  pos  = SNAKE_PACK(fx, fy);
         if (!snake_occupies(pos)) {
             s_food_pos = pos;
-            snake_draw_cell(pos, COLOR_RED, 1U);
+            snake_blit_sprite(pos, k_spr_apple, SNAKE_DIR_RIGHT, false);
             return;
         }
     }
@@ -211,7 +386,8 @@ static void snake_start_round(void)
     s_score       = 0U;
     s_last_rank   = -1;
     s_dir         = SNAKE_DIR_RIGHT;
-    s_queued_turn = 0;
+    s_turn_q_len  = 0U;
+    s_tick_phase  = 0U;
     s_tail_idx    = 0U;
     s_len         = 3U;
 
@@ -225,16 +401,16 @@ static void snake_start_round(void)
     LCD_fill_screen(COLOR_BLACK);
     snake_draw_header();
 
-    /* 2 px cyan/darkcyan arena wall border */
+    /* 2 px darkcyan arena wall border */
     LCD_FillRect(SNAKE_WALL_X, SNAKE_WALL_Y, SNAKE_WALL_W, 2U, COLOR_DARKCYAN);
     LCD_FillRect(SNAKE_WALL_X, (uint8_t)(SNAKE_WALL_Y + SNAKE_WALL_H - 2U), SNAKE_WALL_W, 2U, COLOR_DARKCYAN);
     LCD_FillRect(SNAKE_WALL_X, SNAKE_WALL_Y, 2U, SNAKE_WALL_H, COLOR_DARKCYAN);
     LCD_FillRect((uint8_t)(SNAKE_WALL_X + SNAKE_WALL_W - 2U), SNAKE_WALL_Y, 2U, SNAKE_WALL_H, COLOR_DARKCYAN);
 
-    /* Initial 3-segment snake */
-    snake_draw_cell(ring[0], COLOR_DARKGREEN, 1U);
-    snake_draw_cell(ring[1], COLOR_GREEN, 1U);
-    snake_draw_cell(ring[2], COLOR_GREENYELLOW, 0U);
+    /* Initial 3-segment snake: tapered tail + scaly body + directional head */
+    snake_draw_tail_cell();
+    snake_blit_sprite(ring[1], k_spr_body, SNAKE_DIR_RIGHT, false);
+    snake_blit_sprite(ring[2], k_spr_head_r, s_dir, false);
     snake_spawn_food();
 
     /* Footer hint */
@@ -254,7 +430,8 @@ static void snake_show_game_over(void)
         snake_hiscores_save();
     }
 
-    s_game_over = true;
+    s_game_over  = true;
+    s_turn_q_len = 0U;
     LCD_fill_screen(COLOR_BLACK);
 
     LCD_FillRect(0U, 0U, NV3029_WIDTH, 18U, COLOR_MAROON);
@@ -294,7 +471,8 @@ void Snake_Enter(void)
     }
     s_active = true;
     snake_hiscores_load();
-    Button_SetMultiClickWindow(SNAKE_CLICK_WINDOW_MS);
+    Button_SetMultiClickMax(2U);
+    Button_SetMultiClickWindow(SNAKE_MULTICLICK_WINDOW_MS);
     snake_start_round();
     SleepWake_ResetTimer();
 }
@@ -304,9 +482,11 @@ void Snake_Exit(void)
     if (!s_active) {
         return;
     }
-    s_active    = false;
-    s_game_over = false;
-    Button_SetMultiClickWindow(0U); /* Restore default BUTTON_MULTICLICK_WINDOW_MS */
+    s_active     = false;
+    s_game_over  = false;
+    s_turn_q_len = 0U;
+    Button_SetMultiClickMax(BUTTON_MULTICLICK_MAX);
+    Button_SetMultiClickWindow(BUTTON_MULTICLICK_WINDOW_MS);
     LCD_fill_screen(COLOR_BLACK);
     SleepWake_ResetTimer();
 }
@@ -328,13 +508,13 @@ void Snake_TurnLeft(void)
         snake_start_round();
         return;
     }
-    s_queued_turn = -1;
+    snake_enqueue_turn(-1);
 }
 
 void Snake_TurnRight(void)
 {
     if (!s_active || s_game_over) return;
-    s_queued_turn = +1;
+    snake_enqueue_turn(+1);
 }
 
 void Snake_Update(void)
@@ -344,7 +524,7 @@ void Snake_Update(void)
     }
 
     uint32_t step_ms = SNAKE_BASE_STEP_MS;
-    uint32_t reduce  = (uint32_t)s_score * 5UL;
+    uint32_t reduce  = (uint32_t)s_score * (uint32_t)SNAKE_SPEEDUP_PER_FOOD_MS;
     if (reduce >= (SNAKE_BASE_STEP_MS - SNAKE_MIN_STEP_MS)) {
         step_ms = SNAKE_MIN_STEP_MS;
     } else {
@@ -356,10 +536,12 @@ void Snake_Update(void)
         return;
     }
     s_last_step_ms = now;
+    s_tick_phase++;
 
-    if (s_queued_turn != 0) {
-        s_dir         = Snake_ApplyRelativeTurn(s_dir, s_queued_turn);
-        s_queued_turn = 0;
+    /* Pop at most ONE queued turn per movement tick (enables crisp 1-cell U-turns) */
+    int8_t turn = snake_dequeue_turn();
+    if (turn != 0) {
+        s_dir = Snake_ApplyRelativeTurn(s_dir, turn);
     }
 
     uint8_t *ring = snake_ring();
@@ -395,18 +577,24 @@ void Snake_Update(void)
         return;
     }
 
-    /* Incremental TFT redraw: erase old tail (if moved), dim old head, draw new head */
-    if (!ate_food) {
-        snake_draw_cell(old_tail, COLOR_BLACK, 0U);
-    }
-    snake_draw_cell(head, COLOR_GREEN, 1U);
-
+    /* Push new head into ring buffer */
     s_head_idx       = (uint8_t)((s_head_idx + 1U) & SNAKE_RING_MASK);
     ring[s_head_idx] = next_pos;
     if (s_len < 240U) {
         s_len++;
     }
-    snake_draw_cell(next_pos, COLOR_GREENYELLOW, 0U);
+
+    /* Incremental cell-only sprite redraw (3-4 cells total, zero flicker):
+     *   1. Erase vacated tail cell (if not growing)
+     *   2. Redraw new tail cell as a tapered directional tail tip
+     *   3. Convert previous head cell into a scaly body segment
+     *   4. Draw new directional head with eyes & flickering red tongue */
+    if (!ate_food) {
+        snake_erase_cell(old_tail);
+        snake_draw_tail_cell();
+    }
+    snake_blit_sprite(head, k_spr_body, SNAKE_DIR_RIGHT, false);
+    snake_blit_sprite(next_pos, k_spr_head_r, s_dir, ((s_tick_phase & 1U) != 0U));
 
     if (ate_food) {
         s_score++;
@@ -415,12 +603,8 @@ void Snake_Update(void)
     }
 }
 
-uint16_t Snake_GetScore(void)
-{
-    return s_score;
-}
-
-uint16_t Snake_GetBestScore(void)
-{
-    return s_hiscores.entries[0].score;
-}
+uint16_t   Snake_GetScore(void)        { return s_score; }
+uint16_t   Snake_GetBestScore(void)    { return s_hiscores.entries[0].score; }
+uint8_t    Snake_GetTurnQueueLen(void) { return s_turn_q_len; }
+SnakeDir_t Snake_GetDir(void)          { return s_dir; }
+uint8_t    Snake_GetHeadPos(void)      { return snake_ring()[s_head_idx]; }

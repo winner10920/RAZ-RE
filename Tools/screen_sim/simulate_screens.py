@@ -455,6 +455,8 @@ class RazScreenSimulator:
         lib.HomeScreen_Enter.argtypes = []
         lib.HomeScreen_Exit.argtypes = []
         lib.HomeScreen_Next.argtypes = []
+        lib.HomeScreen_Prev.argtypes = []
+        lib.HomeScreen_GetSelected.restype = ctypes.c_uint8
         lib.HomeScreen_SetSelected.argtypes = [ctypes.c_uint8]
         lib.HomeScreen_Update.argtypes = [ctypes.c_bool]
 
@@ -464,6 +466,9 @@ class RazScreenSimulator:
         lib.Snake_TurnRight.argtypes = []
         lib.Snake_Update.argtypes = []
         lib.Snake_IsGameOver.restype = ctypes.c_bool
+        lib.Snake_GetTurnQueueLen.restype = ctypes.c_uint8
+        lib.Snake_GetDir.restype = ctypes.c_uint8
+        lib.Snake_GetHeadPos.restype = ctypes.c_uint8
 
         lib.Gallery_Enter.argtypes = []
         lib.Gallery_Exit.argtypes = []
@@ -568,16 +573,17 @@ class RazScreenSimulator:
         self.lib.Snake_Enter()
 
         if not game_over:
-            # Advance a few steps with a turn so snake looks lively in mid-play
-            self.lib.sim_advance_ticks(300)
+            # Advance several steps with turns to showcase directional head, scaly body,
+            # tapered tail tip, and red apple with stem/leaf/highlight
+            self.lib.sim_advance_ticks(370)
             self.lib.Snake_Update()
             self.lib.Snake_TurnLeft()
-            self.lib.sim_advance_ticks(300)
+            self.lib.sim_advance_ticks(370)
             self.lib.Snake_Update()
-            self.lib.sim_advance_ticks(300)
+            self.lib.sim_advance_ticks(370)
             self.lib.Snake_Update()
             self.lib.Snake_TurnRight()
-            self.lib.sim_advance_ticks(300)
+            self.lib.sim_advance_ticks(370)
             self.lib.Snake_Update()
             return self.framebuffer_image()
 
@@ -585,7 +591,7 @@ class RazScreenSimulator:
         for _ in range(25):
             if self.lib.Snake_IsGameOver():
                 break
-            self.lib.sim_advance_ticks(300)
+            self.lib.sim_advance_ticks(370)
             self.lib.Snake_Update()
         return self.framebuffer_image()
 
@@ -1057,7 +1063,7 @@ def generate_mode_images(
 
     dispatch = {
         "home": lambda: sim.render_home(selected_app=2, wallpaper=True),
-        "home_dark": lambda: sim.render_home(selected_app=7, wallpaper=False, charging=True, hold_ms=1100),
+        "home_dark": lambda: sim.render_home(selected_app=7, wallpaper=False, charging=True, hold_ms=730),
         "dashboard": lambda: sim.render_dashboard(),
         "dashboard_charging": lambda: sim.render_dashboard_charging(),
         "low_batt": lambda: sim.render_low_batt(),

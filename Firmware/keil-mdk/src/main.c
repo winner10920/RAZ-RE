@@ -81,6 +81,8 @@ static void app_exit_all(void)
     if (Gallery_IsActive())    Gallery_Exit();
     if (HomeScreen_IsActive()) HomeScreen_Exit();
     s_diag_active = false;
+    Button_SetMultiClickMax(BUTTON_MULTICLICK_MAX);
+    Button_SetMultiClickWindow(BUTTON_MULTICLICK_WINDOW_MS);
 }
 
 static void apply_sleep_policy(bool low_batt_mode)
@@ -592,6 +594,8 @@ void mainScreen(void)
             } else if (HomeScreen_IsActive()) {
                 if (clicks == 1U) {
                     HomeScreen_Next();
+                } else if (clicks == 2U) {
+                    HomeScreen_Prev();
                 }
             } else if (Snake_IsActive()) {
                 if (clicks == 1U) {

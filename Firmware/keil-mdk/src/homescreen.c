@@ -331,7 +331,7 @@ static void draw_footer(void)
 {
     LCD_FillRect(0U, HOME_FOOTER_Y, NV3029_WIDTH, HOME_FOOTER_H, HOME_BAR_BG);
     LCD_FillRect(0U, HOME_FOOTER_Y, NV3029_WIDTH, 1U, HOME_BAR_LINE);
-    LCD_draw_string(10U, (uint16_t)(HOME_FOOTER_Y + 5U), "1x:Next  1.5s:Open",
+    LCD_draw_string(13U, (uint16_t)(HOME_FOOTER_Y + 5U), "1:Nxt 2:Prv 1s:Go",
                     COLOR_LIGHTGREY, HOME_BAR_BG, 1U);
     s_last_hold_px = 0U;
 }
@@ -438,6 +438,10 @@ void HomeScreen_Enter(void)
     s_last_flags     = 0xFFU;
     s_last_hold_px   = 0U;
 
+    /* Snappy Home Screen controls: instant 2x Prev, crisp 250 ms 1x Next */
+    Button_SetMultiClickMax(2U);
+    Button_SetMultiClickWindow(HOME_MULTICLICK_WINDOW_MS);
+
     uint32_t bg_addr = 0UL;
     if (home_find_wallpaper_addr(&bg_addr)) {
         LCD_StreamFromFlash(0U, 0U, NV3029_WIDTH, NV3029_HEIGHT, bg_addr);
@@ -459,6 +463,8 @@ void HomeScreen_Exit(void)
         return;
     }
     s_active = false;
+    Button_SetMultiClickMax(BUTTON_MULTICLICK_MAX);
+    Button_SetMultiClickWindow(BUTTON_MULTICLICK_WINDOW_MS);
 }
 
 bool HomeScreen_IsActive(void)
@@ -473,6 +479,19 @@ void HomeScreen_Next(void)
     }
     uint8_t prev = (uint8_t)s_selected;
     s_selected   = (HomeAppId_t)((prev + 1U) % HOME_APP_COUNT);
+    /* Incremental redraw ONLY: previous tile, new tile, and title pill */
+    draw_app_tile(prev, false);
+    draw_app_tile((uint8_t)s_selected, true);
+    draw_title_pill(s_selected);
+}
+
+void HomeScreen_Prev(void)
+{
+    if (!s_active) {
+        return;
+    }
+    uint8_t prev = (uint8_t)s_selected;
+    s_selected   = (HomeAppId_t)((prev + HOME_APP_COUNT - 1U) % HOME_APP_COUNT);
     /* Incremental redraw ONLY: previous tile, new tile, and title pill */
     draw_app_tile(prev, false);
     draw_app_tile((uint8_t)s_selected, true);

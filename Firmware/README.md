@@ -33,8 +33,9 @@ Custom bare-metal C firmware for repurposing the **`XD0011` / `XD0011V5`** dispo
 <sub><em>All UI screenshots are rendered directly from the C firmware source using <a href="../Tools/screen_sim/README.md"><code>Tools/screen_sim/simulate_screens.py</code></a>.</em></sub>
 
 * **Phone-Style Home Screen Launcher (`homescreen.c`)**
-  * Default boot and wake screen featuring a solid dark top status bar (`SWD`/`2W`/`1W`/`A13`/`A14` link badge + `AU` MIC-auto badge, RTC `HH:MM`, color-coded battery `%` + mini battery/charging icon refreshed at ~1 Hz), selected-app title pill, 2×4 monochrome-bitmap icon grid (**DIAG, GAL, FFT, OSC, TDR, UART, SET, SNK**), and bottom navigation bar (`1x:Next  1.5s:Open`) with a live 2 px `1.5 s` hold-progress bar.
-  * Supports SPI Flash wallpaper (`HOME BG` = `ON` default: streams first full-screen `GRAZ` TOC slot or stock background `0x000008`/`0x000000`, falling back cleanly to dark background if Flash is absent/erased) with incremental selection redraws (only old tile, new tile, and title pill redraw on `1x` click).
+  * Default boot and wake screen featuring a solid dark top status bar (`SWD`/`2W`/`1W`/`A13`/`A14` link badge + `AU` MIC-auto badge, RTC `HH:MM`, color-coded battery `%` + mini battery/charging icon refreshed at ~1 Hz), selected-app title pill, 2×4 monochrome-bitmap icon grid (**DIAG, GAL, FFT, OSC, TDR, UART, SET, SNK**), and bottom navigation bar (`1:Nxt 2:Prv 1s:Go`) with a live 2 px `1.0 s` hold-progress bar.
+  * Configures `Button_SetMultiClickMax(2)` + a `250 ms` multi-click window while active so `2x` Previous fires instantaneously on the second release and `1x` Next feels snappy (restoring full `10x` / `500 ms` defaults on exit).
+  * Supports SPI Flash wallpaper (`HOME BG` = `ON` default: streams first full-screen `GRAZ` TOC slot or stock background `0x000008`/`0x000000`, falling back cleanly to dark background if Flash is absent/erased) with incremental selection redraws (only old tile, new tile, and title pill redraw on `1x`/`2x` click).
 * **Single-Channel Digital Storage Oscilloscope ([SCOPE_README.md](SCOPE_README.md), `oscilloscope.c`)**
   * Standalone triggered waveform viewer reusing the shared 1 KB `buffer[]` (`+11 B` static SRAM) with `TIM1`-paced exact integer divisors of 48 MHz across **8 calibrated timebases (`80 µs/div`–`16 ms/div`, up to `400 kSPS`)**, auto-midpoint rising/falling trigger (`TRG`/`AUTO`/`HOLD`), live `Vpp` (with automatic `2×` scaling on `PA1`/`PA2`/`PB2` dividers) & sub-sample frequency readouts, and runtime `2x` pin cycling (`PA0`–`PB2`). Launched from Home Screen (`OSC`); `3x` exits back to Home Screen. Host-verified via `Tools/flash_tools/test_scope_math.py`.
 * **Q15 Fixed-Point FFT Spectrum Analyzer ([FFT_README.md](FFT_README.md), `fft_analyzer.c`)**
@@ -44,7 +45,9 @@ Custom bare-metal C firmware for repurposing the **`XD0011` / `XD0011V5`** dispo
   * Standalone cable fault locator reusing the shared 1 KB `buffer[]` (`trace[128]` + `baseline[128]`) with zero-jitter hardware `TIM1_CH3` (`PB8`/`TV2`) pulse launch + `TIM1_CH1` → `ADC_EXT_TRIGCONV_T1_CC1` triggering at exact `20.83 ns` (48 MHz) ETS steps (`13.3%` safety-capped duty cycle) plus selectable **`FAST` (`PA4` → `PA0`)** push-pull mode.
   * Features **instant button-interruptible sweeps** (polls `Button_Update()` every bin and immediately aborts & cuts pulses on input), a live **2 px cyan horizontal scan-progress bar + pulsing header spinner**, 4 distance/time ranges (`115 m`–`989 m` @ `VF=0.66`), 4 Velocity Factor presets (`0.66`/`0.70`/`0.78`/`0.85`), long-press `ZERO` calibration, and integer `OPEN`/`SHRT`/`MTCH` fault localization in meters & feet. Launched from Home Screen (`TDR`); `3x` exits back to Home Screen. Host-verified via `Tools/flash_tools/test_tdr_math.py`.
 * **Snake Game & Persistent High Scores (`snake.c`)**
-  * Classic `15×16` (`8×8` px cells) Snake game reusing `buffer[0..255]` for the snake ring buffer (`1x` turn Left, `2x` turn Right with a snappy 210 ms click window, `3 s` hold exits to Home Screen). Persists **Top-5 high scores with abbreviated RTC date/time** (`MM/DD HH:MM`) in `0x3FF800` (`"SNK1"`) via sector read-modify-write so `SET1` at `0x3FF000` is preserved.
+  * Classic `15×16` (`8×8` px cells) Snake game reusing `buffer[0..255]` for the snake ring buffer with **single-burst 8×8 pixel-art sprites** (directional 4-way head with eyes & flickering red tongue, rounded scaly body segments, tapered directional tail tip, and red apple with stem, leaf & highlight).
+  * Uses `Button_SetMultiClickMax(2)` + `180 ms` click window (so `2x` Right fires instantaneously with zero timeout wait) plus a **2-deep FIFO turn queue** (pops at most 1 turn per movement tick) for effortless back-to-back 1-cell U-turns (`L+L`, `R+R`) and zigzags (`L+R`) without accidental 180° self-collisions, paired with a balanced `350 ms → 215 ms/step` pace (`-6 ms`/apple) and `3 s` hold exit to Home Screen.
+  * Persists **Top-5 high scores with abbreviated RTC date/time** (`MM/DD HH:MM`) in `0x3FF800` (`"SNK1"`) via sector read-modify-write so `SET1` at `0x3FF000` is preserved.
 * **Display, DMA Streaming & Gallery Mode (`nv3029.c`, `dma.c`, `gallery.c`)**
   * Fast polled 8-bit `SPI1` text rendering (`5×8` font) and non-overlapped **1 KB (`BUFFER_SIZE = 1024`)** chunked DMA streaming (`SPI2` Flash → SRAM → `SPI1` LCD).
   * SPI Flash **Gallery Mode** reads a custom Table of Contents (`GRAZ` TOC at `0x3FE000`) built by **RAZ Studio** or **SLM Optics Lab**, or falls back to stock 4 MB backgrounds and 42-frame animations.
@@ -63,7 +66,7 @@ Custom bare-metal C firmware for repurposing the **`XD0011` / `XD0011V5`** dispo
   * Uses N32G031 StdPeriph `ADC` (`0x40020800`) with hardware self-calibration, 239.5-cycle sampling, 2 channel-switch settling discards, and an **18-sample trimmed mean** (drops min/max, averages 16 samples across >10 cycles of the 20 kHz backlight PWM).
   * Measures `VDD` and `VBAT` ratiometrically against the internal `1.20 V` `VREFINT`, plus `PA0`, `TV1`/`TV2` sense taps, and internal die temperature.
 * **Button Engine (`button.c`)**
-  * Polled **`TIM6`** (1 ms timebase, no IRQ) + `EXTI7` (`PA7`) for debounced press duration, short/long/very-long holds, and multi-click sequences (1–10 clicks) with zero `LPTIM`/`TIM1`/`TIM8` conflicts.
+  * Polled **`TIM6`** (1 ms timebase, no IRQ) + `EXTI7` (`PA7`) for debounced (`20 ms`) press duration, short/long/very-long holds, and multi-click sequences (1–10 clicks) with runtime `Button_SetMultiClickWindow()` and `Button_SetMultiClickMax()` (instant finalization on click #N for zero-latency `2x` taps in Home Screen & Snake) and zero `LPTIM`/`TIM1`/`TIM8` conflicts.
 * **Independent Dual-MOSFET PWM (`mosfet_pwm.c`)**
   * `PA5` (`TIM8_CH1`, `AF3`) and `PB8` (`TIM1_CH3`, `AF5`) run at independent frequencies (`10 Hz–100 kHz`) and glitch-free `0–100%` duty cycles.
 * **Multi-Mode Serial Terminal & `!` RPC Engine (`serial_rpc.c`)**
@@ -111,7 +114,7 @@ main()
             └─ If !BOOT pending ──► Launch SerialBoot_Run(baud) (SPI-staged updater, 60 s timeout)
    3. Handle button input:
         ├─ 7 s hold on PA7 (ANY screen) ──► Jump to USART1 Terminal (release ignored; 1x click exits back to SWD/Diagnostics)
-        ├─ Home Screen:  1x Next app, 1.5 s hold Open selected app (DIAG, GAL, FFT, OSC, TDR, UART, SET, SNK)
+        ├─ Home Screen:  1x Next app, 2x Prev app (instant), 1.0 s hold Open selected app (DIAG, GAL, FFT, OSC, TDR, UART, SET, SNK)
         ├─ Diagnostics:  5x Return to Home Screen, 10x Open Settings
         ├─ Oscilloscope: 1x Timebase, 2x Pin (PA0..PB2), 3x Exit to Home, 4x Edge (^/v), Long -> HOLD
         ├─ FFT Analyzer: 1x Span (1k–200k), 2x Input Pin (PA0..PB2) / PGA Gain, 3x Exit to Home
@@ -205,7 +208,8 @@ All on-device navigation uses the single tactile button (`PA7`).
 | **Any Screen / App** | **Hold 7 seconds (`>= 7 s`)** | Global shortcut: cleanly exits active app, shuts off MOSFETs, and jumps to **UART Mode** (release is ignored; toggles back to SWD/Diagnostics if already in UART) |
 | **UART Mode** | **1 short click (`1x`)** | Cleanly exits UART (`SerialRPC_ReleaseToSWD()`) back to **SWD / Diagnostics Mode** |
 | **Home Screen** *(default boot)* | **1 short click (`1x`)** | Advance app highlight (`DIAG` → `GAL` → `FFT` → `OSC` → `TDR` → `UART` → `SET` → `SNK` wrap) |
-| **Home Screen** | **Hold 1.5 seconds (`>= 1.5 s`)** | Launch highlighted app immediately (live bottom progress bar; release is consumed) |
+| **Home Screen** | **2 short clicks (`2x`)** | Step backward to previous app (wraps; fires immediately via `max=2`) |
+| **Home Screen** | **Hold 1.0 second (`>= 1.0 s`)** | Launch highlighted app immediately (live bottom progress bar; release is consumed) |
 | **Diagnostics** | **5 fast clicks (`5x`)** | Return to **Home Screen** |
 | **Diagnostics** | **10 fast clicks (`10x`)** | Jump straight to **Settings Page 1** |
 | **Oscilloscope** | **1 / 2 / 3 / 4 clicks, Long** | `1x` Timebase (`80us`–`16ms`), `2x` Pin (`PA0`–`PB2`), `3x` Exit to Home, `4x` Trigger edge (`^`/`v`), `Long` Freeze (`HOLD`) |
@@ -213,7 +217,7 @@ All on-device navigation uses the single tactile button (`PA7`).
 | **TDR Mode** | **1 / 2 / 3 / 4 clicks, Long** | `1x` Distance Range (`2x`..`4t/px`), `2x` Velocity Factor (`0.66`–`0.85`), `3x` Exit to Home, `4x` Mode (`COIL` ↔ `PA4`), `Long` `ZERO` Cal |
 | **Gallery Mode** | **1 / 2 / 3 clicks, Long** | `1x` Next, `2x` Pause/Resume, `3x` Prev, `Long` Exit to Home |
 | **Settings (Page 1 & 2)** | **Long / 1x / 2x / 3x / 10x** | `Long` Next row, `1x` +/ON/Select (`PAGE 2 >`, `< PAGE 1`, `SAVE&EXIT`), `2x` -/OFF (or discard & exit), `3x`/VLong Save & Exit to Home, `10x` Serial Flash Mode |
-| **Snake Game** | **1x / 2x / Hold 3 seconds** | `1x` Turn Left 90° CCW (or Play Again on Game Over), `2x` Turn Right 90° CW (210 ms click window), **Hold 3 s** Exit cleanly to Home |
+| **Snake Game** | **1x / 2x / Hold 3 seconds** | `1x` Turn Left 90° CCW (or Play Again on Game Over), `2x` Turn Right 90° CW (instant via `max=2` + `180 ms` window + 2-deep FIFO queue), **Hold 3 s** Exit cleanly to Home |
 
 **Unified Sleep Policy:** **`MAIN SLP`** (including `∞` Never) applies to the **Home Screen** and **all apps** (Diagnostics, Oscilloscope, FFT, TDR, Settings, Snake), **except** **Gallery** (uses **`GAL SLP`**) and **UART / Serial** (uses **`SER SLP`**). Tier 1 (`≤ 5%` → `3 s` timeout, `10%` backlight) and Tier 2 (`< 3.10 V` → cutoff + `STOP`) protections remain active across all screens.
 
@@ -260,8 +264,8 @@ All on-device navigation uses the single tactile button (`PA7`).
 | :---: | :---: |
 | <img src="images/sim/screen_snake.png" alt="Snake Gameplay Simulation" width="210" /> | <img src="images/sim/screen_snake_gameover.png" alt="Snake Game Over and Top 5 High Scores" width="210" /> |
 
-* **`15 × 16` Playfield (`8 × 8` px cells):** Reuses `nv3029.c`'s `buffer[0..255]` for the snake ring buffer with incremental cell-only TFT redraws.
-* **Controls:** **`1x`** turns Left 90° CCW, **`2x`** turns Right 90° CW (using a tightened `210 ms` multi-click window restored on exit), and **Hold `3 s`** exits cleanly back to the Home Screen. On Game Over, `1x` starts a new round.
+* **`15 × 16` Playfield (`8 × 8` px cells) & Custom Sprites:** Reuses `nv3029.c`'s `buffer[0..255]` for the snake ring buffer and renders incremental cell-only updates (3–4 cells/tick) via a compact single-burst SPI1 sprite blitter: **directional 4-way head** (bright green with dark outline, two eyes, flickering red tongue), **rounded scaly body**, **tapered directional tail tip**, and a **red apple** (dimpled silhouette, specular highlight, brown stem, green leaf).
+* **Controls & Turn Queue:** **`1x`** turns Left 90° CCW and **`2x`** turns Right 90° CW. Snake configures `Button_SetMultiClickMax(2)` and a `180 ms` click window so `2x` Right fires instantaneously on the second release while a **2-deep FIFO turn queue** pops at most 1 turn per movement tick (`350 ms` start → `215 ms` floor, `-6 ms`/apple) for crisp back-to-back 1-cell U-turns (`L+L` / `R+R`) and zigzags (`L+R`) with zero accidental 180° self-collisions. **Hold `3 s`** exits cleanly back to the Home Screen (restoring default button settings). On Game Over, `1x` starts a new round.
 * **Persistent Top-5 High Scores:** Stored at `0x3FF800` (`"SNK1"` magic) with abbreviated RTC date/time (`MM/DD HH:MM`, e.g., `1.  38 01/01 00:34`), preserved across both Settings saves and ESP32 Web `/settings` writes.
 
 ---
@@ -461,7 +465,7 @@ python3 Tools/screen_sim/test_simulator.py
 
 * **Toolchain:** CMSIS-Toolbox (`cbuild` / Arm Keil Studio for VS Code) with Arm Compiler 6 (`armclang`), `NSING::N32G031_DFP@1.0.5`, and MicroLIB ([ReFlasher.cproject.yml](keil-mdk/MDK-ARM/ReFlasher.cproject.yml)).
 * **Build Script:** Run `bash Firmware/build.sh` (or `./Firmware/build.sh`) from anywhere in the repo. Resolves paths via `BASH_SOURCE`, uses tools already on `PATH` or auto-detects `$HOME/.vcpkg/{artifacts,downloads/artifacts}/*`, and supports an explicit `VCPKG_ROOT` override. Outputs `elf`, `bin`, and `hex` to `Firmware/keil-mdk/MDK-ARM/out/ReFlasher/RAZ/` and automatically audits `sram_spi_to_flash_copier` (`344 B / 512 B max`) via `Tools/flash_tools/verify_sram_copier.py`.
-* **Verified Memory Footprint (`optimize: size` / `-Oz`):** **`54.18 KB / 64 KB`** Flash (`55,476 B`: `Code=50590, RO=4782, RW=104`, `9.82 KB` free) and **`5.51 KB / 8 KB`** SRAM (`5,640 B`: `RW=104, ZI=5536`, incl. 3 KB stack; max stack depth **`1,240 B`**).
+* **Verified Memory Footprint (`optimize: size` / `-Oz`):** **`55.04 KB / 64 KB`** Flash (`56,360 B`: `Code=51218, RO=5038, RW=104`, `8.96 KB` free) and **`5.51 KB / 8 KB`** SRAM (`5,640 B`: `RW=104, ZI=5536`, incl. 3 KB stack; max stack depth **`1,240 B`**).
 * **Flashing MCU Firmware (`0x08000000`):**
   * **Over USB-TTL Serial:** Trigger `SERIAL FLASH MODE` (10× clicks on Settings or `!BOOT`) and run `Tools/flash_tools/serial_flash.py`.
   * **Over Wi-Fi SWD:** Upload `ReFlasher.bin` via **`http://<esp-ip>:8080/`**, `Tools/flash_tools/myFlasherC6.py` (port `3336`), or OpenOCD/J-Link (port `3335`).

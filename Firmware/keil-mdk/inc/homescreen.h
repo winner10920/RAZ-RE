@@ -15,7 +15,8 @@
 extern "C" {
 #endif
 
-#define HOME_OPEN_HOLD_MS   1500U   /* 1.5 s hold launches selected app */
+#define HOME_OPEN_HOLD_MS           1000U   /* 1.0 s hold launches selected app */
+#define HOME_MULTICLICK_WINDOW_MS   250U    /* Crisp 1x Next / instant 2x Prev window */
 
 typedef enum {
     HOME_APP_DIAG     = 0U, /* 1. Diagnostics (live telemetry dashboard) */
@@ -34,6 +35,7 @@ void        HomeScreen_Exit(void);
 bool        HomeScreen_IsActive(void);
 
 void        HomeScreen_Next(void);
+void        HomeScreen_Prev(void);
 HomeAppId_t HomeScreen_GetSelected(void);
 void        HomeScreen_SetSelected(HomeAppId_t app);
 

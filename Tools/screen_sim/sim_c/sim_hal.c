@@ -765,10 +765,10 @@ void Button_Update(void)
             mainran = 0U;
         }
     } else if (s_main_sim_mode == 3) {
-        /* Home Screen mid-hold (1100ms / 1500ms) progress bar preview */
+        /* Home Screen mid-hold (730ms / 1000ms) progress bar preview */
         if (s_main_step_count == 1) {
             s_btn_pressed   = true;
-            s_btn_press_dur = 1100U;
+            s_btn_press_dur = 730U;
             sim_gpioa.PID  &= ~GPIO_PIN_7;
         } else {
             mainran = 0U;
@@ -785,6 +785,7 @@ void          Button_ClearPressedOnWakeup(void)     { s_btn_held_wake = false; }
 uint8_t       Button_GetMultiClickCount(void)       { return s_btn_clicks; }
 void          Button_ClearMultiClickCount(void)     { s_btn_clicks = 0U; }
 void          Button_SetMultiClickWindow(uint16_t w){ (void)w; }
+void          Button_SetMultiClickMax(uint8_t m)    { (void)m; }
 void          Button_IgnoreUntilRelease(void)       { s_btn_clicks = 0U; s_btn_last_action = BUTTON_STATE_NONE; }
 bool          Button_HasPendingInput(void)          { return s_btn_pressed || (s_btn_clicks > 0U) || (s_btn_last_action != BUTTON_STATE_NONE); }
 uint32_t      Button_GetTicks(void)                 { return s_ticks_ms; }

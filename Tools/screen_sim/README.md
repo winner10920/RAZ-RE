@@ -50,14 +50,14 @@ python3 Tools/screen_sim/simulate_screens.py --modes gallery gallery_boost \
 | Mode | Firmware Source | Description |
 | :--- | :--- | :--- |
 | `home` | `homescreen.c` | Phone-style Home Screen with top status bar, SPI Flash wallpaper, title pill, 2×4 app grid, and footer |
-| `home_dark` | `homescreen.c` | Home Screen with `HOME BG = OFF` dark background, charging indicator, and live `1.5 s` hold progress bar |
+| `home_dark` | `homescreen.c` | Home Screen with `HOME BG = OFF` dark background, charging indicator, and live `1.0 s` hold progress bar |
 | `dashboard` | `main.c` | Diagnostics live telemetry app (`BAT`, `VDD`, `PA0`, `TV1`/`TV2`, `TMP`, `LCD ID`, `BTN`, `SWD`, `ACT`, `CLK`, RTC, `MIC`, sleep countdown) |
 | `dashboard_charging` | `main.c` | Diagnostics screen while charging (green `CHRG` and green `--` countdown) |
 | `low_batt` | `main.c` | Tier 2 critical battery cutoff warning (`LOW BATT! / PLUG IN USB`) |
 | `uart_mode` | `main.c` | 7-second hold `UART MODE` transition banner |
 | `settings` | `settings.c` | Settings Page 1 (`SETTINGS 1/2`, custom `∞` glyph, `TV1 AUTO`, `PAGE 2 >`) |
 | `settings_p2` | `settings.c` | Settings Page 2 (`SETTINGS 2/2`, `HOME BG`, `PAD GPIO`, `< PAGE 1`, `SAVE&EXIT`) |
-| `snake` | `snake.c` | Active Snake gameplay (`15×16` grid, header `SC`/`HI`, wall border, snake + apple) |
+| `snake` | `snake.c` | Active Snake gameplay (`15×16` grid, header `SC`/`HI`, wall border, 8×8 directional head/scaly body/tapered tail + apple sprites) |
 | `snake_gameover` | `snake.c` | Snake Game Over screen with persistent Top-5 High Scores & abbreviated RTC date/time |
 | `scope` | `oscilloscope.c` | Triggered `1.00 kHz` sine waveform on `PA0` (`800us/div`, `TRG` badge, `Vpp`/`Freq`, graticule) |
 | `scope_hold` | `oscilloscope.c` | Frozen oscilloscope trace (`HOLD` yellow badge) |

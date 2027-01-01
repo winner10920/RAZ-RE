@@ -88,8 +88,8 @@ class TestRazScreenSimulator(unittest.TestCase):
         # Bottom footer bar (y=144..159) has lightgrey text
         self.assertTrue(np.any(fb[149:157, 10:118] == COLOR_LIGHTGREY))
 
-        # 2. Dark background mode + charging bolt + live 1.5s hold progress bar
-        self.sim.render_home(selected_app=7, wallpaper=False, charging=True, hold_ms=1100)
+        # 2. Dark background mode + charging bolt + live 1.0s hold progress bar
+        self.sim.render_home(selected_app=7, wallpaper=False, charging=True, hold_ms=730)
         fb_d = self.sim.framebuffer_rgb565()
         self.assertEqual(self.sim.lcd_oob_count(), 0)
         # Selected tile 7 (Snake: col 3, row 1 -> x=97..124, y=86..125) has yellow border
@@ -98,6 +98,11 @@ class TestRazScreenSimulator(unittest.TestCase):
         cyan_px = int(np.sum(fb_d[145, :] == COLOR_CYAN))
         self.assertGreater(cyan_px, 75)
         self.assertLess(cyan_px, 115)
+
+        # Verify HomeScreen_Prev() wraps backward (7 -> 6) with zero OOB
+        self.sim.lib.HomeScreen_Prev()
+        self.assertEqual(int(self.sim.lib.HomeScreen_GetSelected()), 6)
+        self.assertEqual(self.sim.lcd_oob_count(), 0)
 
     def test_dashboard_and_low_batt(self) -> None:
         # Critical low battery screen (< 3.10 V)
@@ -117,14 +122,21 @@ class TestRazScreenSimulator(unittest.TestCase):
         self.assertEqual(int(fb_p2[29, 127]), COLOR_BLUE)
         self.assertTrue(np.any(fb_p2[29:40, 74:104] == COLOR_GREEN))
 
-        # Snake gameplay screen: navy header, darkcyan border, green snake + red apple
+        # Snake gameplay screen: navy header, darkcyan border, 8x8 pixel-art snake & apple sprites
         self.sim.render_snake(game_over=False)
         fb_snk = self.sim.framebuffer_rgb565()
         self.assertEqual(self.sim.lcd_oob_count(), 0)
         self.assertEqual(int(fb_snk[0, 0]), COLOR_NAVY)
         self.assertEqual(int(fb_snk[14, 2]), COLOR_DARKCYAN)
-        self.assertTrue(np.any(fb_snk[16:144, 4:124] == COLOR_GREEN))
-        self.assertTrue(np.any(fb_snk[16:144, 4:124] == COLOR_RED))
+        field = fb_snk[16:144, 4:124]
+        # Snake sprite palette: dark outline (0x0360), vibrant green (0x0660), lime sheen (0x8FE4),
+        # crisp white eye sclera / apple highlight (0xFFFF), red apple/tongue (0xF800), brown stem (0x8280)
+        self.assertTrue(np.any(field == 0x0360), "Missing dark green snake outline")
+        self.assertTrue(np.any(field == 0x0660), "Missing vibrant green snake body/head")
+        self.assertTrue(np.any(field == 0x8FE4), "Missing lime highlight / apple leaf")
+        self.assertTrue(np.any(field == 0xFFFF), "Missing white eye sclera / apple highlight")
+        self.assertTrue(np.any(field == 0xF800), "Missing red apple body / snake tongue")
+        self.assertTrue(np.any(field == 0x8280), "Missing brown apple stem")
         self.assertTrue(np.all(fb_snk[147, :] == COLOR_DARKGREY))
 
         # Snake Game Over + Top-5 High Scores screen

@@ -271,7 +271,70 @@ def test_snake_logic_and_hiscores(sim: sim_mod.RazScreenSimulator) -> None:
     lib.Snake_FormatHiScoreRow(5, ctypes.byref(empty), buf, 32)
     row5 = buf.value.decode("ascii")
     assert row5 == "5. --- --/-- --:--", f"Unexpected empty row format: {row5!r}"
-    print("[PASS] Snake relative turns, Top-5 high-score sorting, and RTC date/time formatting")
+
+    # 4. 2-deep FIFO turn queue: crisp 1-cell U-turns & zigzags without 180-deg self-collision
+    lib.sim_reset_all()
+    lib.Snake_Enter()
+    assert lib.Snake_GetDir() == 1  # Starts facing RIGHT at (6, 8)
+    assert lib.Snake_GetHeadPos() == ((8 << 4) | 6)
+
+    # Queue back-to-back Left + Left BEFORE any tick -> 1-cell U-turn (UP then LEFT)
+    lib.Snake_TurnLeft()
+    lib.Snake_TurnLeft()
+    assert lib.Snake_GetTurnQueueLen() == 2
+
+    # Tick 1: pops first Left -> UP, head moves (6,8) -> (6,7), 1 turn still queued
+    lib.sim_advance_ticks(360)
+    lib.Snake_Update()
+    assert not lib.Snake_IsGameOver(), "Left+Left U-turn must not self-collide!"
+    assert lib.Snake_GetDir() == 0  # UP
+    assert lib.Snake_GetHeadPos() == ((7 << 4) | 6)
+    assert lib.Snake_GetTurnQueueLen() == 1
+
+    # Tick 2: pops second Left -> LEFT, head moves (6,7) -> (5,7), queue empty
+    lib.sim_advance_ticks(360)
+    lib.Snake_Update()
+    assert not lib.Snake_IsGameOver(), "Second leg of Left+Left U-turn must not self-collide!"
+    assert lib.Snake_GetDir() == 3  # LEFT
+    assert lib.Snake_GetHeadPos() == ((7 << 4) | 5)
+    assert lib.Snake_GetTurnQueueLen() == 0
+
+    # Queue back-to-back Right + Right -> 1-cell U-turn (UP then RIGHT)
+    lib.Snake_TurnRight()
+    lib.Snake_TurnRight()
+    assert lib.Snake_GetTurnQueueLen() == 2
+    lib.sim_advance_ticks(360)
+    lib.Snake_Update()
+    assert not lib.Snake_IsGameOver() and lib.Snake_GetDir() == 0  # UP -> (5,6)
+    lib.sim_advance_ticks(360)
+    lib.Snake_Update()
+    assert not lib.Snake_IsGameOver() and lib.Snake_GetDir() == 1  # RIGHT -> (6,6)
+    assert lib.Snake_GetHeadPos() == ((6 << 4) | 6)
+
+    # Queue Left + Right zigzag + test cap safety (3rd push overwrites oldest, len stays 2)
+    lib.Snake_TurnLeft()
+    lib.Snake_TurnLeft()
+    lib.Snake_TurnRight()
+    assert lib.Snake_GetTurnQueueLen() == 2  # Contains [Left, Right]
+    lib.sim_advance_ticks(360)
+    lib.Snake_Update()
+    assert not lib.Snake_IsGameOver() and lib.Snake_GetDir() == 0  # UP
+    lib.sim_advance_ticks(360)
+    lib.Snake_Update()
+    assert not lib.Snake_IsGameOver() and lib.Snake_GetDir() == 1  # RIGHT (zigzag)
+    lib.Snake_Exit()
+
+    # 5. Home Screen 1x Next wrap & 2x Prev wrap
+    lib.sim_reset_all()
+    lib.HomeScreen_Enter()
+    assert lib.HomeScreen_GetSelected() == 0
+    lib.HomeScreen_Prev()
+    assert lib.HomeScreen_GetSelected() == 7, "Prev from 0 must wrap to 7 (Snake)"
+    lib.HomeScreen_Next()
+    assert lib.HomeScreen_GetSelected() == 0, "Next from 7 must wrap to 0 (Diagnostics)"
+    lib.HomeScreen_Exit()
+
+    print("[PASS] Snake relative turns, 2-deep FIFO U-turn/zigzag queue, Top-5 high scores & Home Next/Prev wrap")
 
 
 def test_button_window_and_ignore_release() -> None:
@@ -342,22 +405,65 @@ void tb_advance(uint16_t ms) { g_tim6_cnt = (uint16_t)(g_tim6_cnt + ms); }
         bl.tb_set_pin(False)
         bl.Button_Init()
 
-        # 1. Tighten window to 210 ms (Snake): single click finalizes after 220 ms (not 500 ms)
-        bl.Button_SetMultiClickWindow(210)
+        # 1. Button_SetMultiClickMax(2) + 180 ms window:
+        #    - Single click waits 180 ms before finalizing
+        #    - Second click finalizes IMMEDIATELY on release (0 ms extra wait!)
+        bl.Button_SetMultiClickMax(2)
+        bl.Button_SetMultiClickWindow(180)
+
+        # Single click (press 50 ms, release, wait < 180 ms -> 0; wait >= 180 ms -> 1)
         bl.tb_set_pin(True)
         bl.Button_Update()
-        bl.tb_advance(80)
+        bl.tb_advance(50)
         bl.Button_Update()
         bl.tb_set_pin(False)
         bl.Button_Update()
-        bl.tb_advance(35)
+        bl.tb_advance(25)  # past 20 ms release debounce
         bl.Button_Update()
-        bl.tb_advance(150)
+        bl.tb_advance(130)  # 155 ms < 180 ms
         bl.Button_Update()
-        assert bl.Button_GetMultiClickCount() == 0, "Should not finalize before 210 ms"
+        assert bl.Button_GetMultiClickCount() == 0, "1x click must not finalize before 180 ms window"
+        bl.tb_advance(30)   # 185 ms >= 180 ms
+        bl.Button_Update()
+        assert bl.Button_GetMultiClickCount() == 1, "1x click must finalize once 180 ms window elapses"
+        bl.Button_ClearMultiClickCount()
+
+        # Rapid double-click (press 40 ms, 35 ms gap, press 40 ms, release):
+        # must finalize IMMEDIATELY to 2 after the 20 ms release debounce with ZERO window wait!
+        bl.tb_set_pin(True)
+        bl.Button_Update()
         bl.tb_advance(40)
         bl.Button_Update()
-        assert bl.Button_GetMultiClickCount() == 1, "Should finalize at 210 ms window"
+        bl.tb_set_pin(False)
+        bl.Button_Update()
+        bl.tb_advance(35)  # Rapid 35 ms release gap before second tap!
+        bl.tb_set_pin(True)
+        bl.Button_Update() # Must finalize click #1 and begin click #2 cleanly
+        bl.tb_advance(40)
+        bl.Button_Update()
+        bl.tb_set_pin(False)
+        bl.Button_Update()
+        bl.tb_advance(22)  # Release debounce completes -> instant max=2 finalization!
+        bl.Button_Update()
+        assert bl.Button_GetMultiClickCount() == 2, "2x click with max=2 must finalize immediately on release!"
+        bl.Button_ClearMultiClickCount()
+
+        # Restore default max=10: 2x click must NOT finalize immediately
+        bl.Button_SetMultiClickMax(0)
+        bl.Button_SetMultiClickWindow(0)
+        for _ in range(2):
+            bl.tb_set_pin(True)
+            bl.Button_Update()
+            bl.tb_advance(40)
+            bl.Button_Update()
+            bl.tb_set_pin(False)
+            bl.Button_Update()
+            bl.tb_advance(40)
+            bl.Button_Update()
+        assert bl.Button_GetMultiClickCount() == 0, "Default max=10 should wait for 500 ms window after 2 clicks"
+        bl.tb_advance(510)
+        bl.Button_Update()
+        assert bl.Button_GetMultiClickCount() == 2
         bl.Button_ClearMultiClickCount()
 
         # 2. IgnoreUntilRelease prevents a 7 s hold release from emitting a 1x exit click!
@@ -374,7 +480,7 @@ void tb_advance(uint16_t ms) { g_tim6_cnt = (uint16_t)(g_tim6_cnt + ms); }
         bl.Button_Update()
         assert bl.Button_GetMultiClickCount() == 0, "7s hold release must NOT emit a 1x click!"
         assert bl.Button_GetLastAction() == 0, "7s hold release must NOT emit a button action!"
-    print("[PASS] Button_SetMultiClickWindow(210) & Button_IgnoreUntilRelease() verified")
+    print("[PASS] Button_SetMultiClickMax(2), rapid double-click debounce & Button_IgnoreUntilRelease() verified")
 
 
 def main() -> int:
