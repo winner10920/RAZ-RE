@@ -212,6 +212,28 @@ def extract_studio_pure_js(studio_html: str) -> str:
     return consts + js[m_start.start():m_end.start()]
 
 
+def extract_optics_pure_js(optics_html: str) -> str:
+    """Extract the pure-JS GRAZ TOC & single-slot RMW helpers from raz_optics_html.h."""
+    scripts = extract_scripts(optics_html)
+    assert len(scripts) == 1
+    js = scripts[0]
+    m_start = re.search(r"/\*\s*---\s*Pure-JS GRAZ TOC & Single-Slot RMW Helpers", js)
+    m_end = re.search(r"/\*\s*---\s*End Pure-JS GRAZ TOC & Single-Slot RMW Helpers", js)
+    if not m_start or not m_end:
+        raise AssertionError("Could not locate pure-JS GRAZ TOC helper block in raz_optics_html.h")
+    consts = (
+        "const W = 128, H = 160;\n"
+        "const FRAME_BYTES = W * H * 2;\n"
+        "const FLASH_SIZE = 4 * 1024 * 1024;\n"
+        "const SECTOR_SIZE = 4096;\n"
+        "const GALLERY_TOC_ADDR = 0x3FE000;\n"
+        "const GALLERY_MAGIC = 0x5A415247;\n"
+        "const GALLERY_VERSION = 1;\n"
+        "const GALLERY_MAX_ENTRIES = 64;\n"
+    )
+    return consts + js[m_start.start():m_end.start()]
+
+
 class TestEsp32WebUi(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -694,6 +716,141 @@ for (let i = 0x600; i < SECTOR_SIZE; i++) if (singleMerged.buffer[i] !== leadOri
         self.assertTrue(r["payloadExact"])
         self.assertTrue(r["trailPreserved"])
         self.assertTrue(r["singleOk"])
+
+    def test_09_optics_toc_single_slot_capacity_and_rmw(self) -> None:
+        self.assertIsNotNone(self.js_runtime)
+        _delim, optics_html, _decl = self.pages["optics"]
+
+        # 1. Verify required Optics Lab UI controls & helpers are present
+        for req in [
+            'id="btnOpticsCheckToc"',
+            'id="opticsTocMap"',
+            'id="opticsTocList"',
+            'id="opticsTocStatus"',
+            'id="opticsUploadSrc"',
+            'id="opticsAnimDelayMs"',
+            'id="opticsSlotPreviewCanvas"',
+            "checkOpticsTocFromVape",
+            "downloadOpticsSlot",
+            "uploadOpticsSlot",
+            "confirmFullGalleryOverwrite",
+            "dlBtn.textContent = '↓'",
+            "ulBtn.textContent = '↑'",
+            "/api/spi_dump",
+        ]:
+            self.assertIn(req, optics_html, f"raz_optics_html.h missing {req}")
+
+        # 2. Execute extracted JS helpers from raz_optics_html.h
+        pure_js = extract_optics_pure_js(optics_html)
+        printer = "console.log" if self.js_runtime == "node" else "print"
+
+        driver = f"""
+{pure_js}
+
+// Remote TOC from Check TOC:
+//   Slot #1: 0x000000..0x00A000 (40 KB, 1f still)
+//   Slot #2: 0x00A000..0x028000 (120 KB, 3f anim @ 40ms)
+//   Slot #3: 0x028000..0x02B000 (12 KB, 2f cropped 64x48 @ 120ms)
+const remoteItems = [
+  {{ name: 'Slot #1 Still', flash_addr: 0x000000, x: 0,  y: 0,  w: 128, h: 160, frames: 1, delayMs: 0,   stride: 40960, byteLen: 40960,  remoteOnly: true, bytes: null }},
+  {{ name: 'Slot #2 Anim',  flash_addr: 0x00A000, x: 0,  y: 0,  w: 128, h: 160, frames: 3, delayMs: 40,  stride: 40960, byteLen: 122880, remoteOnly: true, bytes: null }},
+  {{ name: 'Slot #3 Badge', flash_addr: 0x028000, x: 32, y: 40, w: 64,  h: 48,  frames: 2, delayMs: 120, stride: 6144,  byteLen: 12288,  remoteOnly: true, bytes: null }},
+];
+
+// Pack & parse round-trip parity
+const packedOrig = packGrazTocSector(remoteItems);
+const parsedOrig = parseGrazTocSector(packedOrig);
+
+// Accept 40 KB single-frame optics pattern into 40 KB Slot #1
+const cgh40k = new Uint8Array(40960);
+cgh40k.fill(0x2A);
+const fitRes = applyGrazSlotInPlace(remoteItems, 0, {{
+  name: 'CGH_RAZ', x: 0, y: 0, w: 128, h: 160, frames: 1, delayMs: 0, stride: 40960, bytes: cgh40k
+}});
+const parsedAfterFit = parseGrazTocSector(fitRes.tocSector);
+
+// Reject oversized 2-frame (80 KB) playlist upload into 40 KB Slot #1
+const overRes = applyGrazSlotInPlace(remoteItems, 0, {{
+  name: 'Optics_2f', x: 0, y: 0, w: 128, h: 160, frames: 2, delayMs: 100, stride: 40960, bytes: new Uint8Array(81920)
+}});
+
+// Accept 2-frame (80 KB) playlist upload into 120 KB Slot #2 while anchoring Slot #1 & Slot #3
+const sweep80k = new Uint8Array(81920);
+sweep80k.fill(0x7E);
+const sweepRes = applyGrazSlotInPlace(remoteItems, 1, {{
+  name: 'Optics_2f', x: 0, y: 0, w: 128, h: 160, frames: 2, delayMs: 100, stride: 40960, bytes: sweep80k
+}});
+const parsedAfterSweep = parseGrazTocSector(sweepRes.tocSector);
+
+// Unaligned 4 KB RMW preservation check
+const leadOrig = new Uint8Array(SECTOR_SIZE);
+const trailOrig = new Uint8Array(SECTOR_SIZE);
+for (let i = 0; i < SECTOR_SIZE; i++) {{
+  leadOrig[i] = (0xB0 + (i & 0x0F)) & 0xFF;
+  trailOrig[i] = (0x30 + (i & 0x0F)) & 0xFF;
+}}
+const pay = new Uint8Array(0x1900);
+pay.fill(0xEE);
+const merged = mergeSectorRMW(0x002400, pay, leadOrig, trailOrig, GALLERY_TOC_ADDR);
+let leadOk = true, payOk = true, trailOk = true;
+for (let i = 0; i < 0x400; i++) if (merged.buffer[i] !== leadOrig[i]) leadOk = false;
+for (let i = 0; i < pay.length; i++) if (merged.buffer[0x400 + i] !== 0xEE) payOk = false;
+const trailBase = merged.plan.totalBytes - SECTOR_SIZE;
+for (let i = 0xD00; i < SECTOR_SIZE; i++) if (merged.buffer[trailBase + i] !== trailOrig[i]) trailOk = false;
+
+{printer}(JSON.stringify({{
+  packedHdr: Array.from(packedOrig.subarray(0, 8 + 3 * 16)),
+  origCount: parsedOrig.entryCount,
+  fitOk: fitRes.ok,
+  fitTocEntries: parsedAfterFit.entries,
+  fitMissing: hasRemoteOnlyGallerySlots(fitRes.updatedItems),
+  overOk: overRes.ok,
+  overErr: overRes.error,
+  sweepOk: sweepRes.ok,
+  sweepTocEntries: parsedAfterSweep.entries,
+  rmwPlan: merged.plan,
+  leadOk, payOk, trailOk,
+}}));
+"""
+        r = json.loads(run_js_snippet(driver, self.js_runtime))
+
+        # Binary parity with gallery.h
+        raw = bytes(r["packedHdr"])
+        magic, ver, cnt = struct.unpack_from("<IHH", raw, 0)
+        self.assertEqual((magic, ver, cnt), (0x5A415247, 1, 3))
+        self.assertEqual(struct.unpack_from("<IBBBBHH I", raw, 8), (0x000000, 0, 0, 128, 160, 1, 0, 40960))
+        self.assertEqual(struct.unpack_from("<IBBBBHH I", raw, 24), (0x00A000, 0, 0, 128, 160, 3, 40, 40960))
+        self.assertEqual(struct.unpack_from("<IBBBBHH I", raw, 40), (0x028000, 32, 40, 64, 48, 2, 120, 6144))
+
+        # 40 KB fit into 40 KB Slot #1 succeeds & preserves Slot #2/#3 remoteOnly anchors
+        self.assertTrue(r["fitOk"])
+        self.assertEqual(r["fitMissing"], [2, 3])
+        self.assertEqual(r["fitTocEntries"][0]["flash_addr"], 0x000000)
+        self.assertEqual(r["fitTocEntries"][1]["flash_addr"], 0x00A000)
+        self.assertEqual(r["fitTocEntries"][2]["flash_addr"], 0x028000)
+
+        # Oversized 80 KB rejected cleanly before write
+        self.assertFalse(r["overOk"])
+        self.assertIn("80 KB", r["overErr"])
+        self.assertIn("40 KB", r["overErr"])
+        self.assertIn("0x00A000", r["overErr"])
+
+        # 80 KB 2-frame playlist fits into 120 KB Slot #2 with Slot #1 & #3 anchored
+        self.assertTrue(r["sweepOk"])
+        self.assertEqual(r["sweepTocEntries"][0]["flash_addr"], 0x000000)
+        self.assertEqual(r["sweepTocEntries"][1]["flash_addr"], 0x00A000)
+        self.assertEqual(r["sweepTocEntries"][1]["frames"], 2)
+        self.assertEqual(r["sweepTocEntries"][1]["delayMs"], 100)
+        self.assertEqual(r["sweepTocEntries"][2]["flash_addr"], 0x028000)
+        self.assertEqual(r["sweepTocEntries"][2]["x"], 32)
+        self.assertEqual(r["sweepTocEntries"][2]["y"], 40)
+
+        # Unaligned 4 KB RMW preserved leading and trailing bytes
+        self.assertEqual(r["rmwPlan"]["sectorStart"], 0x002000)
+        self.assertEqual(r["rmwPlan"]["sectorEnd"], 0x004000)
+        self.assertTrue(r["leadOk"])
+        self.assertTrue(r["payOk"])
+        self.assertTrue(r["trailOk"])
 
 
 if __name__ == "__main__":

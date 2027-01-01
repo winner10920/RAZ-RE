@@ -254,7 +254,8 @@ The included [n32-swd-bridge.yaml](esphome/n32-swd-bridge.yaml) also defines:
 * Interactive lab for using a stripped `128×160` XD0011 TFT as a Spatial Light Modulator (SLM):
   * **Laser Hologram (CGH):** Gerchberg-Saxton phase-only (1 polarizer peeled) or amplitude grayscale/binary hologram generator from text, built-in vector shapes, or uploaded images, with selectable laser wavelength (`380–1064 nm`), channel, off-axis placement, phase stroke, and virtual Fresnel lens focus.
   * **Optical Masks & Gratings:** Live dual preview showing both the `128×160` SLM pattern and the simulated far-field laser projection.
-  * **Fast Live Flash:** Streams patterns directly to SPI Flash (`~1.5 s`) or adds them to a multi-pattern Gallery playlist.
+  * **On-Device `GRAZ` TOC (`Check TOC`) & Per-Slot `↓` / `↑` Patching:** Click **`Check TOC`** to read only the 4 KB `0x3FE000` TOC sector (`~0.3 s`) and list every on-device slot as a `REMOTE` card. Each card supports single-slot **`↓` Download/Preview** (renders and animates in a dedicated preview box without disturbing the active pattern generator) and **`↑` In-Place Upload** from either the **Current Pattern (`1f`, `40 KB`)** or the queued **Optics Playlist (multi-frame animation)**—strictly checking `nextBoundary - slot.addr` before touching Flash, preserving neighboring bytes across unaligned 4 KB sectors via read-modify-write, and updating `0x3FE000` with all sibling slot addresses anchored (never touching `0x3FF000`).
+  * **Fast Live Flash & Playlist Guard:** Streams patterns directly to SPI Flash (`~1.5 s`) or builds a multi-pattern Gallery playlist, with an overwrite confirmation prompt whenever on-device `GRAZ` TOC slots are loaded so single-slot patching (`↑`) is never accidentally bypassed.
 
 <details>
 <summary>Full-page preview — RAZ SLM Optics &amp; Hologram Lab (<code>/optics</code>)</summary>

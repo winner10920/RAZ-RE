@@ -49,8 +49,19 @@ static const char RAZ_OPTICS_HTML[] = R"optics_eof(
   .bar-bg { width:100%; height:11px; background:#0f172a; border-radius:6px; overflow:hidden; margin:8px 0 2px; border:1px solid #334155; }
   .bar-fill { height:100%; width:0%; background:var(--ok); transition:width 0.1s; }
   .item { display:flex; align-items:center; justify-content:space-between; gap:8px; background:#0f172a; border:1px solid #334155; border-radius:7px; padding:8px; margin-bottom:6px; font-size:0.82rem; }
+  .item-left { display:flex; align-items:center; gap:9px; min-width:0; cursor:pointer; flex:1; }
+  .item-thumb { flex:0 0 auto; border:1px solid #475569; border-radius:4px; background:#000; }
+  .item-thumb-remote { flex:0 0 auto; width:44px; height:44px; border:1px dashed #64748b; border-radius:4px; background:#020617; color:var(--warn); display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:0.56rem; font-weight:700; line-height:1.15; text-align:center; font-family:monospace; }
+  .item-actions { display:flex; gap:4px; flex:0 0 auto; align-items:center; }
   .item-meta { color:var(--mut); font-size:0.73rem; font-family:monospace; }
-  .item button { flex:0 0 auto; min-width:auto; padding:5px 8px; font-size:0.75rem; }
+  .item button { flex:0 0 auto; min-width:30px; padding:5px 7px; font-size:0.78rem; }
+  .toc-map { background:#020617; border:1px solid #334155; border-radius:7px; padding:8px; margin:6px 0 8px; font-family:monospace; font-size:0.72rem; color:var(--mut); line-height:1.4; max-height:120px; overflow:auto; white-space:pre-wrap; }
+  .toc-status { font-size:0.75rem; font-family:monospace; background:#0f172a; border:1px solid #334155; border-radius:7px; padding:7px 9px; margin:4px 0 8px; color:var(--teal); line-height:1.35; }
+  .toc-status.warn { border-color:var(--warn); color:var(--warn); }
+  .toc-status.err { border-color:var(--err); color:var(--err); }
+  .slot-prev-box { background:#020617; border:1px solid #334155; border-radius:8px; padding:9px; margin:8px 0; display:flex; flex-direction:column; align-items:center; gap:6px; }
+  .slot-prev-hdr { width:100%; display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:0.74rem; font-weight:700; color:var(--teal); }
+  .slot-prev-hdr button { flex:0 0 auto; min-width:auto; padding:3px 8px; font-size:0.72rem; }
   .hint { font-size:0.76rem; color:var(--mut); margin-bottom:8px; line-height:1.35; }
   pre { background:#020617; padding:9px; border-radius:6px; font-size:0.74rem; max-height:150px; overflow:auto; margin:0; color:var(--mut); white-space:pre-wrap; word-break:break-word; }
   .hidden { display:none !important; }
@@ -120,6 +131,7 @@ static const char RAZ_OPTICS_HTML[] = R"optics_eof(
       <button class="purp" onclick="addCurrentToPlaylist()">+ Add to Playlist</button>
       <button class="sec" onclick="downloadCurrentPng()">Save PNG</button>
     </div>
+    <div class="hint" style="margin:6px 0 0;">Tip: <strong>Flash Live</strong> overwrites the full gallery from <code>0x000000</code>. To patch one existing slot safely, use <strong>Check TOC</strong> &rarr; <strong>&uarr;</strong> below.</div>
     <div class="bar-bg"><div id="progBar" class="bar-fill"></div></div>
   </div>
 
@@ -342,6 +354,38 @@ static const char RAZ_OPTICS_HTML[] = R"optics_eof(
     </div>
   </div>
 
+  <!-- ON-DEVICE GRAZ TOC INSPECTION & SINGLE-SLOT OPS -->
+  <div class="card gal">
+    <h2>
+      On-Device Gallery TOC (0x3FE000)
+      <button class="sec" id="btnOpticsCheckToc" onclick="checkOpticsTocFromVape()" style="flex:0 0 auto;min-width:auto;padding:5px 10px;font-size:0.76rem;">Check TOC</button>
+    </h2>
+    <div id="opticsTocUsage" class="hint">Tap <strong>Check TOC</strong> to inspect on-device GRAZ slots (4 KB peek, ~0.3s) without downloading pixels, then use <strong>&darr;</strong> or <strong>&uarr;</strong> per slot.</div>
+    <div class="row2">
+      <div>
+        <label>In-Place Upload Source (&uarr;)</label>
+        <select id="opticsUploadSrc" onchange="onOpticsUploadSrcChange()">
+          <option value="current">Current Pattern (1f, 40 KB)</option>
+          <option value="playlist">Optics Playlist (Multi-Frame Anim)</option>
+        </select>
+      </div>
+      <div id="opticsDelayWrap" class="hidden">
+        <label>Playlist Anim Delay (ms)</label>
+        <input type="number" id="opticsAnimDelayMs" value="100" min="15" max="5000" step="5">
+      </div>
+    </div>
+    <div id="opticsTocStatus" class="toc-status hidden"></div>
+    <div id="opticsSlotPreviewWrap" class="slot-prev-box hidden">
+      <div class="slot-prev-hdr">
+        <span id="opticsSlotPreviewTitle">Downloaded Slot Preview</span>
+        <button class="sec" onclick="closeOpticsSlotPreview()">Close</button>
+      </div>
+      <canvas id="opticsSlotPreviewCanvas" width="128" height="160" style="width:144px;height:180px;"></canvas>
+    </div>
+    <div id="opticsTocMap" class="toc-map hidden"></div>
+    <div id="opticsTocList"></div>
+  </div>
+
   <!-- MULTI-PATTERN GALLERY PLAYLIST -->
   <div class="card gal">
     <h2>Optics Playlist (Single-Click Cycles in Gallery Mode)</h2>
@@ -365,15 +409,19 @@ const W = 128, H = 160, N = 256;
 const X0 = (N - W) >> 1; // 64
 const Y0 = (N - H) >> 1; // 48
 const FRAME_BYTES      = W * H * 2; // 40960 = 0xA000
-const FLASH_SIZE       = 4 * 1024 * 1024;
-const SECTOR_SIZE      = 4096;
-const GALLERY_TOC_ADDR = 0x3FE000;
-const GALLERY_MAGIC    = 0x5A415247; // "GRAZ"
+const FLASH_SIZE          = 4 * 1024 * 1024;
+const SECTOR_SIZE         = 4096;
+const GALLERY_TOC_ADDR    = 0x3FE000;
+const GALLERY_MAGIC       = 0x5A415247; // "GRAZ"
+const GALLERY_VERSION     = 1;
+const GALLERY_MAX_ENTRIES = 64;
 
 const slmCanvas = document.getElementById('slmCanvas');
 const slmCtx    = slmCanvas.getContext('2d', { willReadFrequently: true });
 const simCanvas = document.getElementById('simCanvas');
 const simCtx    = simCanvas.getContext('2d', { willReadFrequently: true });
+const slotPrevCanvas = document.getElementById('opticsSlotPreviewCanvas');
+const slotPrevCtx    = slotPrevCanvas.getContext('2d');
 
 let activeTab    = 'cgh';
 let cghUploadImg = null;
@@ -381,6 +429,8 @@ let currentName  = 'hologram';
 let currentNorm  = new Float32Array(W * H); // grayscale [0..1] for channel re-mapping
 let currentIsColor = false;                 // true for Rheinberg / Color Schlieren
 let playlist     = [];                      // { name, bytes: Uint8Array(40960) }
+let opticsTocItems = [];                    // On-device GRAZ TOC slots (may be remoteOnly)
+let opticsSlotAnimTimer = null;
 
 /* --- Bridge URL Auto-Binding (same-origin on :8080/optics) --- */
 const isHostedOnBridge =
@@ -416,6 +466,292 @@ function log(msg) {
 function setProgress(pct) {
   document.getElementById('progBar').style.width = Math.max(0, Math.min(100, pct)) + '%';
 }
+
+/* --- Pure-JS GRAZ TOC & Single-Slot RMW Helpers --- */
+
+function formatFps(fps) {
+  if (!Number.isFinite(fps) || fps <= 0) return 'Unknown';
+  const roundedInt = Math.round(fps);
+  if (Math.abs(fps - roundedInt) < 0.02) return String(roundedInt);
+  return fps.toFixed(2).replace(/0$/, '');
+}
+
+function getGrazItemByteLen(it) {
+  if (!it) return 0;
+  if (it.bytes && it.bytes.length > 0) return it.bytes.length;
+  if (typeof it.byteLen === 'number' && it.byteLen > 0) return it.byteLen >>> 0;
+  const w = (it.w | 0) || 128;
+  const h = (it.h | 0) || 160;
+  const frames = Math.max(1, (it.frames | 0) || 1);
+  const stride = (it.stride && it.stride >= w * h * 2) ? (it.stride >>> 0) : (w * h * 2);
+  return frames * stride;
+}
+
+function getGrazResolvedItems(items) {
+  let cursor = 0;
+  return items.map((it, idx) => {
+    const x = Math.max(0, Math.min(127, (it.x | 0)));
+    const y = Math.max(0, Math.min(159, (it.y | 0)));
+    const w = Math.max(1, Math.min(128 - x, (it.w | 0) || 128));
+    const h = Math.max(1, Math.min(160 - y, (it.h | 0) || 160));
+    const frames = Math.max(1, (it.frames | 0) || 1);
+    const delayMs = frames > 1 ? Math.max(0, (it.delayMs | 0)) : 0;
+    const stride = (it.stride && it.stride >= w * h * 2) ? (it.stride >>> 0) : (w * h * 2);
+    const byteLen = getGrazItemByteLen({ ...it, w, h, frames, stride });
+    const addr = (typeof it.flash_addr === 'number' && Number.isFinite(it.flash_addr))
+      ? (it.flash_addr >>> 0)
+      : cursor;
+    cursor = Math.max(cursor, addr + byteLen);
+    return { index: idx, addr, x, y, w, h, frames, delayMs, stride, byteLen };
+  });
+}
+
+function packGrazTocSector(items) {
+  const buf = new Uint8Array(SECTOR_SIZE);
+  buf.fill(0xFF);
+  const count = Math.min(items.length, GALLERY_MAX_ENTRIES);
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  dv.setUint32(0, GALLERY_MAGIC, true);
+  dv.setUint16(4, GALLERY_VERSION, true);
+  dv.setUint16(6, count, true);
+
+  const resolved = getGrazResolvedItems(items.slice(0, count));
+  for (let i = 0; i < count; i++) {
+    const r = resolved[i];
+    const off = 8 + i * 16;
+    dv.setUint32(off + 0,  r.addr, true);
+    dv.setUint8 (off + 4,  r.x);
+    dv.setUint8 (off + 5,  r.y);
+    dv.setUint8 (off + 6,  r.w);
+    dv.setUint8 (off + 7,  r.h);
+    dv.setUint16(off + 8,  r.frames, true);
+    dv.setUint16(off + 10, r.delayMs, true);
+    dv.setUint32(off + 12, r.stride, true);
+  }
+  return buf;
+}
+
+function parseGrazTocSector(toc4k) {
+  if (!toc4k || toc4k.length < 24) return null;
+  const dv = new DataView(toc4k.buffer, toc4k.byteOffset, toc4k.byteLength);
+  const magic = dv.getUint32(0, true);
+  const version = dv.getUint16(4, true);
+  const entryCount = dv.getUint16(6, true);
+  if (magic !== GALLERY_MAGIC || version !== GALLERY_VERSION) return null;
+  if (entryCount < 1 || entryCount > GALLERY_MAX_ENTRIES) return null;
+  if (8 + entryCount * 16 > toc4k.length) return null;
+
+  const entries = [];
+  let totalBytes = 0;
+  let maxEnd = 0;
+  for (let i = 0; i < entryCount; i++) {
+    const off = 8 + i * 16;
+    const flashAddr = dv.getUint32(off + 0, true);
+    const x = dv.getUint8(off + 4);
+    const y = dv.getUint8(off + 5);
+    const w = dv.getUint8(off + 6);
+    const h = dv.getUint8(off + 7);
+    const frames = dv.getUint16(off + 8, true);
+    const delayMs = dv.getUint16(off + 10, true);
+    const rawStride = dv.getUint32(off + 12, true);
+
+    if (w < 1 || w > 128 || h < 1 || h > 160) return null;
+    if (x + w > 128 || y + h > 160) return null;
+    if (frames < 1) return null;
+
+    const minStride = w * h * 2;
+    const stride = rawStride > 0 ? rawStride : minStride;
+    if (stride < minStride) return null;
+
+    const byteLen = frames * stride;
+    if (byteLen <= 0 || flashAddr + byteLen > GALLERY_TOC_ADDR) return null;
+
+    const fps = (frames > 1 && delayMs > 0) ? (1000 / delayMs) : 0;
+    entries.push({
+      index: i,
+      flash_addr: flashAddr,
+      x, y, w, h,
+      frames,
+      delayMs,
+      stride,
+      byteLen,
+      fps
+    });
+    totalBytes += byteLen;
+    if (flashAddr + byteLen > maxEnd) maxEnd = flashAddr + byteLen;
+  }
+
+  const maxEndAligned4k = Math.min(
+    GALLERY_TOC_ADDR,
+    Math.ceil(maxEnd / SECTOR_SIZE) * SECTOR_SIZE
+  );
+
+  return {
+    magic,
+    version,
+    entryCount,
+    entries,
+    totalBytes,
+    maxEnd,
+    maxEndAligned4k
+  };
+}
+
+function computeGrazSlotCapacity(items, targetIndex) {
+  if (!Array.isArray(items) || targetIndex < 0 || targetIndex >= items.length) {
+    return { slotAddr: 0, nextBoundary: 0, nextSlotIndex: -1, capacity: 0 };
+  }
+  const resolved = getGrazResolvedItems(items);
+  const target = resolved[targetIndex];
+  const sorted = resolved.slice().sort((a, b) => (a.addr - b.addr) || (a.index - b.index));
+
+  let nextSlot = null;
+  for (let i = 0; i < sorted.length; i++) {
+    const s = sorted[i];
+    if (s.index === targetIndex) continue;
+    if (s.addr >= target.addr) {
+      nextSlot = s;
+      break;
+    }
+  }
+  const nextBoundary = nextSlot ? Math.min(GALLERY_TOC_ADDR, nextSlot.addr) : GALLERY_TOC_ADDR;
+  const capacity = Math.max(0, nextBoundary - target.addr);
+  return {
+    slotAddr: target.addr,
+    nextBoundary,
+    nextSlotIndex: nextSlot ? nextSlot.index : -1,
+    capacity
+  };
+}
+
+function validateGrazSlotReplacement(items, targetIndex, newByteLen) {
+  const cap = computeGrazSlotCapacity(items, targetIndex);
+  if (!Number.isFinite(newByteLen) || newByteLen <= 0) {
+    return { ok: false, ...cap, newByteLen: 0, error: `Slot #${targetIndex + 1} upload blocked: empty pattern.` };
+  }
+  if (newByteLen <= cap.capacity) {
+    return { ok: true, ...cap, newByteLen, error: null };
+  }
+  const reqKb = Math.round(newByteLen / 1024);
+  const availKb = Math.round(cap.capacity / 1024);
+  const boundHex = '0x' + cap.nextBoundary.toString(16).toUpperCase().padStart(6, '0');
+  const boundDesc = (cap.nextSlotIndex >= 0)
+    ? `Slot #${cap.nextSlotIndex + 1} (${boundHex})`
+    : `TOC boundary (${boundHex})`;
+  return {
+    ok: false,
+    ...cap,
+    newByteLen,
+    error: `Slot #${targetIndex + 1} upload blocked: new pattern is ${reqKb} KB, but Slot #${targetIndex + 1} only has ${availKb} KB available before ${boundDesc}. Clear space in the TOC and try again.`
+  };
+}
+
+function planUnalignedSectorRMW(startAddr, payloadLen, maxEnd = GALLERY_TOC_ADDR) {
+  const sAddr = startAddr >>> 0;
+  const endAddr = sAddr + (payloadLen >>> 0);
+  const sectorStart = (sAddr & ~0xFFF) >>> 0;
+  const sectorEnd = Math.min(maxEnd >>> 0, ((endAddr + 0xFFF) & ~0xFFF) >>> 0);
+  const totalBytes = Math.max(0, sectorEnd - sectorStart);
+  const needLeadRead = (sAddr !== sectorStart);
+  const needTrailRead = (endAddr !== sectorEnd);
+  return {
+    startAddr: sAddr,
+    endAddr,
+    sectorStart,
+    sectorEnd,
+    totalBytes,
+    sectorCount: totalBytes / SECTOR_SIZE,
+    needLeadRead,
+    needTrailRead,
+    singleSector: totalBytes === SECTOR_SIZE
+  };
+}
+
+function mergeSectorRMW(startAddr, payload, leadSectorOrig, trailSectorOrig, maxEnd = GALLERY_TOC_ADDR) {
+  const plan = planUnalignedSectorRMW(startAddr, payload.length, maxEnd);
+  const out = new Uint8Array(plan.totalBytes);
+  out.fill(0xFF);
+  if (plan.needLeadRead && leadSectorOrig && leadSectorOrig.length === SECTOR_SIZE) {
+    out.set(leadSectorOrig, 0);
+  }
+  if (plan.needTrailRead && trailSectorOrig && trailSectorOrig.length === SECTOR_SIZE) {
+    if (plan.singleSector) {
+      if (!plan.needLeadRead) out.set(trailSectorOrig, 0);
+    } else {
+      out.set(trailSectorOrig, plan.totalBytes - SECTOR_SIZE);
+    }
+  }
+  out.set(payload, plan.startAddr - plan.sectorStart);
+  return { plan, buffer: out };
+}
+
+function applyGrazSlotInPlace(items, targetIndex, replacement) {
+  const newBytes = replacement.bytes;
+  const w = (replacement.w | 0) || 128;
+  const h = (replacement.h | 0) || 160;
+  const x = Math.max(0, Math.min(127, (replacement.x | 0)));
+  const y = Math.max(0, Math.min(159, (replacement.y | 0)));
+  const frames = Math.max(1, (replacement.frames | 0) || 1);
+  const delayMs = frames > 1 ? Math.max(0, (replacement.delayMs | 0)) : 0;
+  const stride = (replacement.stride && replacement.stride >= w * h * 2) ? (replacement.stride >>> 0) : (w * h * 2);
+  const byteLen = (newBytes && newBytes.length) ? newBytes.length : (frames * stride);
+
+  const check = validateGrazSlotReplacement(items, targetIndex, byteLen);
+  if (!check.ok) {
+    return { ok: false, error: check.error, ...check };
+  }
+
+  const resolved = getGrazResolvedItems(items);
+  const updatedItems = items.map((it, idx) => {
+    const r = resolved[idx];
+    if (idx !== targetIndex) {
+      return {
+        ...it,
+        flash_addr: r.addr,
+        x: r.x, y: r.y, w: r.w, h: r.h,
+        frames: r.frames, delayMs: r.delayMs, stride: r.stride,
+        byteLen: r.byteLen
+      };
+    }
+    return {
+      ...it,
+      name: replacement.name || it.name,
+      flash_addr: check.slotAddr,
+      x, y, w, h,
+      frames,
+      delayMs,
+      stride,
+      fps: (frames > 1 && delayMs > 0) ? (1000 / delayMs) : 0,
+      byteLen,
+      bytes: newBytes,
+      remoteOnly: false
+    };
+  });
+
+  const tocSector = packGrazTocSector(updatedItems);
+  return {
+    ok: true,
+    error: null,
+    ...check,
+    updatedItems,
+    tocSector
+  };
+}
+
+function hasRemoteOnlyGallerySlots(items) {
+  const missing = [];
+  if (!Array.isArray(items)) return missing;
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    const expected = getGrazItemByteLen(it);
+    if (it.remoteOnly || !it.bytes || it.bytes.length < expected) {
+      missing.push(i + 1);
+    }
+  }
+  return missing;
+}
+
+/* --- End Pure-JS GRAZ TOC & Single-Slot RMW Helpers --- */
 
 /* --- Fast Precomputed Radix-2 2D FFT (N = 256) --- */
 const bitRev = new Uint8Array(N);
@@ -1054,7 +1390,199 @@ function renderPlaylist() {
     `${playlist.length} / 102 patterns queued (${playlist.length * 40} KB / 4088 KB)`;
   document.getElementById('btnFlashPlaylist').disabled = playlist.length === 0;
   document.getElementById('btnSavePlBin').disabled     = playlist.length === 0;
+  updateOpticsUploadSrcLabels();
 }
+
+function updateOpticsUploadSrcLabels() {
+  const sel = document.getElementById('opticsUploadSrc');
+  if (!sel) return;
+  const plOpt = sel.querySelector('option[value="playlist"]');
+  if (plOpt) {
+    plOpt.textContent = playlist.length > 0
+      ? `Optics Playlist (${playlist.length}f, ${playlist.length * 40} KB)`
+      : 'Optics Playlist (empty — add patterns first)';
+  }
+}
+
+function onOpticsUploadSrcChange() {
+  const src = document.getElementById('opticsUploadSrc').value;
+  document.getElementById('opticsDelayWrap').classList.toggle('hidden', src !== 'playlist');
+}
+
+function drawRgb565ToCtx(targetCtx, buf, offset, w, h) {
+  if (!buf || offset + w * h * 2 > buf.length) return;
+  const imgData = targetCtx.createImageData(w, h);
+  const d = imgData.data;
+  let p = offset;
+  for (let i = 0; i < d.length; i += 4) {
+    const v = (buf[p] << 8) | buf[p + 1];
+    p += 2;
+    d[i]     = (((v >> 11) & 0x1F) * 255 + 15) / 31;
+    d[i + 1] = (((v >> 5)  & 0x3F) * 255 + 31) / 63;
+    d[i + 2] = ((v & 0x1F) * 255 + 15) / 31;
+    d[i + 3] = 255;
+  }
+  targetCtx.putImageData(imgData, 0, 0);
+}
+
+function setOpticsTocStatus(msg, level = 'info') {
+  const el = document.getElementById('opticsTocStatus');
+  if (!el) return;
+  if (!msg) {
+    el.classList.add('hidden');
+    el.textContent = '';
+    return;
+  }
+  el.className = 'toc-status' + (level === 'err' ? ' err' : (level === 'warn' ? ' warn' : ''));
+  el.textContent = msg;
+  el.classList.remove('hidden');
+}
+
+function stopOpticsSlotAnim() {
+  if (opticsSlotAnimTimer !== null) {
+    clearInterval(opticsSlotAnimTimer);
+    opticsSlotAnimTimer = null;
+  }
+}
+
+function closeOpticsSlotPreview() {
+  stopOpticsSlotAnim();
+  document.getElementById('opticsSlotPreviewWrap').classList.add('hidden');
+}
+
+function previewOpticsTocSlot(idx) {
+  const it = opticsTocItems[idx];
+  if (!it || !it.bytes || it.bytes.length < it.w * it.h * 2) return;
+  stopOpticsSlotAnim();
+  const w = it.w || 128, h = it.h || 160;
+  const stride = (it.stride && it.stride >= w * h * 2) ? it.stride : (w * h * 2);
+  slotPrevCanvas.width = w;
+  slotPrevCanvas.height = h;
+  const scale = Math.max(1, Math.min(3, Math.floor(180 / Math.max(w, h))));
+  slotPrevCanvas.style.width = Math.round(w * (w >= 120 ? 1.125 : scale)) + 'px';
+  slotPrevCanvas.style.height = Math.round(h * (h >= 120 ? 1.125 : scale)) + 'px';
+  drawRgb565ToCtx(slotPrevCtx, it.bytes, 0, w, h);
+
+  const titleEl = document.getElementById('opticsSlotPreviewTitle');
+  const fpsNote = (it.frames > 1 && it.delayMs > 0) ? ` @ ${it.delayMs}ms (${formatFps(1000 / it.delayMs)} fps)` : '';
+  titleEl.textContent = `Slot #${idx + 1}: ${it.name} (${w}×${h} • ${it.frames}f${fpsNote})`;
+  document.getElementById('opticsSlotPreviewWrap').classList.remove('hidden');
+
+  if (it.frames > 1) {
+    let f = 0;
+    const delay = Math.max(15, it.delayMs || 50);
+    opticsSlotAnimTimer = setInterval(() => {
+      if (!it.bytes || document.getElementById('opticsSlotPreviewWrap').classList.contains('hidden')) {
+        stopOpticsSlotAnim();
+        return;
+      }
+      f = (f + 1) % it.frames;
+      drawRgb565ToCtx(slotPrevCtx, it.bytes, f * stride, w, h);
+      titleEl.textContent = `Slot #${idx + 1}: ${it.name} (${w}×${h} • f${f + 1}/${it.frames}${fpsNote})`;
+    }, delay);
+  }
+}
+
+function renderOpticsTocList(tocInfo = null) {
+  const list = document.getElementById('opticsTocList');
+  const mapEl = document.getElementById('opticsTocMap');
+  const usageEl = document.getElementById('opticsTocUsage');
+  list.innerHTML = '';
+
+  if (opticsTocItems.length === 0) {
+    mapEl.classList.add('hidden');
+    mapEl.textContent = '';
+    usageEl.innerHTML = 'Tap <strong>Check TOC</strong> to inspect on-device GRAZ slots (4 KB peek, ~0.3s) without downloading pixels, then use <strong>&darr;</strong> or <strong>&uarr;</strong> per slot.';
+    return;
+  }
+
+  const resolved = getGrazResolvedItems(opticsTocItems);
+  let totalUsedBytes = 0;
+  let maxEnd = 0;
+  const lines = [];
+
+  opticsTocItems.forEach((it, idx) => {
+    const r = resolved[idx];
+    const isRemote = !!(it.remoteOnly || !it.bytes || it.bytes.length < r.w * r.h * 2);
+    const fpsStr = (r.frames > 1 && r.delayMs > 0) ? ` (${formatFps(1000 / r.delayMs)} fps)` : '';
+    const hexAddr = r.addr.toString(16).toUpperCase().padStart(6, '0');
+    const endHex = (r.addr + r.byteLen).toString(16).toUpperCase().padStart(6, '0');
+
+    const div = document.createElement('div');
+    div.className = 'item';
+
+    const left = document.createElement('div');
+    left.className = 'item-left';
+    left.onclick = () => {
+      if (isRemote) downloadOpticsSlot(idx);
+      else previewOpticsTocSlot(idx);
+    };
+
+    if (!isRemote) {
+      const tc = document.createElement('canvas');
+      tc.className = 'item-thumb';
+      tc.width = r.w;
+      tc.height = r.h;
+      const scale = Math.min(44 / r.w, 44 / r.h, 2);
+      tc.style.width = Math.max(18, Math.round(r.w * scale)) + 'px';
+      tc.style.height = Math.max(18, Math.round(r.h * scale)) + 'px';
+      drawRgb565ToCtx(tc.getContext('2d'), it.bytes, 0, r.w, r.h);
+      left.appendChild(tc);
+    } else {
+      const ph = document.createElement('div');
+      ph.className = 'item-thumb-remote';
+      ph.innerHTML = 'REMOTE<br>&darr; pull';
+      left.appendChild(ph);
+    }
+
+    const info = document.createElement('div');
+    const posStr = (r.x || r.y) ? ` @(${r.x},${r.y})` : '';
+    const remBadge = isRemote ? ' <span style="color:var(--warn);font-size:0.7rem;">[REMOTE]</span>' : '';
+    info.innerHTML = `
+      <div><strong>#${idx + 1} ${it.name}</strong>${remBadge}</div>
+      <div class="item-meta">0x${hexAddr} • ${r.w}×${r.h}${posStr} • ${r.frames}f${r.frames > 1 ? ' @ ' + r.delayMs + 'ms' + fpsStr : ''} • ${Math.round(r.byteLen / 1024)} KB</div>
+    `;
+    left.appendChild(info);
+
+    const actions = document.createElement('div');
+    actions.className = 'item-actions';
+
+    const dlBtn = document.createElement('button');
+    dlBtn.className = 'sec';
+    dlBtn.textContent = '↓';
+    dlBtn.title = `Download & preview Slot #${idx + 1} from vape`;
+    dlBtn.onclick = () => downloadOpticsSlot(idx);
+
+    const ulBtn = document.createElement('button');
+    ulBtn.className = 'teal';
+    ulBtn.textContent = '↑';
+    ulBtn.title = `Upload selected Optics pattern/playlist into Slot #${idx + 1} in-place`;
+    ulBtn.onclick = () => uploadOpticsSlot(idx);
+
+    actions.appendChild(dlBtn);
+    actions.appendChild(ulBtn);
+
+    div.appendChild(left);
+    div.appendChild(actions);
+    list.appendChild(div);
+
+    const timing = (r.frames > 1) ? ` ${r.frames}f @ ${r.delayMs}ms${fpsStr}` : ' 1f still';
+    lines.push(`  #${idx + 1} 0x${hexAddr}..0x${endHex}  ${r.w}×${r.h}@(${r.x},${r.y})${timing}  (${Math.round(r.byteLen / 1024)} KB)${isRemote ? ' [REMOTE]' : ''}`);
+    totalUsedBytes += r.byteLen;
+    if (r.addr + r.byteLen > maxEnd) maxEnd = r.addr + r.byteLen;
+  });
+
+  const usedKb = Math.round(totalUsedBytes / 1024);
+  const freeKb = Math.max(0, Math.round((GALLERY_TOC_ADDR - maxEnd) / 1024));
+  const ver = (tocInfo && tocInfo.version) ? tocInfo.version : GALLERY_VERSION;
+  usageEl.textContent = `${opticsTocItems.length} on-device slot(s) • ${usedKb} KB / ${(GALLERY_TOC_ADDR / 1024).toFixed(0)} KB used • ${freeKb} KB free`;
+  mapEl.textContent = `GRAZ TOC v${ver} @ 0x3FE000 (${opticsTocItems.length} slots, ${usedKb} KB used, ${freeKb} KB free):\n` + lines.join('\n');
+  mapEl.classList.remove('hidden');
+}
+
+window.addEventListener('beforeunload', () => {
+  stopOpticsSlotAnim();
+});
 
 function buildGrazToc(count) {
   const buf = new Uint8Array(SECTOR_SIZE);
@@ -1133,8 +1661,291 @@ async function spiWriteBatch(startAddr, bytes) {
   throw new Error(`Write failed @ 0x${startAddr.toString(16)}: ${lastErr}`);
 }
 
+async function spiDumpRange(startAddr, len, onProgress) {
+  let lastErr = '';
+  const url = apiUrl(`/api/spi_dump?addr=0x${(startAddr >>> 0).toString(16)}&len=${len >>> 0}`);
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const r = await fetch(url);
+      if (!r.ok) {
+        lastErr = `HTTP ${r.status}: ${await r.text()}`;
+      } else if (r.body && typeof r.body.getReader === 'function') {
+        const expected = parseInt(r.headers.get('Content-Length') || String(len), 10) || len;
+        const out = new Uint8Array(expected);
+        const reader = r.body.getReader();
+        let got = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value && value.length > 0) {
+            const take = Math.min(value.length, expected - got);
+            if (take > 0) {
+              out.set(value.subarray(0, take), got);
+              got += take;
+            }
+            if (onProgress) onProgress(got, expected);
+          }
+        }
+        if (got === expected) return out;
+        lastErr = `Short stream (${got}/${expected} B)`;
+      } else {
+        const buf = new Uint8Array(await r.arrayBuffer());
+        if (buf.length === len) {
+          if (onProgress) onProgress(buf.length, len);
+          return buf;
+        }
+        lastErr = `Short read (${buf.length}/${len} B)`;
+      }
+    } catch (e) {
+      lastErr = e.message || String(e);
+    }
+    if (attempt < 2) await new Promise(res => setTimeout(res, 300));
+  }
+  throw new Error(`spi_dump(0x${startAddr.toString(16)}, ${len}) failed: ${lastErr}`);
+}
+
 async function spiFinish() {
   try { await fetch(apiUrl('/api/spi_finish'), { method: 'POST' }); } catch (_) {}
+}
+
+async function checkOpticsTocFromVape() {
+  const btn = document.getElementById('btnOpticsCheckToc');
+  btn.disabled = true;
+  setProgress(5);
+  let active = false;
+  try {
+    const t0 = Date.now();
+    const j = await spiInit();
+    active = true;
+    const b = document.getElementById('espBadge');
+    b.textContent = `SPI ${j.jedec}`;
+    b.style.background = '#166534';
+    log(`Checking GRAZ TOC @ 0x3FE000 (JEDEC=${j.jedec}, loader=${j.spi_loader || 'legacy'})...`);
+
+    const tocSec = await spiDumpRange(GALLERY_TOC_ADDR, SECTOR_SIZE);
+    await spiFinish();
+    active = false;
+    setProgress(100);
+
+    const elapsedSec = Math.max(0.05, (Date.now() - t0) / 1000);
+    const graz = parseGrazTocSector(tocSec);
+    if (!graz) {
+      const msg = `No valid GRAZ TOC found at 0x3FE000 (${elapsedSec.toFixed(1)}s) — current pattern & local playlist untouched.`;
+      setOpticsTocStatus(msg, 'warn');
+      log(msg);
+      return;
+    }
+
+    stopOpticsSlotAnim();
+    opticsTocItems = graz.entries.map(e => ({
+      name: `Slot #${e.index + 1}${e.frames > 1 ? ' Anim' : ' Still'}`,
+      flash_addr: e.flash_addr,
+      x: e.x, y: e.y, w: e.w, h: e.h,
+      frames: e.frames,
+      delayMs: e.delayMs,
+      stride: e.stride,
+      fps: e.fps,
+      byteLen: e.byteLen,
+      remoteOnly: true,
+      bytes: null
+    }));
+    renderOpticsTocList(graz);
+    const usedKb = Math.round(graz.totalBytes / 1024);
+    const freeKb = Math.max(0, Math.round((GALLERY_TOC_ADDR - graz.maxEnd) / 1024));
+    const msg = `GRAZ TOC checked (${elapsedSec.toFixed(1)}s): ${graz.entryCount} slot(s), ${usedKb} KB used, ${freeKb} KB free (pixels not downloaded yet).`;
+    setOpticsTocStatus(msg, 'info');
+    log(msg);
+  } catch (e) {
+    const msg = `Check TOC error: ${e.message || e}`;
+    setOpticsTocStatus(msg, 'err');
+    log(msg);
+  } finally {
+    if (active) await spiFinish();
+    btn.disabled = false;
+  }
+}
+
+async function downloadOpticsSlot(idx) {
+  const it = opticsTocItems[idx];
+  if (!it) return;
+  const resolved = getGrazResolvedItems(opticsTocItems);
+  const r = resolved[idx];
+  if (!r || r.byteLen <= 0 || r.addr + r.byteLen > GALLERY_TOC_ADDR) {
+    const msg = `Slot #${idx + 1} download blocked: invalid bounds.`;
+    setOpticsTocStatus(msg, 'err');
+    log(msg);
+    return;
+  }
+
+  let active = false;
+  setProgress(2);
+  try {
+    const hexAddr = r.addr.toString(16).toUpperCase().padStart(6, '0');
+    log(`Downloading Slot #${idx + 1} "${it.name}" (0x${hexAddr}, ${(r.byteLen / 1024).toFixed(1)} KB)...`);
+    const j = await spiInit();
+    active = true;
+    const t0 = Date.now();
+    let lastLogMs = t0;
+
+    const data = await spiDumpRange(r.addr, r.byteLen, (got, total) => {
+      const pct = Math.max(4, Math.round((got / Math.max(1, total)) * 96));
+      setProgress(pct);
+      const now = Date.now();
+      if (now - lastLogMs >= 1500 || got === total) {
+        lastLogMs = now;
+        const sec = Math.max(0.05, (now - t0) / 1000);
+        log(`Slot #${idx + 1}: ${(got / 1024).toFixed(0)}/${(total / 1024).toFixed(0)} KB (${pct}%, ${((got / 1024) / sec).toFixed(1)} KB/s)...`);
+      }
+    });
+    await spiFinish();
+    active = false;
+
+    const elapsedSec = Math.max(0.05, (Date.now() - t0) / 1000);
+    const kbps = (r.byteLen / 1024) / elapsedSec;
+
+    it.flash_addr = r.addr;
+    it.byteLen = data.length;
+    it.bytes = data;
+    it.remoteOnly = false;
+
+    setProgress(100);
+    renderOpticsTocList();
+    previewOpticsTocSlot(idx);
+    const doneMsg = `Downloaded Slot #${idx + 1} (0x${hexAddr}, ${(data.length / 1024).toFixed(1)} KB) in ${elapsedSec.toFixed(1)}s (${kbps.toFixed(1)} KB/s).`;
+    setOpticsTocStatus(doneMsg, 'info');
+    log(doneMsg);
+  } catch (e) {
+    const msg = `Slot #${idx + 1} download error: ${e.message || e}`;
+    setOpticsTocStatus(msg, 'err');
+    log(msg);
+  } finally {
+    if (active) await spiFinish();
+  }
+}
+
+async function uploadOpticsSlot(idx) {
+  const it = opticsTocItems[idx];
+  if (!it) return;
+
+  const srcMode = document.getElementById('opticsUploadSrc').value;
+  let bytes = null;
+  let frames = 1;
+  let delayMs = 0;
+  let label = currentName || 'optics_pattern';
+
+  if (srcMode === 'playlist') {
+    if (playlist.length === 0) {
+      const msg = `Slot #${idx + 1} upload blocked: Optics Playlist is empty. Add patterns or switch Upload Source to "Current Pattern".`;
+      setOpticsTocStatus(msg, 'err');
+      log(msg);
+      return;
+    }
+    frames = playlist.length;
+    delayMs = frames > 1 ? Math.max(15, parseInt(document.getElementById('opticsAnimDelayMs').value, 10) || 100) : 0;
+    bytes = new Uint8Array(frames * FRAME_BYTES);
+    playlist.forEach((p, i) => bytes.set(p.bytes, i * FRAME_BYTES));
+    label = `Optics_${frames}f`;
+  } else {
+    bytes = slmCanvasToRgb565BE();
+    frames = 1;
+    delayMs = 0;
+  }
+
+  // Strict slot capacity check BEFORE calling /api/spi_init or touching Flash
+  const replacement = {
+    name: label,
+    x: 0,
+    y: 0,
+    w: W,
+    h: H,
+    frames,
+    delayMs,
+    stride: FRAME_BYTES,
+    bytes
+  };
+  const planRes = applyGrazSlotInPlace(opticsTocItems, idx, replacement);
+  if (!planRes.ok) {
+    setOpticsTocStatus(planRes.error, 'err');
+    log(planRes.error);
+    setProgress(0);
+    return;
+  }
+
+  let wakeLock = null;
+  let active = false;
+  setProgress(2);
+
+  try {
+    if ('wakeLock' in navigator) {
+      try { wakeLock = await navigator.wakeLock.request('screen'); } catch (_) {}
+    }
+
+    const rmwPlan = planUnalignedSectorRMW(planRes.slotAddr, bytes.length, GALLERY_TOC_ADDR);
+    const hexAddr = planRes.slotAddr.toString(16).toUpperCase().padStart(6, '0');
+    log(`Uploading Slot #${idx + 1} "${label}" (${(bytes.length / 1024).toFixed(1)} KB, ${frames}f) in-place @ 0x${hexAddr} (${rmwPlan.sectorCount} sector(s))...`);
+
+    const j = await spiInit();
+    active = true;
+    document.getElementById('espBadge').textContent = `SPI ${j.jedec}`;
+    document.getElementById('espBadge').style.background = '#166534';
+    const t0 = Date.now();
+
+    let leadOrig = null;
+    let trailOrig = null;
+    if (rmwPlan.needLeadRead) {
+      log(`Preserving unaligned leading sector 0x${rmwPlan.sectorStart.toString(16).toUpperCase()}...`);
+      leadOrig = await spiDumpRange(rmwPlan.sectorStart, SECTOR_SIZE);
+    }
+    if (rmwPlan.needTrailRead && (!rmwPlan.singleSector || !rmwPlan.needLeadRead)) {
+      const trailAddr = rmwPlan.sectorEnd - SECTOR_SIZE;
+      log(`Preserving unaligned trailing sector 0x${trailAddr.toString(16).toUpperCase()}...`);
+      trailOrig = await spiDumpRange(trailAddr, SECTOR_SIZE);
+    }
+
+    const merged = mergeSectorRMW(planRes.slotAddr, bytes, leadOrig, trailOrig, GALLERY_TOC_ADDR);
+    const writeBuf = merged.buffer;
+    const totalWriteBytes = writeBuf.length;
+
+    const batchMax = 4 * SECTOR_SIZE;
+    let written = 0;
+    let lastLogMs = t0;
+    while (written < totalWriteBytes) {
+      const chunkLen = Math.min(batchMax, totalWriteBytes - written);
+      await spiWriteBatch(rmwPlan.sectorStart + written, writeBuf.subarray(written, written + chunkLen));
+      written += chunkLen;
+      const pct = 10 + Math.round((written / Math.max(1, totalWriteBytes)) * 82);
+      setProgress(pct);
+      const now = Date.now();
+      if (now - lastLogMs >= 1500 || written === totalWriteBytes) {
+        lastLogMs = now;
+        const sec = Math.max(0.05, (now - t0) / 1000);
+        log(`Slot #${idx + 1} wrote ${(written / 1024).toFixed(0)}/${(totalWriteBytes / 1024).toFixed(0)} KB (${pct}%, ${((written / 1024) / sec).toFixed(1)} KB/s)...`);
+      }
+    }
+
+    log(`Updating GRAZ TOC @ 0x3FE000 (anchored addresses; 0x3FF000 untouched)...`);
+    await spiWriteBatch(GALLERY_TOC_ADDR, planRes.tocSector);
+    await spiFinish();
+    active = false;
+
+    const elapsedSec = Math.max(0.05, (Date.now() - t0) / 1000);
+    const kbps = ((totalWriteBytes + SECTOR_SIZE) / 1024) / elapsedSec;
+
+    opticsTocItems = planRes.updatedItems;
+    setProgress(100);
+    renderOpticsTocList();
+    previewOpticsTocSlot(idx);
+    const okMsg = `Uploaded Slot #${idx + 1} "${label}" @ 0x${hexAddr} (${(bytes.length / 1024).toFixed(1)} KB, ${frames}f) in ${elapsedSec.toFixed(1)}s (${kbps.toFixed(1)} KB/s) — TOC updated & rebooted.`;
+    setOpticsTocStatus(okMsg, 'info');
+    log(okMsg);
+  } catch (e) {
+    const msg = `Slot #${idx + 1} upload error: ${e.message || e}`;
+    setOpticsTocStatus(msg, 'err');
+    log(msg);
+  } finally {
+    if (active) await spiFinish();
+    if (wakeLock) { try { await wakeLock.release(); } catch (_) {} }
+  }
 }
 
 async function probeVape() {
@@ -1195,7 +2006,27 @@ async function flashItems(items) {
   }
 }
 
+function confirmFullGalleryOverwrite(actionLabel) {
+  if (opticsTocItems.length === 0) return true;
+  const remoteSlots = hasRemoteOnlyGallerySlots(opticsTocItems);
+  const remoteNote = remoteSlots.length > 0
+    ? ` (${remoteSlots.length} remote slot(s) have not been downloaded locally)`
+    : '';
+  const ok = confirm(
+    `${actionLabel} will overwrite the ENTIRE on-device GRAZ gallery (${opticsTocItems.length} slot(s)${remoteNote}) starting at 0x000000.\n\n` +
+    `To replace just one slot safely without wiping others, click Cancel and use that slot's ↑ Upload button under "On-Device Gallery TOC (0x3FE000)".\n\n` +
+    `Continue full gallery overwrite?`
+  );
+  if (!ok) {
+    const msg = `${actionLabel} cancelled — use a slot's ↑ button under On-Device Gallery TOC for safe single-slot patching.`;
+    setOpticsTocStatus(msg, 'warn');
+    log(msg);
+  }
+  return ok;
+}
+
 async function flashCurrentInstant() {
+  if (!confirmFullGalleryOverwrite('Flash Live')) return;
   const btn = document.getElementById('btnFlashSingle');
   btn.disabled = true;
   try {
@@ -1205,6 +2036,7 @@ async function flashCurrentInstant() {
 
 async function flashPlaylistToVape() {
   if (playlist.length === 0) return;
+  if (!confirmFullGalleryOverwrite(`Flash Playlist (${playlist.length} patterns)`)) return;
   const btn = document.getElementById('btnFlashPlaylist');
   btn.disabled = true;
   try { await flashItems(playlist); }
