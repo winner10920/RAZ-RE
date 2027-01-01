@@ -167,6 +167,23 @@ static const char RAZ_SETTINGS_HTML[] = R"settings_eof(
       <option value="4">10 kHz</option>
       <option value="5">20 kHz</option>
     </select>
+
+    <div class="row2">
+      <div>
+        <label>Home Screen Wallpaper (HOME BG)</label>
+        <select id="s_home_bg">
+          <option value="1" selected>ON (Flash Slot 0)</option>
+          <option value="0">OFF (Dark BG)</option>
+        </select>
+      </div>
+      <div>
+        <label>Pad GPIO PC14/PC15 (PAD GPIO)</label>
+        <select id="s_pad_gpio">
+          <option value="0" selected>OFF (Locked)</option>
+          <option value="1">ON (!GPIO RPC)</option>
+        </select>
+      </div>
+    </div>
   </div>
 
   <!-- 3. Local Serial Test Console -->
@@ -176,8 +193,11 @@ static const char RAZ_SETTINGS_HTML[] = R"settings_eof(
       <span class="chip" onclick="sendSerialCmd('!PING')">!PING</span>
       <span class="chip" onclick="sendSerialCmd('!STAT')">!STAT</span>
       <span class="chip" onclick="sendSerialCmd('!TIME')">!TIME</span>
+      <span class="chip" onclick="sendSerialCmd('!HOME')">!HOME</span>
       <span class="chip" onclick="sendSerialCmd('!MAIN')">!MAIN</span>
       <span class="chip" onclick="sendSerialCmd('!GALLERY')">!GALLERY</span>
+      <span class="chip" onclick="sendSerialCmd('!GPIO')">!GPIO</span>
+      <span class="chip" onclick="sendSerialCmd('!FFT PA0 20k')">!FFT PA0 20k</span>
       <span class="chip" onclick="sendSerialCmd('!WAKE')">!WAKE</span>
       <span class="chip" onclick="sendSerialCmd('!CLR 0000')">!CLR</span>
       <span class="chip" onclick="sendSerialCmd('!BL 50')">!BL 50</span>
@@ -302,7 +322,9 @@ function loadStructIntoForm(sec) {
   const dv = new DataView(sec.buffer, sec.byteOffset, sec.byteLength);
   const magic = dv.getUint32(0, true);
   const ver   = dv.getUint16(4, true);
-const autoMask = dv.getUint8(15);
+  const autoMask = dv.getUint8(15);
+  const homeBgRaw = dv.getUint8(16);
+  const padGpioRaw = dv.getUint8(17);
 
   if (magic !== SETTINGS_MAGIC || ver !== 1) {
     document.getElementById('cfgStatus').textContent =
@@ -323,20 +345,24 @@ const autoMask = dv.getUint8(15);
   document.getElementById('s_boot2w').value   = String(dv.getUint8(14) ? 1 : 0);
   document.getElementById('s_tv1_auto').value = (autoMask !== 0xFF && (autoMask & 1)) ? '1' : '0';
   document.getElementById('s_tv2_auto').value = (autoMask !== 0xFF && (autoMask & 2)) ? '1' : '0';
+  document.getElementById('s_home_bg').value  = (homeBgRaw === 0) ? '0' : '1';
+  document.getElementById('s_pad_gpio').value = (padGpioRaw === 1) ? '1' : '0';
 
   document.getElementById('cfgStatus').textContent =
-    `Loaded SET1 v${ver} from 0x3FF000 (1W=${dv.getUint8(10)?'ON':'OFF'}, 2W-Boot=${dv.getUint8(14)?'ON':'OFF'}).`;
+    `Loaded SET1 v${ver} from 0x3FF000 (1W=${dv.getUint8(10)?'ON':'OFF'}, 2W-Boot=${dv.getUint8(14)?'ON':'OFF'}, BG=${homeBgRaw===0?'OFF':'ON'}, GPIO=${padGpioRaw===1?'ON':'OFF'}).`;
   document.getElementById('vapeBadge').textContent = 'Synced';
   document.getElementById('vapeBadge').style.background = '#166534';
   return true;
 }
 
 function buildSectorFromForm() {
-  const sec = new Uint8Array(4096);
-  sec.fill(0xFF);
+  // Preserve upper sector bytes (e.g., 0x3FF800 SNK1 Snake high scores) when available
+  const sec = (lastRawSector && lastRawSector.length === 4096)
+    ? new Uint8Array(lastRawSector)
+    : new Uint8Array(4096).fill(0xFF);
   const dv = new DataView(sec.buffer);
-const autoMask = (parseInt(document.getElementById('s_tv1_auto').value, 10) ? 1 : 0) |
-                 (parseInt(document.getElementById('s_tv2_auto').value, 10) ? 2 : 0);
+  const autoMask = (parseInt(document.getElementById('s_tv1_auto').value, 10) ? 1 : 0) |
+                   (parseInt(document.getElementById('s_tv2_auto').value, 10) ? 2 : 0);
 
   dv.setUint32(0, SETTINGS_MAGIC, true);
   dv.setUint16(4, 1, true);
@@ -350,6 +376,8 @@ const autoMask = (parseInt(document.getElementById('s_tv1_auto').value, 10) ? 1 
   dv.setUint8(13, parseInt(document.getElementById('s_pwm_freq').value, 10));
   dv.setUint8(14, parseInt(document.getElementById('s_boot2w').value, 10));
   dv.setUint8(15, autoMask);
+  dv.setUint8(16, parseInt(document.getElementById('s_home_bg').value, 10));
+  dv.setUint8(17, parseInt(document.getElementById('s_pad_gpio').value, 10));
   return sec;
 }
 
@@ -389,7 +417,14 @@ async function writeVapeSettings() {
     await ensureSwdForSpi();
     const j = await spiInit();
     active = true;
+    if (!lastRawSector) {
+      const rr = await fetch(`/api/spi_read_sector?addr=${SETTINGS_ADDR}`);
+      if (rr.ok) {
+        lastRawSector = new Uint8Array(await rr.arrayBuffer());
+      }
+    }
     const sec = buildSectorFromForm();
+    lastRawSector = sec;
     const r = await fetch(`/api/spi_write_sector?addr=${SETTINGS_ADDR}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/octet-stream' },

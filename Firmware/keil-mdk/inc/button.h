@@ -124,6 +124,21 @@ uint8_t Button_GetMultiClickCount(void);
 void Button_ClearMultiClickCount(void);
 
 /**
+ * @brief Override multi-click finalization window in ms (0 restores BUTTON_MULTICLICK_WINDOW_MS)
+ */
+void Button_SetMultiClickWindow(uint16_t window_ms);
+
+/**
+ * @brief Suppress all actions/clicks from the current hold until the button is released
+ */
+void Button_IgnoreUntilRelease(void);
+
+/**
+ * @brief Return true if a press, multi-click sequence, or latched action is pending
+ */
+bool Button_HasPendingInput(void);
+
+/**
  * @brief Get monotonic 32-bit millisecond tick count derived from TIM6
  */
 uint32_t Button_GetTicks(void);

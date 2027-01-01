@@ -40,7 +40,8 @@
 
 #define TDR_HDR_Y               0U
 #define TDR_HDR_H               10U
-#define TDR_STATUS_Y            10U     /* y = 10..19: fault & distance readout */
+#define TDR_STATUS_Y            10U     /* y = 10..18: fault & distance readout */
+#define TDR_SCAN_BAR_Y          19U     /* y = 19..20: 2 px live scan progress  */
 #define TDR_BORDER_TOP_Y        20U
 #define TDR_MARKER_Y            21U     /* y = 21..23: t0 tick + fault caret    */
 #define TDR_GRAPH_Y_TOP         24U     /* Trace area top                       */
@@ -118,6 +119,41 @@ static uint8_t  s_prev_flt_x     = 0xFFU;
 static uint8_t  s_ref50_y        = TDR_REF50_Y_DEFAULT;
 static uint32_t s_zero_banner_ms = 0U;
 static uint32_t s_last_txt_ms    = 0U;
+static uint8_t  s_spin_phase     = 0U;
+static uint8_t  s_scan_bar_px    = 0U;
+
+static void tdr_draw_scan_progress(uint8_t completed, uint8_t total)
+{
+    uint8_t target_px = (total > 0U)
+                      ? (uint8_t)(((uint16_t)completed * NV3029_WIDTH) / total)
+                      : 0U;
+    if (target_px > NV3029_WIDTH) {
+        target_px = NV3029_WIDTH;
+    }
+
+    if (completed == 0U || target_px < s_scan_bar_px) {
+        /* Reset 2 px track: row 19 black, row 20 darkgrey baseline */
+        LCD_FillRect(0U, TDR_SCAN_BAR_Y, NV3029_WIDTH, 1U, COLOR_BLACK);
+        LCD_FillRect(0U, (uint8_t)(TDR_SCAN_BAR_Y + 1U), NV3029_WIDTH, 1U, COLOR_DARKGREY);
+        s_scan_bar_px = 0U;
+    }
+
+    if (target_px > s_scan_bar_px) {
+        LCD_FillRect(s_scan_bar_px, TDR_SCAN_BAR_Y,
+                     (uint8_t)(target_px - s_scan_bar_px), 2U, COLOR_CYAN);
+        s_scan_bar_px = target_px;
+    }
+}
+
+static void tdr_draw_spinner(void)
+{
+    static const char k_spin[4] = { '|', '/', '-', '\\' };
+    char s[2];
+    s[0] = k_spin[s_spin_phase & 3U];
+    s[1] = '\0';
+    s_spin_phase++;
+    LCD_draw_string(58U, 1U, s, COLOR_YELLOW, COLOR_NAVY, 1U);
+}
 
 /* ============================================================================
  * Pure Integer TDR Physics & Fault Analysis Engine (0 float/double)
@@ -492,17 +528,31 @@ static void tdr_hw_stop_pulses(void)
 
 /**
  * @brief Acquire one averaged ETS trace across num_pts delay bins.
+ *        When allow_abort is true, polls Button_Update() on every bin and
+ *        immediately aborts + stops pulses if user button input is detected.
+ * @return true if the full sweep completed, false if aborted for button input.
  */
-static void tdr_capture_trace(uint16_t *dst)
+static bool tdr_capture_trace(uint16_t *dst, bool allow_abort)
 {
     const TdrRangeCfg_t *rcfg = &k_tdr_ranges[s_range_idx];
     uint8_t  num_pts    = rcfg->num_pts;
     uint8_t  step_ticks = rcfg->step_ticks;
     uint32_t clr_endc   = (~(uint32_t)ADC_FLAG_ENDC) & ADC_STS_RESERVE_MASK;
 
+    if (allow_abort) {
+        Button_Update();
+        if (Button_HasPendingInput()) {
+            tdr_hw_stop_pulses();
+            return false;
+        }
+    }
+
     if (!s_hw_ready) {
         tdr_hw_configure();
     }
+
+    tdr_draw_spinner();
+    tdr_draw_scan_progress(0U, num_pts);
 
     if (s_hw_mode == TDR_MODE_COIL) {
         /* Hardware-timed zero-jitter ETS: TIM1_CH3 drives TV2 at CNT==4160,
@@ -538,8 +588,14 @@ static void tdr_capture_trace(uint16_t *dst)
             }
             dst[i] = (uint16_t)((acc + (TDR_AVG_PULSES / 2U)) / TDR_AVG_PULSES);
 
-            if ((i & 0x1FU) == 0x1FU) {
-                Button_Update();
+            Button_Update();
+            if (allow_abort && Button_HasPendingInput()) {
+                tdr_hw_stop_pulses();
+                return false;
+            }
+
+            if ((i & 0x0FU) == 0x0FU) {
+                tdr_draw_scan_progress((uint8_t)(i + 1U), num_pts);
                 if (IWDG_IsEnabled()) {
                     IWDG_Feed();
                 }
@@ -593,8 +649,14 @@ static void tdr_capture_trace(uint16_t *dst)
             }
             dst[i] = (uint16_t)((acc + (TDR_AVG_PULSES / 2U)) / TDR_AVG_PULSES);
 
-            if ((i & 0x1FU) == 0x1FU) {
-                Button_Update();
+            Button_Update();
+            if (allow_abort && Button_HasPendingInput()) {
+                tdr_hw_stop_pulses();
+                return false;
+            }
+
+            if ((i & 0x0FU) == 0x0FU) {
+                tdr_draw_scan_progress((uint8_t)(i + 1U), num_pts);
                 if (IWDG_IsEnabled()) {
                     IWDG_Feed();
                 }
@@ -602,6 +664,9 @@ static void tdr_capture_trace(uint16_t *dst)
         }
         GPIOA->PBC = GPIO_PIN_4;
     }
+
+    tdr_draw_scan_progress(num_pts, num_pts);
+    return true;
 }
 
 /* ============================================================================
@@ -960,8 +1025,8 @@ void TDR_ZeroCalibrate(void)
     uint16_t *baseline = tdr_buf_baseline();
     const TdrRangeCfg_t *rcfg = &k_tdr_ranges[s_range_idx];
 
-    /* Capture fresh open-lead trace and store as baseline[] */
-    tdr_capture_trace(trace);
+    /* Capture fresh open-lead trace and store as baseline[] (never abort during cal) */
+    (void)tdr_capture_trace(trace, false);
     memcpy(baseline, trace, (size_t)rcfg->num_pts * sizeof(uint16_t));
 
     /* Estimate exact open-lead t0 and full-scale V_open */
@@ -1014,8 +1079,10 @@ void TDR_Update(void)
     uint8_t  *prev_y1 = tdr_buf_prev_y1();
     const TdrRangeCfg_t *rcfg = &k_tdr_ranges[s_range_idx];
 
-    /* 1. Acquire averaged ETS trace */
-    tdr_capture_trace(trace);
+    /* 1. Acquire averaged ETS trace (aborts immediately on button input) */
+    if (!tdr_capture_trace(trace, true)) {
+        return;
+    }
 
     /* 2. Analyze launch t0, fault type (OPEN/SHRT/MTCH), and distance */
     bool use_cal = s_zeroed && (s_zero_range_idx == s_range_idx) && (s_zero_hw_mode == s_hw_mode);

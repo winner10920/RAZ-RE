@@ -13,7 +13,7 @@ build:
   packs:
     - pack: NSING::N32G031_DFP@1.0.5
       path: ${CMSIS_PACK_ROOT}/NSING/N32G031_DFP/1.0.5
-  optimize: debug
+  optimize: size
   debug: on
   misc:
     ASM:
@@ -181,6 +181,10 @@ build:
         - file: ../../../../src/fft_analyzer.c
           category: sourceC
         - file: ../../../../src/tdr.c
+          category: sourceC
+        - file: ../../../../src/homescreen.c
+          category: sourceC
+        - file: ../../../../src/snake.c
           category: sourceC
   licenses:
     - license: <unknown>

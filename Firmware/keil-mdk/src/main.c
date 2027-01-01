@@ -56,8 +56,10 @@
 #include "oscilloscope.h"
 #include "fft_analyzer.h"
 #include "tdr.h"
+#include "homescreen.h"
+#include "snake.h"
 
-#define INST_HOLD_DECISION_MS   2500U
+static bool s_diag_active = false;
 
 static bool instrument_is_active(void)
 {
@@ -69,6 +71,104 @@ static void instrument_exit_all(void)
     if (Oscilloscope_IsActive()) Oscilloscope_Exit();
     if (FFTAnalyzer_IsActive())  FFTAnalyzer_Exit();
     if (TDR_IsActive())          TDR_Exit();
+}
+
+static void app_exit_all(void)
+{
+    instrument_exit_all();
+    if (Snake_IsActive())      Snake_Exit();
+    if (Settings_IsActive())   Settings_Exit(false);
+    if (Gallery_IsActive())    Gallery_Exit();
+    if (HomeScreen_IsActive()) HomeScreen_Exit();
+    s_diag_active = false;
+}
+
+static void apply_sleep_policy(bool low_batt_mode)
+{
+    if (low_batt_mode) {
+        SleepWake_EnableTimeout(LOW_BATT_TIMEOUT_SEC);
+    } else if (SerialRPC_IsActive()) {
+        SleepWake_EnableTimeout(Settings_GetSerialSleepSec());
+    } else if (Gallery_IsActive()) {
+        SleepWake_EnableTimeout(Settings_GetGallerySleepSec());
+    } else {
+        SleepWake_EnableTimeout(Settings_GetMainSleepSec());
+    }
+}
+
+static void return_to_home(bool low_batt_mode)
+{
+    app_exit_all();
+    HomeScreen_Enter();
+    apply_sleep_policy(low_batt_mode);
+    SleepWake_ResetTimer();
+}
+
+static void enter_diagnostics(bool low_batt_mode)
+{
+    app_exit_all();
+    s_diag_active = true;
+    LCD_fill_screen(COLOR_BLACK);
+    apply_sleep_policy(low_batt_mode);
+    SleepWake_ResetTimer();
+}
+
+static void launch_home_app(HomeAppId_t app, bool low_batt_mode, bool *rpc_was_active)
+{
+    HomeScreen_Exit();
+    switch (app) {
+    case HOME_APP_DIAG:
+        enter_diagnostics(low_batt_mode);
+        break;
+    case HOME_APP_GALLERY:
+        Gallery_Enter();
+        if (!Gallery_IsActive()) {
+            HomeScreen_Enter();
+        }
+        apply_sleep_policy(low_batt_mode);
+        SleepWake_ResetTimer();
+        break;
+    case HOME_APP_FFT:
+        FFTAnalyzer_Enter();
+        apply_sleep_policy(low_batt_mode);
+        SleepWake_ResetTimer();
+        break;
+    case HOME_APP_SCOPE:
+        Oscilloscope_Enter();
+        apply_sleep_policy(low_batt_mode);
+        SleepWake_ResetTimer();
+        break;
+    case HOME_APP_TDR:
+        TDR_Enter();
+        apply_sleep_policy(low_batt_mode);
+        SleepWake_ResetTimer();
+        break;
+    case HOME_APP_UART:
+        Settings_ApplyOutputsOff();
+        if (!SerialRPC_IsActive()) {
+            SerialRPC_Init(115200);
+        }
+        if (rpc_was_active) {
+            *rpc_was_active = true;
+        }
+        SerialRPC_TermClear(COLOR_BLACK);
+        apply_sleep_policy(low_batt_mode);
+        SleepWake_ResetTimer();
+        break;
+    case HOME_APP_SETTINGS:
+        Settings_Enter();
+        apply_sleep_policy(low_batt_mode);
+        SleepWake_ResetTimer();
+        break;
+    case HOME_APP_SNAKE:
+        Snake_Enter();
+        apply_sleep_policy(low_batt_mode);
+        SleepWake_ResetTimer();
+        break;
+    default:
+        HomeScreen_Enter();
+        break;
+    }
 }
 
 /* Set from debugger to switch modes:
@@ -300,25 +400,25 @@ void setup(void)
 bool SerialRPC_OnModeCommand(SerialRpcScreenMode_t mode)
 {
     if (mode == SRPC_MODE_TERM) {
-        instrument_exit_all();
-        if (Settings_IsActive()) Settings_Exit(false);
-        if (Gallery_IsActive())  Gallery_Exit();
+        app_exit_all();
+        return true;
+    }
+    if (mode == SRPC_MODE_HOME) {
+        app_exit_all();
+        HomeScreen_Enter();
+        SleepWake_ResetTimer();
         return true;
     }
     if (mode == SRPC_MODE_MAIN) {
-        instrument_exit_all();
-        if (Settings_IsActive()) Settings_Exit(false);
-        if (Gallery_IsActive())  Gallery_Exit();
+        app_exit_all();
+        s_diag_active = true;
         LCD_fill_screen(COLOR_BLACK);
         SleepWake_ResetTimer();
         return true;
     }
     if (mode == SRPC_MODE_GALLERY) {
-        instrument_exit_all();
-        if (Settings_IsActive()) Settings_Exit(false);
-        if (!Gallery_IsActive()) {
-            Gallery_Enter();
-        }
+        app_exit_all();
+        Gallery_Enter();
         SleepWake_ResetTimer();
         return Gallery_IsActive();
     }
@@ -327,7 +427,8 @@ bool SerialRPC_OnModeCommand(SerialRpcScreenMode_t mode)
 
 /**
  * @brief Main application screen loop
- * Handles button input, multi-click, USART1 RPC/terminal, sleep/wake, and live telemetry.
+ * Boots to the phone-style Home Screen and dispatches all apps, global shortcuts,
+ * USART1 RPC/terminal, unified sleep policy, and live telemetry.
  */
 void mainScreen(void)
 {
@@ -335,25 +436,15 @@ void mainScreen(void)
     static const char *last_action_label  = "NONE ";
     static uint8_t     last_clicks        = 0U;
     bool swd_hold_latched = false;
-    bool rpc_was_active = false;
-    bool low_batt_mode = false;
+    bool rpc_was_active   = false;
+    bool low_batt_mode    = false;
 
-    /* Consecutive 2-second hold gesture tracker from Main Dashboard:
-     *   2x holds -> Oscilloscope, 3x holds -> FFT Analyzer, 4x holds -> TDR */
-    uint8_t  inst_hold_count          = 0U;
-    uint32_t inst_last_hold_release   = 0U;
-    uint32_t inst_cur_hold_ms         = 0U;
-    bool     inst_btn_was_pressed     = false;
-    bool     inst_hold_ignore_release = false;
-
-    LCD_StreamFromFlash(80, 75, 40, 40, 0x0A000);
-    displayFullPhotoChunked(0x0);
+    /* Populate initial battery & temperature readings before painting Home Screen */
+    VoltageMonitor_UpdateReadings();
     feed_wdg();
-    Delay(2000);
-    LCD_fill_screen(COLOR_BLACK);
 
     SleepWake_SetDebugMode(DEBUG_SLEEP != 0);
-    SleepWake_ResetTimer();
+    return_to_home(low_batt_mode);
 
     uint32_t last_ui_ms = Button_GetTicks();
 
@@ -367,58 +458,48 @@ void mainScreen(void)
             }
         }
 
-     /* Service 2-wire boot guard + optional 1-wire CC auto-detect */
-bool rpc_ow = SerialRPC_ServiceOneWire(115200, Settings_IsOneWireEnabled());
-bool rpc_2w = SerialRPC_ServiceBootGuard(115200, 5000) ||
-              SerialRPC_ServiceAuto2Wire(115200, 5000, Settings_IsBoot2WireEnabled());
-bool rpc_active = rpc_ow || rpc_2w;
+        /* Service 2-wire boot guard + optional 1-wire CC auto-detect */
+        bool rpc_ow = SerialRPC_ServiceOneWire(115200, Settings_IsOneWireEnabled());
+        bool rpc_2w = SerialRPC_ServiceBootGuard(115200, 5000) ||
+                      SerialRPC_ServiceAuto2Wire(115200, 5000, Settings_IsBoot2WireEnabled());
+        bool rpc_active = rpc_ow || rpc_2w;
 
-     if (rpc_active != rpc_was_active) {
-         rpc_was_active = rpc_active;
-         inst_hold_count = 0U;
-         if (rpc_active) {
-             instrument_exit_all();
-             Gallery_Exit();
-             if (Settings_IsActive()) Settings_Exit(false);
-             uint16_t ser_slp = Settings_GetSerialSleepSec();
-             SleepWake_EnableTimeout(low_batt_mode ? LOW_BATT_TIMEOUT_SEC : ser_slp);
-             SerialRPC_TermClear(COLOR_BLACK);
-         } else {
-             SleepWake_EnableTimeout(low_batt_mode ? LOW_BATT_TIMEOUT_SEC : Settings_GetMainSleepSec());
-             LCD_fill_screen(COLOR_BLACK);
-         }
-         SleepWake_ResetTimer();
-     }
-     if (rpc_active) {
-         if (!low_batt_mode && Settings_GetSerialSleepSec() == 0U) {
-             SleepWake_ResetTimer(); /* NEVER (infinity) sleep in serial mode */
-         }
-         if (SerialRPC_Poll()) {
-             SleepWake_ResetTimer();
-         }
-uint32_t boot_baud = SerialRPC_TakePendingBootBaud();
-if (boot_baud != 0UL) {
-    inst_hold_count = 0U;
-    instrument_exit_all();
-    if (Settings_IsActive()) Settings_Exit(false);
-    if (Gallery_IsActive())  Gallery_Exit();
-    SerialBoot_Run(boot_baud);
-}
+        if (rpc_active != rpc_was_active) {
+            rpc_was_active = rpc_active;
+            if (rpc_active) {
+                app_exit_all();
+                SerialRPC_TermClear(COLOR_BLACK);
+            } else {
+                enter_diagnostics(low_batt_mode);
+            }
+            apply_sleep_policy(low_batt_mode);
+            SleepWake_ResetTimer();
+        }
+        if (rpc_active) {
+            if (!low_batt_mode && Settings_GetSerialSleepSec() == 0U) {
+                SleepWake_ResetTimer(); /* NEVER (infinity) sleep in serial mode */
+            }
+            if (SerialRPC_Poll()) {
+                SleepWake_ResetTimer();
+            }
+            uint32_t boot_baud = SerialRPC_TakePendingBootBaud();
+            if (boot_baud != 0UL) {
+                app_exit_all();
+                SerialBoot_Run(boot_baud);
+            }
+        }
 
-     }
-
-
-
-
-        /* 7-second hold on PA7: toggle cleanly between SWD Dashboard and USART1 Terminal */
+        /* 7-second hold on PA7: global shortcut from ANY screen/app to UART Mode
+         * (or back to SWD/Diagnostics if already in UART Mode). Consumes release
+         * so releasing the 7 s hold never triggers UART's 1x exit! */
         if (Button_IsPressed()) {
             if (!swd_hold_latched && (Button_GetPressDuration() >= 7000U)) {
                 swd_hold_latched = true;
-                inst_hold_count = 0U;
-                inst_hold_ignore_release = true;
-                instrument_exit_all();
-                bool now_uart    = SerialRPC_ToggleMode(115200);
-                rpc_was_active   = now_uart;
+                Button_IgnoreUntilRelease();
+                app_exit_all();
+                Settings_ApplyOutputsOff();
+                bool now_uart     = SerialRPC_ToggleMode(115200);
+                rpc_was_active    = now_uart;
                 last_action_label = now_uart ? "UART " : "SWD! ";
 
                 LCD_fill_screen(COLOR_BLACK);
@@ -428,193 +509,156 @@ if (boot_baud != 0UL) {
                 if (now_uart) {
                     SerialRPC_TermClear(COLOR_BLACK);
                 } else {
-                    LCD_fill_screen(COLOR_BLACK);
+                    enter_diagnostics(low_batt_mode);
                 }
+                apply_sleep_policy(low_batt_mode);
                 SleepWake_ResetTimer();
             }
         } else {
             swd_hold_latched = false;
         }
 
-        /* Track consecutive 2-second holds (2000..6999 ms) on Main Dashboard:
-         *   1x release: show "HOLD 1/4", wait up to 2500 ms for 2nd hold
-         *   2x release: show "2:OSC (3:FFT 4:TDR)", enter Scope if 2500 ms expires
-         *   3x release: show "3:FFT (4:TDR...)", enter FFT if 2500 ms expires
-         *   4x release: enter TDR immediately
-         * Inter-hold decision timer is paused while button is actively held down. */
-        bool on_main_dash = (!SerialRPC_IsActive() && !Gallery_IsActive() &&
-                             !Settings_IsActive() && !instrument_is_active());
-        if (on_main_dash) {
-            uint32_t hold_now = Button_GetTicks();
-            if (Button_IsPressed()) {
-                if (!inst_btn_was_pressed) {
-                    inst_btn_was_pressed = true;
-                    inst_hold_ignore_release = Button_WasPressedOnWakeup();
-                    inst_cur_hold_ms = 0U;
-                }
-                inst_cur_hold_ms = Button_GetPressDuration();
-            } else {
-                if (inst_btn_was_pressed) {
-                    inst_btn_was_pressed = false;
-                    uint32_t dur = Button_GetPressDuration();
-                    if (inst_cur_hold_ms > dur) {
-                        dur = inst_cur_hold_ms;
-                    }
-                    if (!inst_hold_ignore_release && !swd_hold_latched &&
-                        (dur >= 2000U) && (dur < 7000U)) {
-                        inst_hold_count++;
-                        inst_last_hold_release = hold_now;
-                        if (inst_hold_count >= 4U) {
-                            inst_hold_count = 0U;
-                            Button_ClearAction();
-                            Button_ClearMultiClickCount();
-                            TDR_Enter();
-                        } else if (inst_hold_count == 3U) {
-                            LCD_draw_string(0, 60, "3:FFT (4:TDR...)    ", COLOR_YELLOW, COLOR_BLACK, 1);
-                        } else if (inst_hold_count == 2U) {
-                            LCD_draw_string(0, 60, "2:OSC (3:FFT 4:TDR) ", COLOR_YELLOW, COLOR_BLACK, 1);
-                        } else {
-                            LCD_draw_string(0, 60, "HOLD 1/4            ", COLOR_YELLOW, COLOR_BLACK, 1);
-                        }
-                    } else {
-                        if (inst_hold_count > 0U) {
-                            inst_hold_count = 0U;
-                            LCD_draw_string(0, 60, "                     ", COLOR_BLACK, COLOR_BLACK, 1);
-                        }
-                    }
-                    inst_hold_ignore_release = false;
-                    inst_cur_hold_ms = 0U;
-                } else if ((inst_hold_count > 0U) && ((hold_now - inst_last_hold_release) >= INST_HOLD_DECISION_MS)) {
-                    uint8_t chosen = inst_hold_count;
-                    inst_hold_count = 0U;
-                    LCD_draw_string(0, 60, "                     ", COLOR_BLACK, COLOR_BLACK, 1);
-                    if (chosen == 2U) {
-                        Button_ClearAction();
-                        Button_ClearMultiClickCount();
-                        Oscilloscope_Enter();
-                    } else if (chosen == 3U) {
-                        Button_ClearAction();
-                        Button_ClearMultiClickCount();
-                        FFTAnalyzer_Enter();
-                    }
-                }
+        /* Home Screen: live 1.5 s hold launches selected app immediately & consumes release */
+        if (HomeScreen_IsActive() && !SerialRPC_IsActive() &&
+            Button_IsPressed() && !Button_WasPressedOnWakeup() && !swd_hold_latched) {
+            uint32_t dur = Button_GetPressDuration();
+            if ((dur >= HOME_OPEN_HOLD_MS) && (dur < 7000U)) {
+                Button_IgnoreUntilRelease();
+                launch_home_app(HomeScreen_GetSelected(), low_batt_mode, &rpc_was_active);
             }
-        } else {
-            inst_hold_count          = 0U;
-            inst_btn_was_pressed     = false;
-            inst_hold_ignore_release = false;
-            inst_cur_hold_ms         = 0U;
+        }
+
+        /* Snake Game: live 3.0 s hold exits cleanly back to Home Screen & consumes release */
+        if (Snake_IsActive() && !SerialRPC_IsActive() &&
+            Button_IsPressed() && !Button_WasPressedOnWakeup() && !swd_hold_latched) {
+            uint32_t dur = Button_GetPressDuration();
+            if ((dur >= SNAKE_EXIT_HOLD_MS) && (dur < 7000U)) {
+                Button_IgnoreUntilRelease();
+                return_to_home(low_batt_mode);
+            }
         }
 
         if (Button_IsPressed() || (GPIO_ReadInputDataBit(LP4086_CHRG_PIN) == RESET)) {
             SleepWake_ResetTimer();
         }
 
-     /* Handle debounced short / live long / live very-long presses */
-     ButtonState_t button_action = Button_GetLastAction();
-     if (button_action != BUTTON_STATE_NONE) {
-         SleepWake_ResetTimer();
-         switch (button_action) {
-         case BUTTON_STATE_SHORT_PRESS:
-             last_action_label = "SHORT";
-             break;
-         case BUTTON_STATE_LONG_PRESS:
-             last_action_label = "LONG ";
-             if (TDR_IsActive()) {
-                 TDR_ZeroCalibrate();
-             } else if (Oscilloscope_IsActive()) {
-                 Oscilloscope_ToggleHold();
-             } else if (Settings_IsActive()) {
-                 Settings_NextItem();
-             } else if (Gallery_IsActive()) {
-                 Gallery_Exit();
-                 SleepWake_EnableTimeout(low_batt_mode ? LOW_BATT_TIMEOUT_SEC : Settings_GetMainSleepSec());
-             }
-             break;
-         case BUTTON_STATE_VERY_LONG_PRESS:
-             last_action_label = "VLONG";
-             if (Settings_IsActive()) {
-                 Settings_Exit(true);
-             }
-             break;
-         default:
-             break;
-         }
-         Button_ClearAction();
-     }
+        /* Handle debounced short / live long / live very-long presses */
+        ButtonState_t button_action = Button_GetLastAction();
+        if (button_action != BUTTON_STATE_NONE) {
+            SleepWake_ResetTimer();
+            switch (button_action) {
+            case BUTTON_STATE_SHORT_PRESS:
+                last_action_label = "SHORT";
+                break;
+            case BUTTON_STATE_LONG_PRESS:
+                last_action_label = "LONG ";
+                if (TDR_IsActive()) {
+                    TDR_ZeroCalibrate();
+                } else if (Oscilloscope_IsActive()) {
+                    Oscilloscope_ToggleHold();
+                } else if (Settings_IsActive()) {
+                    Settings_NextItem();
+                } else if (Gallery_IsActive()) {
+                    return_to_home(low_batt_mode);
+                }
+                break;
+            case BUTTON_STATE_VERY_LONG_PRESS:
+                last_action_label = "VLONG";
+                if (Settings_IsActive()) {
+                    Settings_Exit(true);
+                    return_to_home(low_batt_mode);
+                }
+                break;
+            default:
+                break;
+            }
+            Button_ClearAction();
+        }
 
-     /* Handle finalized multi-click sequences */
-     uint8_t clicks = Button_GetMultiClickCount();
-     if (clicks > 0U) {
-         last_clicks = clicks;
-         inst_hold_count = 0U;
-         SleepWake_ResetTimer();
-         Button_ClearMultiClickCount();
+        /* Handle finalized multi-click sequences */
+        uint8_t clicks = Button_GetMultiClickCount();
+        if (clicks > 0U) {
+            last_clicks = clicks;
+            SleepWake_ResetTimer();
+            Button_ClearMultiClickCount();
 
-
-if (TDR_IsActive()) {
-    if (clicks == 1U) {
-        TDR_NextRange();
-    } else if (clicks == 2U) {
-        TDR_NextVF();
-    } else if (clicks == 3U) {
-        TDR_Exit();
-        SleepWake_EnableTimeout(low_batt_mode ? LOW_BATT_TIMEOUT_SEC : Settings_GetMainSleepSec());
-    } else if (clicks >= 4U) {
-        TDR_ToggleHwMode();
-    }
-} else if (Oscilloscope_IsActive()) {
-    if (clicks == 1U) {
-        Oscilloscope_NextTimebase();
-    } else if (clicks == 2U) {
-        Oscilloscope_NextPin();
-    } else if (clicks == 3U) {
-        Oscilloscope_Exit();
-        SleepWake_EnableTimeout(low_batt_mode ? LOW_BATT_TIMEOUT_SEC : Settings_GetMainSleepSec());
-    } else if (clicks >= 4U) {
-        Oscilloscope_ToggleTrigEdge();
-    }
-} else if (FFTAnalyzer_IsActive()) {
-    if (clicks == 1U) {
-        FFTAnalyzer_NextRange();
-    } else if (clicks == 2U) {
-        FFTAnalyzer_SecondaryAction();
-    } else if (clicks >= 3U) {
-        FFTAnalyzer_Exit();
-        SleepWake_EnableTimeout(low_batt_mode ? LOW_BATT_TIMEOUT_SEC : Settings_GetMainSleepSec());
-    }
-} else if (Settings_IsActive()) {
-    if (clicks >= 10U) {
-        Settings_Exit(false);
-        SerialBoot_Run(SBOOT_DEFAULT_BAUD);
-    } else if (clicks == 1U) {
-        Settings_Adjust(+1);
-    } else if (clicks == 2U) {
-        Settings_Adjust(-1);
-    } else if (clicks >= 3U) {
-        Settings_Exit(true);
-    }
-         } else if (Gallery_IsActive()) {
-             if (clicks == 1U)      Gallery_Next();
-             else if (clicks == 2U) Gallery_TogglePause();
-             else if (clicks == 3U) Gallery_Prev();
-         } else if (!SerialRPC_IsActive()) {
-             if (clicks >= 10U) {
-                 Settings_Enter();
-             } else if (clicks >= 5U) {
-                 Gallery_Enter();
-                 if (Gallery_IsActive()) {
-                     SleepWake_EnableTimeout(low_batt_mode ? LOW_BATT_TIMEOUT_SEC : Settings_GetGallerySleepSec());
-                     SleepWake_ResetTimer();
-                 }
-             }
-         }
-     }
-
-
-
-
-
+            if (SerialRPC_IsActive()) {
+                /* Single short press exits UART Mode back to SWD / Diagnostics */
+                if (clicks == 1U) {
+                    SerialRPC_ReleaseToSWD();
+                    rpc_was_active = false;
+                    enter_diagnostics(low_batt_mode);
+                }
+            } else if (HomeScreen_IsActive()) {
+                if (clicks == 1U) {
+                    HomeScreen_Next();
+                }
+            } else if (Snake_IsActive()) {
+                if (clicks == 1U) {
+                    Snake_TurnLeft();
+                } else if (clicks == 2U) {
+                    Snake_TurnRight();
+                }
+            } else if (TDR_IsActive()) {
+                if (clicks == 1U) {
+                    TDR_NextRange();
+                } else if (clicks == 2U) {
+                    TDR_NextVF();
+                } else if (clicks == 3U) {
+                    return_to_home(low_batt_mode);
+                } else if (clicks >= 4U) {
+                    TDR_ToggleHwMode();
+                }
+            } else if (Oscilloscope_IsActive()) {
+                if (clicks == 1U) {
+                    Oscilloscope_NextTimebase();
+                } else if (clicks == 2U) {
+                    Oscilloscope_NextPin();
+                } else if (clicks == 3U) {
+                    return_to_home(low_batt_mode);
+                } else if (clicks >= 4U) {
+                    Oscilloscope_ToggleTrigEdge();
+                }
+            } else if (FFTAnalyzer_IsActive()) {
+                if (clicks == 1U) {
+                    FFTAnalyzer_NextRange();
+                } else if (clicks == 2U) {
+                    FFTAnalyzer_SecondaryAction();
+                } else if (clicks >= 3U) {
+                    return_to_home(low_batt_mode);
+                }
+            } else if (Settings_IsActive()) {
+                if (clicks >= 10U) {
+                    Settings_Exit(false);
+                    SerialBoot_Run(SBOOT_DEFAULT_BAUD);
+                } else if (clicks == 1U) {
+                    Settings_Adjust(+1);
+                    if (!Settings_IsActive()) {
+                        return_to_home(low_batt_mode);
+                    }
+                } else if (clicks == 2U) {
+                    Settings_Adjust(-1);
+                    if (!Settings_IsActive()) {
+                        return_to_home(low_batt_mode);
+                    }
+                } else if (clicks >= 3U) {
+                    Settings_Exit(true);
+                    return_to_home(low_batt_mode);
+                }
+            } else if (Gallery_IsActive()) {
+                if (clicks == 1U)      Gallery_Next();
+                else if (clicks == 2U) Gallery_TogglePause();
+                else if (clicks == 3U) Gallery_Prev();
+            } else if (s_diag_active) {
+                if (clicks >= 10U) {
+                    s_diag_active = false;
+                    Settings_Enter();
+                    apply_sleep_policy(low_batt_mode);
+                } else if (clicks >= 5U) {
+                    return_to_home(low_batt_mode);
+                }
+            }
+        }
 
         /* Sleep-wake interrupt handling (for light-sleep mode) */
         if (SleepWake_IsWakeInterruptTriggered()) {
@@ -630,13 +674,10 @@ if (TDR_IsActive()) {
 
         /* Inactivity timeout -> enter ultra-low-power STOP (or SWD-safe light sleep) */
         if (SleepWake_CheckTimeout()) {
-            inst_hold_count = 0U;
-            instrument_exit_all();
+            app_exit_all();
             if (use_ultra_low_power) {
                 while (1) {
-      		    Settings_ApplyOutputsOff();
-        	    if (Settings_IsActive()) Settings_Exit(false);
-
+                    Settings_ApplyOutputsOff();
                     SleepWake_EnterUltraLowPower();
 
                     /* Allow debugger to switch modes cleanly out of sleep */
@@ -646,33 +687,27 @@ if (TDR_IsActive()) {
                     }
 
                     if (SleepWake_HandleUltraLowPowerWake()) {
-			if (low_batt_mode) {
-			    PWM_SetDutyCycle(LOW_BATT_BACKLIGHT_PCT);
-			    SleepWake_EnableTimeout(LOW_BATT_TIMEOUT_SEC);
-			} else {
-			    PWM_SetDutyCycle(Settings_GetBrightnessPct());
-			    SleepWake_EnableTimeout(Settings_GetMainSleepSec());
-			}
-
-
+                        Settings_RestorePadGpio();
+                        if (low_batt_mode) {
+                            PWM_SetDutyCycle(LOW_BATT_BACKLIGHT_PCT);
+                        } else {
+                            PWM_SetDutyCycle(Settings_GetBrightnessPct());
+                        }
 
                         if (Button_IsPressed()) {
                             Button_SetPressedOnWakeup();
                         }
                         bool mic_wake = (GPIO_ReadInputDataBit(MIC_PIN) == SET);
-			if (mic_wake) {
-			    Settings_ServiceMicAuto(low_batt_mode);
-			}
-			if (!SerialRPC_IsActive()) {
-			    Gallery_Exit();
-			    if (!mic_wake) {
-			        displayFullPhotoChunked(0x0);
-			        feed_wdg();
-			        Delay(1000);
-			    }
-			    LCD_fill_screen(COLOR_BLACK);
-			}
-			SleepWake_ResetTimer();
+                        if (mic_wake) {
+                            Settings_ServiceMicAuto(low_batt_mode);
+                        }
+                        VoltageMonitor_UpdateReadings();
+                        if (!SerialRPC_IsActive()) {
+                            return_to_home(low_batt_mode);
+                        } else {
+                            apply_sleep_policy(low_batt_mode);
+                            SleepWake_ResetTimer();
+                        }
                         break;
                     }
                 }
@@ -690,23 +725,23 @@ if (TDR_IsActive()) {
             continue;
         }
 
-
         if (TDR_IsActive()) {
             TDR_Update();
         } else if (Oscilloscope_IsActive()) {
             Oscilloscope_Update();
         } else if (FFTAnalyzer_IsActive()) {
             FFTAnalyzer_Update();
+        } else if (Snake_IsActive()) {
+            Snake_Update();
         } else if (Gallery_IsActive()) {
             Gallery_Update();
+        } else if (Settings_IsActive()) {
+            Settings_Update();
+        } else if (HomeScreen_IsActive()) {
+            HomeScreen_Update(false);
         }
 
-	if (Settings_IsActive()) {
-	    Settings_Update();
-	}
-
-
-        /* Throttle ADC telemetry + LCD dashboard (150 ms normally, 1500 ms during instrument modes) */
+        /* Throttle ADC telemetry + Diagnostics UI (150 ms normally, 1500 ms in instruments) */
         uint32_t now = Button_GetTicks();
         uint32_t ui_period_ms = instrument_is_active() ? 1500U : 150U;
         if ((now - last_ui_ms) >= ui_period_ms) {
@@ -721,25 +756,22 @@ if (TDR_IsActive()) {
                 FFTAnalyzer_PrepareForTelemetry();
             }
             VoltageMonitor_UpdateReadings();
-            /* Only draw the local dashboard while UART terminal is not owning the screen */
-if (g_rtc_sync.apply_flag == 1U) {
-    g_rtc_sync.apply_flag = 0U;
-    rtcSetDateTime(g_rtc_sync.year, g_rtc_sync.month, g_rtc_sync.day,
-                   g_rtc_sync.hour, g_rtc_sync.min, g_rtc_sync.sec,
-                   g_rtc_sync.weekday);
-}
+            if (g_rtc_sync.apply_flag == 1U) {
+                g_rtc_sync.apply_flag = 0U;
+                rtcSetDateTime(g_rtc_sync.year, g_rtc_sync.month, g_rtc_sync.day,
+                               g_rtc_sync.hour, g_rtc_sync.min, g_rtc_sync.sec,
+                               g_rtc_sync.weekday);
+            }
 
-            /* Enforce Tier 1 / Tier 2 battery safety across Main Dashboard and FFT mode */
+            /* Enforce Tier 1 / Tier 2 battery safety across all screens and apps */
             bool isCharging = (GPIO_ReadInputDataBit(LP4086_CHRG_PIN) == RESET);
             bool valid_batt = (g_voltage_readings.batt_mv >= 1500U);
 
             /* Tier 2: Critical voltage protection (< 3.10 V unplugged) -> warn and force STOP */
             if (valid_batt && !isCharging && (g_voltage_readings.batt_mv < CRIT_BATT_CUTOFF_MV)) {
-                instrument_exit_all();
+                app_exit_all();
                 MosfetPWM_AllOff();
                 Settings_ServiceMicAuto(true);
-                Gallery_Exit();
-                if (Settings_IsActive()) Settings_Exit(false);
                 PWM_SetDutyCycle(LOW_BATT_BACKLIGHT_PCT);
                 LCD_fill_screen(COLOR_BLACK);
                 LCD_draw_string(10, 56, "LOW BATT!", COLOR_RED, COLOR_BLACK, 2);
@@ -749,8 +781,11 @@ if (g_rtc_sync.apply_flag == 1U) {
                 while (!SleepWake_HandleUltraLowPowerWake()) {
                     SleepWake_EnterUltraLowPower();
                 }
-                /* Re-read battery immediately on next wake before letting user run */
+                Settings_RestorePadGpio();
                 VoltageMonitor_UpdateReadings();
+                if (!SerialRPC_IsActive()) {
+                    return_to_home(low_batt_mode);
+                }
                 continue;
             }
 
@@ -759,29 +794,27 @@ if (g_rtc_sync.apply_flag == 1U) {
                 if (low_batt_mode) {
                     low_batt_mode = false;
                     PWM_SetDutyCycle(Settings_GetBrightnessPct());
-                    SleepWake_EnableTimeout(Settings_GetMainSleepSec());
+                    apply_sleep_policy(low_batt_mode);
                 }
             } else if (valid_batt && g_voltage_readings.batt_percent <= LOW_BATT_ENTER_PCT) {
                 if (!low_batt_mode) {
                     low_batt_mode = true;
                     MosfetPWM_AllOff();
                     Settings_ServiceMicAuto(true);
-                    Gallery_Exit();
+                    if (Gallery_IsActive()) {
+                        return_to_home(low_batt_mode);
+                    }
                     PWM_SetDutyCycle(LOW_BATT_BACKLIGHT_PCT);
-                    SleepWake_EnableTimeout(LOW_BATT_TIMEOUT_SEC);
+                    apply_sleep_policy(low_batt_mode);
                 }
             }
 
-		if ((!SerialRPC_IsActive() || SerialRPC_IsMainScreenMode()) && !Gallery_IsActive() && !Settings_IsActive() && !instrument_is_active()){
-
+            if (s_diag_active && (!SerialRPC_IsActive() || SerialRPC_IsMainScreenMode())) {
                 uint8_t  button_cur_state = GPIO_ReadInputDataBit(BUTTON_PIN);
                 uint32_t press_duration   = Button_GetPressDuration();
                 bool     micInput         = (GPIO_ReadInputDataBit(MIC_PIN) == SET);
                 bool     battOk           = (g_voltage_readings.batt_mv >= 3400U);
                 bool     swdConn          = SleepWake_IsSWDConnected();
-
-
-
 
                 /* Bottom status bar (y = 120..155) — no overlap on y = 140..155 */
                 LCD_draw_string(0, 120, micInput ? "MIC IN" : "NO MIC", COLOR_YELLOW, COLOR_BLACK, 2);
@@ -794,7 +827,7 @@ if (g_rtc_sync.apply_flag == 1U) {
 
                 LCD_FillRect(126, 0, 2, 160, button_cur_state ? COLOR_BLACK : COLOR_BLUE);
 
-                /* Top telemetry block (y = 0..69, <= 16 chars per line, no icon overlap) */
+                /* Top telemetry block (y = 0..69) */
                 char line_str[24];
 
                 snprintf(line_str, sizeof(line_str), "BAT:%4umV %3u%%",
@@ -828,31 +861,11 @@ if (g_rtc_sync.apply_flag == 1U) {
                          (unsigned int)press_duration);
                 LCD_draw_string(0, 50, line_str, COLOR_CYAN, COLOR_BLACK, 1);
 
-                if (inst_btn_was_pressed && !inst_hold_ignore_release &&
-                    (inst_cur_hold_ms >= 2000U) && (inst_cur_hold_ms < 7000U)) {
-                    uint8_t next_cnt = (uint8_t)(inst_hold_count + 1U);
-                    if (next_cnt == 2U) {
-                        LCD_draw_string(0, 60, "HOLD 2/4* (OSC)     ", COLOR_CYAN, COLOR_BLACK, 1);
-                    } else if (next_cnt == 3U) {
-                        LCD_draw_string(0, 60, "HOLD 3/4* (FFT)     ", COLOR_CYAN, COLOR_BLACK, 1);
-                    } else if (next_cnt >= 4U) {
-                        LCD_draw_string(0, 60, "HOLD 4/4* (TDR)     ", COLOR_CYAN, COLOR_BLACK, 1);
-                    } else {
-                        LCD_draw_string(0, 60, "HOLD 1/4*           ", COLOR_CYAN, COLOR_BLACK, 1);
-                    }
-                } else if (inst_hold_count == 1U) {
-                    LCD_draw_string(0, 60, "HOLD 1/4            ", COLOR_YELLOW, COLOR_BLACK, 1);
-                } else if (inst_hold_count == 2U) {
-                    LCD_draw_string(0, 60, "2:OSC (3:FFT 4:TDR) ", COLOR_YELLOW, COLOR_BLACK, 1);
-                } else if (inst_hold_count == 3U) {
-                    LCD_draw_string(0, 60, "3:FFT (4:TDR...)    ", COLOR_YELLOW, COLOR_BLACK, 1);
-                } else {
-                    LCD_draw_string(0, 60,
-                                    Button_WasPressedOnWakeup() ? "HELD@WAKE           " : "                     ",
-                                    COLOR_RED, COLOR_BLACK, 1);
-                }
+                LCD_draw_string(0, 60,
+                                Button_WasPressedOnWakeup() ? "HELD@WAKE           " : "5x:Home   10x:Set   ",
+                                Button_WasPressedOnWakeup() ? COLOR_RED : COLOR_DARKGREY, COLOR_BLACK, 1);
 
-                /* Middle-left status (x = 0..77) + Middle-right 40x40 icon (x = 80..119, y = 75..114) */
+                /* Middle-left status (x = 0..77) */
                 LCD_draw_string(0, 75, swdConn ? "SWD:ON " : "SWD:OFF",
                                 swdConn ? COLOR_GREEN : COLOR_DARKGREY, COLOR_BLACK, 1);
 
@@ -862,28 +875,24 @@ if (g_rtc_sync.apply_flag == 1U) {
                 snprintf(line_str, sizeof(line_str), "CLK:%u   ", (unsigned int)last_clicks);
                 LCD_draw_string(0, 99, line_str, COLOR_WHITE, COLOR_BLACK, 1);
 
-		uint8_t ry, rmo, rd, rh, rmi, rs;
-		rtcGetDateTime(&ry, &rmo, &rd, &rh, &rmi, &rs);
-		snprintf(line_str, sizeof(line_str), "20%02u-%02u-%02u %02u:%02u:%02u",
-		         (unsigned int)ry, (unsigned int)rmo, (unsigned int)rd,
-		         (unsigned int)rh, (unsigned int)rmi, (unsigned int)rs);
-		LCD_draw_string(0, 109, line_str, COLOR_WHITE, COLOR_BLACK, 1);
+                uint8_t ry, rmo, rd, rh, rmi, rs;
+                rtcGetDateTime(&ry, &rmo, &rd, &rh, &rmi, &rs);
+                snprintf(line_str, sizeof(line_str), "20%02u-%02u-%02u %02u:%02u:%02u",
+                         (unsigned int)ry, (unsigned int)rmo, (unsigned int)rd,
+                         (unsigned int)rh, (unsigned int)rmi, (unsigned int)rs);
+                LCD_draw_string(0, 109, line_str, COLOR_WHITE, COLOR_BLACK, 1);
 
-
-//                LCD_StreamFromFlash(80, 75, 40, 40, 0x0E740);
                 /* Sleep countdown (seconds), '--' green while charging, or '--' cyan when Never sleep */
                 if (isCharging) {
-                     LCD_draw_string(80, 120, "--", COLOR_GREEN, COLOR_BLACK, 2);
+                    LCD_draw_string(80, 120, "--", COLOR_GREEN, COLOR_BLACK, 2);
                 } else if (!SleepWake_IsTimeoutEnabled()) {
-                     LCD_draw_string(80, 120, "--", COLOR_CYAN, COLOR_BLACK, 2);
+                    LCD_draw_string(80, 120, "--", COLOR_CYAN, COLOR_BLACK, 2);
                 } else {
-                     char timeRemainingStr[8];
-                     uint32_t timeRemaining = SleepWake_GetTimeRemaining();
-                     snprintf(timeRemainingStr, sizeof(timeRemainingStr), "%02u", (unsigned int)timeRemaining);
-                     LCD_draw_string(80, 120, timeRemainingStr, COLOR_YELLOW, COLOR_BLACK, 2);
+                    char timeRemainingStr[8];
+                    uint32_t timeRemaining = SleepWake_GetTimeRemaining();
+                    snprintf(timeRemainingStr, sizeof(timeRemainingStr), "%02u", (unsigned int)timeRemaining);
+                    LCD_draw_string(80, 120, timeRemainingStr, COLOR_YELLOW, COLOR_BLACK, 2);
                 }
-
-
             }
         }
     }

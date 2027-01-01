@@ -52,12 +52,14 @@ typedef enum {
 
 typedef enum {
     SRPC_MODE_TERM    = 0U, /* Terminal / raw graphics own LCD             */
-    SRPC_MODE_MAIN    = 1U, /* Live telemetry dashboard while UART active  */
-    SRPC_MODE_GALLERY = 2U  /* SPI Flash Gallery mode while UART active    */
+    SRPC_MODE_MAIN    = 1U, /* Live Diagnostics telemetry while UART active */
+    SRPC_MODE_GALLERY = 2U, /* SPI Flash Gallery mode while UART active    */
+    SRPC_MODE_HOME    = 3U  /* Phone-style Home Screen while UART active   */
 } SerialRpcScreenMode_t;
 
 bool     SerialRPC_OnModeCommand(SerialRpcScreenMode_t mode);
 bool     SerialRPC_IsMainScreenMode(void);
+bool     SerialRPC_IsHomeScreenMode(void);
 uint32_t SerialRPC_TakePendingBootBaud(void);
 
 

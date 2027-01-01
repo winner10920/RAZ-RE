@@ -111,4 +111,6 @@ project:
         - file: ../src/oscilloscope.c
         - file: ../src/fft_analyzer.c
         - file: ../src/tdr.c
+        - file: ../src/homescreen.c
+        - file: ../src/snake.c
 

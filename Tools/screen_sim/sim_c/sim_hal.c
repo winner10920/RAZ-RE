@@ -28,6 +28,8 @@
 #include "oscilloscope.h"
 #include "fft_analyzer.h"
 #include "tdr.h"
+#include "homescreen.h"
+#include "snake.h"
 
 /* ============================================================================
  * Global Mock Peripheral Register Instances
@@ -732,15 +734,29 @@ void Button_Update(void)
     if (!s_main_sim_active) return;
 
     s_main_step_count++;
-    if (s_main_sim_mode == 0 || s_main_sim_mode == 1) {
-        /* Normal dashboard or low-batt: advance 160ms on step 1 to trigger UI pass, stop on step 2 */
+    if (s_main_sim_mode == 0) {
+        /* Boot -> Home Screen (DIAG selected) -> 1.5s hold launches Diagnostics -> 160ms UI draw */
+        if (s_main_step_count == 1) {
+            s_btn_pressed   = true;
+            s_btn_press_dur = HOME_OPEN_HOLD_MS + 50U;
+            sim_gpioa.PID  &= ~GPIO_PIN_7;
+        } else if (s_main_step_count == 2) {
+            s_btn_pressed   = false;
+            s_btn_press_dur = 0U;
+            sim_gpioa.PID  |= GPIO_PIN_7;
+            s_ticks_ms     += 160UL;
+        } else {
+            mainran = 0U;
+        }
+    } else if (s_main_sim_mode == 1) {
+        /* Low-batt critical cutoff triggers directly on 160ms telemetry pass */
         if (s_main_step_count == 1) {
             s_ticks_ms += 160UL;
         } else {
             mainran = 0U;
         }
     } else if (s_main_sim_mode == 2) {
-        /* 7-second hold -> UART MODE banner */
+        /* 7-second hold -> UART MODE banner from Home Screen */
         if (s_main_step_count == 1) {
             s_btn_pressed   = true;
             s_btn_press_dur = 7100U;
@@ -749,40 +765,29 @@ void Button_Update(void)
             mainran = 0U;
         }
     } else if (s_main_sim_mode == 3) {
-        /* FFT 2/3* hold prompt:
-         * step 1: press 2.3s (1st hold)
-         * step 2: release (fft_hold_count -> 1)
-         * step 3: press 2.4s (2nd hold active) + advance 160ms so dashboard draws "FFT 2/3*"
-         * step 4: stop
-         */
+        /* Home Screen mid-hold (1100ms / 1500ms) progress bar preview */
         if (s_main_step_count == 1) {
             s_btn_pressed   = true;
-            s_btn_press_dur = 2300U;
-            sim_gpioa.PID  &= ~GPIO_PIN_7; /* active-LOW pressed */
-        } else if (s_main_step_count == 2) {
-            s_btn_pressed   = false;
-            s_btn_press_dur = 2300U;
-            sim_gpioa.PID  |= GPIO_PIN_7;
-        } else if (s_main_step_count == 3) {
-            s_btn_pressed   = true;
-            s_btn_press_dur = 2400U;
+            s_btn_press_dur = 1100U;
             sim_gpioa.PID  &= ~GPIO_PIN_7;
-            s_ticks_ms     += 160UL;
         } else {
             mainran = 0U;
         }
     }
 }
-ButtonState_t Button_GetLastAction(void)       { return s_btn_last_action; }
-void          Button_ClearAction(void)         { s_btn_last_action = BUTTON_STATE_NONE; }
-uint32_t      Button_GetPressDuration(void)    { return s_btn_press_dur; }
-bool          Button_IsPressed(void)           { return s_btn_pressed; }
-bool          Button_WasPressedOnWakeup(void)  { return s_btn_held_wake; }
-void          Button_SetPressedOnWakeup(void)  { s_btn_held_wake = true; }
-void          Button_ClearPressedOnWakeup(void){ s_btn_held_wake = false; }
-uint8_t       Button_GetMultiClickCount(void)  { return s_btn_clicks; }
-void          Button_ClearMultiClickCount(void){ s_btn_clicks = 0U; }
-uint32_t      Button_GetTicks(void)            { return s_ticks_ms; }
+ButtonState_t Button_GetLastAction(void)            { return s_btn_last_action; }
+void          Button_ClearAction(void)              { s_btn_last_action = BUTTON_STATE_NONE; }
+uint32_t      Button_GetPressDuration(void)         { return s_btn_press_dur; }
+bool          Button_IsPressed(void)                { return s_btn_pressed; }
+bool          Button_WasPressedOnWakeup(void)       { return s_btn_held_wake; }
+void          Button_SetPressedOnWakeup(void)       { s_btn_held_wake = true; }
+void          Button_ClearPressedOnWakeup(void)     { s_btn_held_wake = false; }
+uint8_t       Button_GetMultiClickCount(void)       { return s_btn_clicks; }
+void          Button_ClearMultiClickCount(void)     { s_btn_clicks = 0U; }
+void          Button_SetMultiClickWindow(uint16_t w){ (void)w; }
+void          Button_IgnoreUntilRelease(void)       { s_btn_clicks = 0U; s_btn_last_action = BUTTON_STATE_NONE; }
+bool          Button_HasPendingInput(void)          { return s_btn_pressed || (s_btn_clicks > 0U) || (s_btn_last_action != BUTTON_STATE_NONE); }
+uint32_t      Button_GetTicks(void)                 { return s_ticks_ms; }
 
 void     SleepWake_Init(uint32_t timeout_sec)         { s_sleep_timeout_sec = timeout_sec; }
 void     SleepWake_EnableTimeout(uint32_t timeout_sec){ s_sleep_timeout_sec = timeout_sec; }
@@ -894,9 +899,12 @@ void sim_reset_all(void)
     if (TDR_IsActive())          TDR_Exit();
     if (Oscilloscope_IsActive()) Oscilloscope_Exit();
     if (FFTAnalyzer_IsActive())  FFTAnalyzer_Exit();
+    if (Snake_IsActive())        Snake_Exit();
     if (Settings_IsActive())     Settings_Exit(false);
     if (Gallery_IsActive())      Gallery_Exit();
+    if (HomeScreen_IsActive())   HomeScreen_Exit();
     if (SerialRPC_IsActive())    SerialRPC_ReleaseToSWD();
+    HomeScreen_SetSelected(HOME_APP_DIAG);
 
     /* Reset LCD framebuffer back to black and clear any reset-phase OOB counter */
     memset(s_fb, 0, sizeof(s_fb));
@@ -973,6 +981,14 @@ void sim_set_lcd_id(uint8_t a0, uint8_t a1, uint8_t a2,
 {
     spi_rx_data_04[0] = a0; spi_rx_data_04[1] = a1; spi_rx_data_04[2] = a2;
     spi_rx_data_d3[0] = b0; spi_rx_data_d3[1] = b1; spi_rx_data_d3[2] = b2;
+}
+
+void sim_set_button_hold(bool pressed, uint32_t dur_ms)
+{
+    s_btn_pressed   = pressed;
+    s_btn_press_dur = dur_ms;
+    if (pressed) sim_gpioa.PID &= ~GPIO_PIN_7;
+    else         sim_gpioa.PID |= GPIO_PIN_7;
 }
 
 void sim_set_board_state(bool charging, bool mic_high, bool swd_connected,

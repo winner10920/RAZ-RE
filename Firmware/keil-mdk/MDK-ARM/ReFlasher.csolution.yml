@@ -5,7 +5,7 @@ solution:
   target-types:
     - type: RAZ
       device: N32G031K8
-      optimize: debug
+      optimize: size
       target-set:
         - set:
           images:

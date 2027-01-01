@@ -231,6 +231,26 @@ void FFTAnalyzer_SecondaryAction(void);
  */
 void FFTAnalyzer_PrepareForTelemetry(void);
 
+typedef struct {
+    const char     *pin_name;   /* "PA0".."PB2" */
+    uint8_t         pin_id;     /* FFT_INPUT_PA0..FFT_INPUT_PB2 */
+    uint8_t         range_idx;  /* 0..FFT_RANGE_COUNT-1 */
+    uint32_t        fs_hz;      /* Sampling frequency (Hz) */
+    uint32_t        fmax_hz;    /* Nyquist frequency (fs_hz / 2) */
+    uint32_t        pk1_hz;     /* Dominant peak Hz (0 if below noise floor) */
+    uint32_t        pk2_hz;     /* Secondary peak Hz (0 if none) */
+    const uint16_t *bins;       /* Pointer to 128 normalized bin magnitudes in buffer[] */
+} FftOneShotInfo_t;
+
+/**
+ * @brief Perform a single deterministic 256-point Q15 FFT capture on any supported
+ *        analog pin/range and restore MOSFET/TIM1/ADC/GPIO state cleanly.
+ *        Stores 128 normalized bin magnitudes in nv3029.c's shared buffer[] and
+ *        populates *out (zero extra SRAM).
+ */
+bool    FFTAnalyzer_RunOneShot(uint8_t pin_id, uint8_t range_idx, FftOneShotInfo_t *out);
+uint8_t FFTAnalyzer_GetCurrentRangeIdx(void);
+
 #ifdef __cplusplus
 }
 #endif

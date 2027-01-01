@@ -22,27 +22,35 @@ Custom bare-metal C firmware for repurposing the **`XD0011` / `XD0011V5`** dispo
 
 ## Current Feature Status
 
-| Main Dashboard (`main.c`) | Oscilloscope (`oscilloscope.c`) | Q15 FFT Analyzer (`fft_analyzer.c`) | TDR Reflectometer (`tdr.c`) |
+| Home Screen (`homescreen.c`) | Diagnostics (`main.c`) | Oscilloscope (`oscilloscope.c`) | Q15 FFT (`fft_analyzer.c`) |
 | :---: | :---: | :---: | :---: |
-| <img src="images/sim/screen_dashboard.png" alt="Main Dashboard Simulation" width="185" /> | <img src="images/sim/screen_scope.png" alt="Oscilloscope Mode Simulation" width="185" /> | <img src="images/sim/screen_fft.png" alt="Q15 FFT Analyzer Simulation" width="185" /> | <img src="images/sim/screen_tdr.png" alt="TDR Mode Simulation" width="185" /> |
+| <img src="images/sim/screen_home.png" alt="Phone-Style Home Screen" width="185" /> | <img src="images/sim/screen_dashboard.png" alt="Diagnostics Telemetry Screen" width="185" /> | <img src="images/sim/screen_scope.png" alt="Oscilloscope Mode Simulation" width="185" /> | <img src="images/sim/screen_fft.png" alt="Q15 FFT Analyzer Simulation" width="185" /> |
+
+| TDR Reflectometer (`tdr.c`) | Settings Page 1 (`settings.c`) | Settings Page 2 (`settings.c`) | Snake (`snake.c`) |
+| :---: | :---: | :---: | :---: |
+| <img src="images/sim/screen_tdr.png" alt="TDR Mode Simulation" width="185" /> | <img src="images/sim/screen_settings.png" alt="Settings Page 1" width="185" /> | <img src="images/sim/screen_settings_p2.png" alt="Settings Page 2" width="185" /> | <img src="images/sim/screen_snake.png" alt="Snake Game" width="185" /> |
 
 <sub><em>All UI screenshots are rendered directly from the C firmware source using <a href="../Tools/screen_sim/README.md"><code>Tools/screen_sim/simulate_screens.py</code></a>.</em></sub>
 
+* **Phone-Style Home Screen Launcher (`homescreen.c`)**
+  * Default boot and wake screen featuring a solid dark top status bar (`SWD`/`2W`/`1W`/`A13`/`A14` link badge + `AU` MIC-auto badge, RTC `HH:MM`, color-coded battery `%` + mini battery/charging icon refreshed at ~1 Hz), selected-app title pill, 2×4 monochrome-bitmap icon grid (**DIAG, GAL, FFT, OSC, TDR, UART, SET, SNK**), and bottom navigation bar (`1x:Next  1.5s:Open`) with a live 2 px `1.5 s` hold-progress bar.
+  * Supports SPI Flash wallpaper (`HOME BG` = `ON` default: streams first full-screen `GRAZ` TOC slot or stock background `0x000008`/`0x000000`, falling back cleanly to dark background if Flash is absent/erased) with incremental selection redraws (only old tile, new tile, and title pill redraw on `1x` click).
 * **Single-Channel Digital Storage Oscilloscope ([SCOPE_README.md](SCOPE_README.md), `oscilloscope.c`)**
-  * Standalone triggered waveform viewer reusing the shared 1 KB `buffer[]` (`+11 B` static SRAM) with `TIM1`-paced exact integer divisors of 48 MHz across **8 calibrated timebases (`80 µs/div`–`16 ms/div`, up to `400 kSPS`)**, auto-midpoint rising/falling trigger (`TRG`/`AUTO`/`HOLD`), live `Vpp` (with automatic `2×` scaling on `PA1`/`PA2`/`PB2` dividers) & sub-sample frequency readouts, runtime `2x` pin cycling (`PA0`–`PB2`), and **`2×` 2-second hold** entry from the Main Dashboard. Host-verified via `Tools/flash_tools/test_scope_math.py`.
+  * Standalone triggered waveform viewer reusing the shared 1 KB `buffer[]` (`+11 B` static SRAM) with `TIM1`-paced exact integer divisors of 48 MHz across **8 calibrated timebases (`80 µs/div`–`16 ms/div`, up to `400 kSPS`)**, auto-midpoint rising/falling trigger (`TRG`/`AUTO`/`HOLD`), live `Vpp` (with automatic `2×` scaling on `PA1`/`PA2`/`PB2` dividers) & sub-sample frequency readouts, and runtime `2x` pin cycling (`PA0`–`PB2`). Launched from Home Screen (`OSC`); `3x` exits back to Home Screen. Host-verified via `Tools/flash_tools/test_scope_math.py`.
 * **Q15 Fixed-Point FFT Spectrum Analyzer ([FFT_README.md](FFT_README.md), `fft_analyzer.c`)**
   * Standalone, CMSIS-DSP-free **256-point real-packed Q15 FFT** (128 bins = 1 px/bin across the `128×160` TFT) with Hann-weighted Q3 DC removal, block-floating-point pre-shift, periodic Q15 Hann window, lightweight EMA + adaptive lower-quartile noise reduction, parabolic sub-bin peak interpolation (`P1` + `P2`), and flicker-free differential column rendering + decaying peak-hold markers.
-  * Reuses the existing 1 KB `buffer[]` workspace (+272 B static SRAM with NR enabled; ~12 B if disabled), uses pipelined `TIM1`-paced exact integer divisors of 48 MHz across **8 spans (`1 kHz`–`200 kHz` Nyquist)**, defaults to `PA0` direct ADC with **runtime `2x` pin cycling (`PA0`/`PA1`/`PA2`/`PA3`/`PA4`/`PB2`)** and safe `EXTI3`/`PA4`/`PA12` restoration (plus optional `OPAMP`/`PA6` PGA), and enters via **`3×` 2-second holds** from the Main Dashboard (`1x` Range, `2x` Pin/Gain, `3x` Exit). Host-verified via `Tools/flash_tools/test_fft_math.py`.
+  * Reuses the existing 1 KB `buffer[]` workspace, uses pipelined `TIM1`-paced exact integer divisors of 48 MHz across **8 spans (`1 kHz`–`200 kHz` Nyquist)**, defaults to `PA0` direct ADC with **runtime `2x` pin cycling (`PA0`/`PA1`/`PA2`/`PA3`/`PA4`/`PB2`)**, and also exposes **`!FFT [pin] [range]`** one-shot capture over Serial RPC. Launched from Home Screen (`FFT`); `3x` exits back to Home Screen. Host-verified via `Tools/flash_tools/test_fft_math.py`.
 * **48 MHz Equivalent-Time Sampling TDR ([TDR_README.md](TDR_README.md), `tdr.c`)**
-  * Standalone cable fault locator reusing the shared 1 KB `buffer[]` (`trace[128]` + `baseline[128]`, `+23 B` static SRAM) with zero-jitter hardware `TIM1_CH3` (`PB8`/`TV2`) pulse launch + `TIM1_CH1` → `ADC_EXT_TRIGCONV_T1_CC1` triggering at exact `20.83 ns` (48 MHz) ETS steps (`13.3%` safety-capped duty cycle) plus selectable **`FAST` (`PA4` → `PA0`)** push-pull mode.
-  * Supports 4 distance/time ranges (`2x` zoom `115 m` up to `989 m` @ `VF=0.66`), 4 Velocity Factor presets (`0.66`/`0.70`/`0.78`/`0.85`), long-press `ZERO` calibration (`baseline[]` + locked `t0`), integer `OPEN`/`SHRT`/`MTCH` fault localization in meters & feet, and **`4×` 2-second hold** entry from the Main Dashboard. Host-verified via `Tools/flash_tools/test_tdr_math.py`.
+  * Standalone cable fault locator reusing the shared 1 KB `buffer[]` (`trace[128]` + `baseline[128]`) with zero-jitter hardware `TIM1_CH3` (`PB8`/`TV2`) pulse launch + `TIM1_CH1` → `ADC_EXT_TRIGCONV_T1_CC1` triggering at exact `20.83 ns` (48 MHz) ETS steps (`13.3%` safety-capped duty cycle) plus selectable **`FAST` (`PA4` → `PA0`)** push-pull mode.
+  * Features **instant button-interruptible sweeps** (polls `Button_Update()` every bin and immediately aborts & cuts pulses on input), a live **2 px cyan horizontal scan-progress bar + pulsing header spinner**, 4 distance/time ranges (`115 m`–`989 m` @ `VF=0.66`), 4 Velocity Factor presets (`0.66`/`0.70`/`0.78`/`0.85`), long-press `ZERO` calibration, and integer `OPEN`/`SHRT`/`MTCH` fault localization in meters & feet. Launched from Home Screen (`TDR`); `3x` exits back to Home Screen. Host-verified via `Tools/flash_tools/test_tdr_math.py`.
+* **Snake Game & Persistent High Scores (`snake.c`)**
+  * Classic `15×16` (`8×8` px cells) Snake game reusing `buffer[0..255]` for the snake ring buffer (`1x` turn Left, `2x` turn Right with a snappy 210 ms click window, `3 s` hold exits to Home Screen). Persists **Top-5 high scores with abbreviated RTC date/time** (`MM/DD HH:MM`) in `0x3FF800` (`"SNK1"`) via sector read-modify-write so `SET1` at `0x3FF000` is preserved.
 * **Display, DMA Streaming & Gallery Mode (`nv3029.c`, `dma.c`, `gallery.c`)**
-  * Fast polled 8-bit `SPI1` text rendering (`5×8` font) for responsive dashboard, settings, and terminal UI.
-  * Non-overlapped **1 KB (`BUFFER_SIZE = 1024`)** chunked DMA streaming (`SPI2` Flash → SRAM → `SPI1` LCD) with `SPI2` RX overrun flushing to eliminate pixel artifacts.
-  * SPI Flash **Gallery Mode** reads a custom Table of Contents (`GRAZ` TOC at `0x3FE000`) built by **RAZ Studio** or **SLM Optics Lab**, or falls back to the stock 4 MB backgrounds and 42-frame animations.
-* **Single-Page On-Device Settings & Persistence (`settings.c`)**
-  * All 13 settings fit on a single `128×160` screen without scrolling and save persistently to the final 4 KB SPI Flash sector (**`0x3FF000`**, 16-byte `SET1` struct).
-  * Controls brightness, **`MAIN` / `GAL` / `SER` sleep timers** (each supporting `10–60 s` or **`∞` Never**), 1-Wire/2-Wire serial boot options, and 3-state **`OFF` / `AUTO` / `ON!`** MOSFET output control (`AUTO` persists across sleep/reboots and fires `TV1`/`TV2` instantaneously while `PA3` `MIC` is HIGH).
+  * Fast polled 8-bit `SPI1` text rendering (`5×8` font) and non-overlapped **1 KB (`BUFFER_SIZE = 1024`)** chunked DMA streaming (`SPI2` Flash → SRAM → `SPI1` LCD).
+  * SPI Flash **Gallery Mode** reads a custom Table of Contents (`GRAZ` TOC at `0x3FE000`) built by **RAZ Studio** or **SLM Optics Lab**, or falls back to stock 4 MB backgrounds and 42-frame animations.
+* **Two-Page On-Device Settings & Persistence (`settings.c`)**
+  * **Page 1** (rows 1–12 + `PAGE 2 >`) controls brightness, **`MAIN` / `GAL` / `SER` sleep timers** (`10–60 s` or **`∞` Never**), 1-Wire/2-Wire serial boot options, and 3-state **`OFF` / `AUTO` / `ON!`** MOSFET output control (`AUTO` persists across sleep/reboots and fires `TV1`/`TV2` while `PA3` `MIC` is HIGH).
+  * **Page 2** controls **`HOME BG`** (`ON` default — SPI Flash wallpaper on Home Screen) and **`PAD GPIO`** (`OFF` default — enables `PC14` `FSLP` & `PC15` `VPSW` via Serial RPC `!GPIO` without affecting boot-time `PC15` LOW pause or `STOP` sleep low-leakage handling). Saved to `0x3FF000` (`SET1`, 18 B backward-compatible) via sector RMW preserving `0x3FF800` (`SNK1`).
 * **SPI-Staged Serial Self-Updater (`serial_boot.c`, `serial_flash.py`, `verify_sram_copier.py`)**
   * Allows reflashing internal 64 KB MCU Flash over a standard 2-wire 3.3 V USB-TTL adapter—no SWD debugger required.
   * Stages images (15 KB – 64 KB) into SPI Flash (`0x3E0000 – 0x3EFFFF`) using 512 B CRC16 Request/ACK framing (`57600 8N1` default, 60 s auto-reset, `≥ 3.40 V` battery guard), verifies SPI readback **CRC32 + vector table**, then executes a build-audited **336-byte position-independent SRAM copier** (`sram_spi_to_flash_copier`) to flash `0x08000000` and reboot.
@@ -94,31 +102,32 @@ main()
   └─ Enter mainScreen() (mainran == 1)  [mainran == 3 runs LCD_animation()]
         │
         ▼
-  mainScreen() non-blocking loop:
+  mainScreen() non-blocking loop (boots directly into Phone-Style Home Screen):
    1. Feed IWDG, run Button_Update(), and service Settings_ServiceMicAuto(low_batt_mode):
         └─ Fires TV1/TV2 immediately while PA3 (MIC) is HIGH if set to AUTO (resets sleep timer)
    2. Service SerialRPC_ServiceOneWire() + BootGuard / Auto2Wire (3 s 1-Wire / 5 s 2-Wire SWD window):
         ├─ Debugger attached / PA7 held / SWD locked ──► Keep PA13/PA14 in AF0 (SWD)
-        └─ Serial active ──► Poll SerialRPC_Poll(): plain text -> 21×20 TFT, '!' -> RPC
+        └─ Serial active ──► Poll SerialRPC_Poll(): plain text -> 21×20 TFT, '!' -> RPC (!GPIO, !FFT, !HOME, ...)
             └─ If !BOOT pending ──► Launch SerialBoot_Run(baud) (SPI-staged updater, 60 s timeout)
    3. Handle button input:
-        ├─ 7 s hold on PA7 ──► Toggle SWD Dashboard <-> USART1 Terminal
-        ├─ Main Screen: 5 clicks -> Gallery (saved GAL SLP), 10 clicks -> Settings,
-        │               2× / 3× / 4× 2 s holds -> Oscilloscope / FFT Analyzer / TDR Reflectometer
-        ├─ Oscilloscope: 1x Timebase, 2x Pin (PA0..PB2), 3x Exit, 4x Edge (^/v), Long -> HOLD
-        ├─ FFT Analyzer: 1x Span (1k–200k), 2x Input Pin (PA0..PB2) / PGA Gain, 3x Exit
-        ├─ TDR Mode:     1x Range (2x..4t), 2x VF (.66–.85), 3x Exit, 4x COIL/PA4, Long -> ZERO
-        ├─ Gallery: 1x Next, 2x Pause/Resume, 3x Prev, Long -> Exit
-        └─ Settings: Long -> Next row, 1x +/Next, 2x -/Prev, 3x/VLong -> Save & Exit, 10x -> Serial Flash Mode
-   4. Check SleepWake_CheckTimeout() (disabled when active timeout == 0 / Never, unless Tier 1 low-batt):
-        ├─ Shut off manual outputs (keeps TV AUTO armed) & exit Settings/Oscilloscope/FFT/TDR
-        ├─ Power down LCD, Flash rail (PB4 HIGH), Batt Divider (PA12 LOW), ADC, SPI1/2, PWM
-        └─ Enter STOP Mode (or SWD-safe light sleep); on PA3 MIC wake skip 1 s splash & fire AUTO immediately
-   5. Update Gallery_Update() / Settings_Update() / Oscilloscope_Update() / FFTAnalyzer_Update() / TDR_Update()
+        ├─ 7 s hold on PA7 (ANY screen) ──► Jump to USART1 Terminal (release ignored; 1x click exits back to SWD/Diagnostics)
+        ├─ Home Screen:  1x Next app, 1.5 s hold Open selected app (DIAG, GAL, FFT, OSC, TDR, UART, SET, SNK)
+        ├─ Diagnostics:  5x Return to Home Screen, 10x Open Settings
+        ├─ Oscilloscope: 1x Timebase, 2x Pin (PA0..PB2), 3x Exit to Home, 4x Edge (^/v), Long -> HOLD
+        ├─ FFT Analyzer: 1x Span (1k–200k), 2x Input Pin (PA0..PB2) / PGA Gain, 3x Exit to Home
+        ├─ TDR Mode:     1x Range (2x..4t), 2x VF (.66–.85), 3x Exit to Home, 4x COIL/PA4, Long -> ZERO
+        ├─ Gallery:      1x Next, 2x Pause/Resume, 3x Prev, Long -> Exit to Home
+        ├─ Settings P1/2:Long -> Next row, 1x +/ON/Select, 2x -/OFF, 3x/VLong -> Save & Exit to Home, 10x -> Serial Flash
+        └─ Snake Game:   1x Turn Left (or Play on Game Over), 2x Turn Right, 3 s hold -> Exit to Home
+   4. Unified Sleep Policy (MAIN SLP for Home + all apps except Gallery=GAL SLP and UART=SER SLP; Tier 1/2 overrides):
+        ├─ Shut off manual outputs (keeps TV AUTO armed) & exit active app cleanly
+        ├─ Power down LCD, Flash rail (PB4 HIGH), Batt Divider (PA12 LOW), PC14/PC15 LOW, ADC, SPI1/2, PWM
+        └─ Enter STOP Mode; on wake restore PAD GPIO if enabled, fire TV AUTO on MIC wake, & return to Home Screen
+   5. Update active app (HomeScreen / Gallery / Settings / Oscilloscope / FFT / TDR / Snake)
    6. Every 150 ms (1500 ms during instrument modes, non-blocking TIM6 check):
         ├─ VoltageMonitor_UpdateReadings() & check g_rtc_sync ("RTCSYNC!") SRAM mailbox
-        ├─ Enforce Tier 2 (< 3.10 V cutoff) & Tier 1 (≤ 5% low-battery saver)
-        └─ If Dashboard active (SWD mode or !MAIN override): redraw telemetry, live RTC, & sleep countdown
+        ├─ Enforce Tier 2 (< 3.10 V cutoff) & Tier 1 (≤ 5% low-battery saver) across all screens
+        └─ If Diagnostics active (or !MAIN override): redraw live telemetry, RTC, & sleep countdown
 ```
 
 ---
@@ -191,52 +200,69 @@ All on-device navigation uses the single tactile button (`PA7`).
 
 ### Page & Mode Controls
 
-| Active Page | Button Action | Behavior |
+| Active Screen / App | Button Action | Behavior |
 | :--- | :--- | :--- |
-| **Any Page** | **Hold 7 seconds** | Toggle cleanly between **SWD Dashboard** and **USART1 Terminal** (`UART MODE` / `SWD MODE`) |
-| **Main Dashboard** | **5 fast clicks** | Enter **Gallery Mode** (switches sleep countdown to saved `GAL SLP`, default 20 s) |
-| **Main Dashboard** | **10 fast clicks** | Enter **Settings Page** |
-| **Main Dashboard** | **2× 2-second holds** | Enter **Oscilloscope Mode** (`2–7 s` each; release on `2:OSC (3:FFT 4:TDR)` and wait `2.5 s` — see [SCOPE_README.md](SCOPE_README.md)) |
-| **Main Dashboard** | **3× 2-second holds** | Enter **Q15 FFT Spectrum Analyzer** (`2–7 s` each; release on `3:FFT (4:TDR...)` and wait `2.5 s` — see [FFT_README.md](FFT_README.md)) |
-| **Main Dashboard** | **4× 2-second holds** | Enter **TDR Reflectometer** immediately on 4th release (timer pauses while button is held — see [TDR_README.md](TDR_README.md)) |
-| **Oscilloscope** | **1 / 2 / 3 / 4 clicks, Long** | `1x` Timebase (`80us`–`16ms`), `2x` Pin (`PA0`–`PB2`), `3x` Exit, `4x` Trigger edge (`^`/`v`), `Long` Freeze (`HOLD`) |
-| **FFT Analyzer** | **1 / 2 / 3 short clicks** | `1x` Cycle frequency span (`1kHz`–`200kHz`), `2x` Cycle input pin (`PA0`–`PB2`, or PGA Gain if enabled), `3x` Exit to Main Dashboard |
-| **TDR Mode** | **1 / 2 / 3 / 4 clicks, Long** | `1x` Distance Range (`2x` Zoom .. `4t/px`), `2x` Velocity Factor (`0.66`–`0.85`), `3x` Exit, `4x` Mode (`COIL` ↔ `PA4`), `Long` `ZERO` Cal |
-| **Gallery Mode** | **1 short click** | Next image / animation |
-| **Gallery Mode** | **2 short clicks** | Pause / resume animation |
-| **Gallery Mode** | **3 short clicks** | Previous image / animation |
-| **Gallery Mode** | **Long press** | Exit Gallery back to Main Dashboard |
-| **Settings Page** | **Long press** | Advance cursor (`>`) to next setting (wraps around) |
-| **Settings Page** | **1 short click** | Increment value / Step mode (`OFF` → `AUTO` → `ON!`) / Activate `SAVE&EXIT` |
-| **Settings Page** | **2 short clicks** | Decrement value / Step mode backward (or discard & exit on `SAVE&EXIT`) |
-| **Settings Page** | **3–9 short clicks** or **Very-long press** | Save settings to SPI Flash (`0x3FF000`) and exit immediately |
-| **Settings Page** | **10 fast clicks** | Enter **Serial Flash Mode** (SPI-staged UART firmware updater, `57600 8N1`, 60 s auto-reset) |
+| **Any Screen / App** | **Hold 7 seconds (`>= 7 s`)** | Global shortcut: cleanly exits active app, shuts off MOSFETs, and jumps to **UART Mode** (release is ignored; toggles back to SWD/Diagnostics if already in UART) |
+| **UART Mode** | **1 short click (`1x`)** | Cleanly exits UART (`SerialRPC_ReleaseToSWD()`) back to **SWD / Diagnostics Mode** |
+| **Home Screen** *(default boot)* | **1 short click (`1x`)** | Advance app highlight (`DIAG` → `GAL` → `FFT` → `OSC` → `TDR` → `UART` → `SET` → `SNK` wrap) |
+| **Home Screen** | **Hold 1.5 seconds (`>= 1.5 s`)** | Launch highlighted app immediately (live bottom progress bar; release is consumed) |
+| **Diagnostics** | **5 fast clicks (`5x`)** | Return to **Home Screen** |
+| **Diagnostics** | **10 fast clicks (`10x`)** | Jump straight to **Settings Page 1** |
+| **Oscilloscope** | **1 / 2 / 3 / 4 clicks, Long** | `1x` Timebase (`80us`–`16ms`), `2x` Pin (`PA0`–`PB2`), `3x` Exit to Home, `4x` Trigger edge (`^`/`v`), `Long` Freeze (`HOLD`) |
+| **FFT Analyzer** | **1 / 2 / 3 short clicks** | `1x` Frequency span (`1kHz`–`200kHz`), `2x` Input pin (`PA0`–`PB2`) / PGA Gain, `3x` Exit to Home |
+| **TDR Mode** | **1 / 2 / 3 / 4 clicks, Long** | `1x` Distance Range (`2x`..`4t/px`), `2x` Velocity Factor (`0.66`–`0.85`), `3x` Exit to Home, `4x` Mode (`COIL` ↔ `PA4`), `Long` `ZERO` Cal |
+| **Gallery Mode** | **1 / 2 / 3 clicks, Long** | `1x` Next, `2x` Pause/Resume, `3x` Prev, `Long` Exit to Home |
+| **Settings (Page 1 & 2)** | **Long / 1x / 2x / 3x / 10x** | `Long` Next row, `1x` +/ON/Select (`PAGE 2 >`, `< PAGE 1`, `SAVE&EXIT`), `2x` -/OFF (or discard & exit), `3x`/VLong Save & Exit to Home, `10x` Serial Flash Mode |
+| **Snake Game** | **1x / 2x / Hold 3 seconds** | `1x` Turn Left 90° CCW (or Play Again on Game Over), `2x` Turn Right 90° CW (210 ms click window), **Hold 3 s** Exit cleanly to Home |
 
-### Single-Page Settings Menu (`0x3FF000` `SET1`)
+**Unified Sleep Policy:** **`MAIN SLP`** (including `∞` Never) applies to the **Home Screen** and **all apps** (Diagnostics, Oscilloscope, FFT, TDR, Settings, Snake), **except** **Gallery** (uses **`GAL SLP`**) and **UART / Serial** (uses **`SER SLP`**). Tier 1 (`≤ 5%` → `3 s` timeout, `10%` backlight) and Tier 2 (`< 3.10 V` → cutoff + `STOP`) protections remain active across all screens.
 
-<p align="center">
-  <img src="images/sim/screen_settings.png" alt="Single-Page Settings Menu Simulation" width="240" />
-  <br />
-  <sub><em>Simulated single-page 13-row Settings UI (<code>settings.c</code>) showing the custom <code>∞</code> Never-sleep glyph and cyan <code>TV1 AUTO</code> mode.</em></sub>
-</p>
+### Two-Page Settings Menu (`0x3FF000` `SET1`)
+
+| Settings Page 1 (`1/2`) | Settings Page 2 (`2/2`) |
+| :---: | :---: |
+| <img src="images/sim/screen_settings.png" alt="Settings Page 1 Simulation" width="210" /> | <img src="images/sim/screen_settings_p2.png" alt="Settings Page 2 Simulation" width="210" /> |
+
+<sub><em>Simulated two-page Settings UI (<code>settings.c</code>) showing custom <code>∞</code> Never-sleep glyph, cyan <code>TV1 AUTO</code>, <code>PAGE 2 &gt;</code>, <code>HOME BG</code>, and <code>PAD GPIO</code>.</em></sub>
+
+#### Page 1
 
 | Row | Label | Options / Default | Persisted? | Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | 1 | `BRIGHT` | 10% – 100% (10 levels; default `50%`) | Yes | Applies live to `PA6` backlight PWM |
-| 2 | `MAIN SLP` | 10 – 60 s or **`∞`** Never (default `10 s`) | Yes | Inactivity timeout on Main Dashboard (Tier 1/2 low-batt still overrides) |
-| 3 | `GAL SLP` | 10 – 60 s or **`∞`** Never (default `20 s`) | Yes | Inactivity timeout in Gallery Mode (Tier 1/2 low-batt still overrides) |
+| 2 | `MAIN SLP` | 10 – 60 s or **`∞`** Never (default `10 s`) | Yes | Unified timeout for Home Screen & all non-Gallery/UART apps |
+| 3 | `GAL SLP` | 10 – 60 s or **`∞`** Never (default `20 s`) | Yes | Inactivity timeout in Gallery Mode |
 | 4 | `1W SERIAL` | `OFF` / `ON` (`SCN` / `A13` / `A14`; default `OFF`) | Yes | Auto-detects 1-Wire host on CC1 or CC2 |
 | 5 | `SER SLP` | 10 – 60 s or **`∞`** Never (default `∞`) | Yes | Sleep timeout while Serial/RPC is active |
-| 6 | `TV1 (PA5)` | `OFF` / `AUTO` / `ON!` | `AUTO` only | `AUTO` fires at `TV1 PWM` only while `PA3` (`MIC`) is HIGH; `ON!` resets to `OFF` on sleep/boot |
+| 6 | `TV1 (PA5)` | `OFF` / `AUTO` / `ON!` | `AUTO` only | `AUTO` fires at `TV1 PWM` only while `PA3` (`MIC`) is HIGH |
 | 7 | `TV1 PWM` | 10% – 100% (default `20%`) | Yes | Duty cycle used for `TV1` `ON!` and `AUTO` modes |
-| 8 | `TV2 (PB8)` | `OFF` / `AUTO` / `ON!` | `AUTO` only | `AUTO` fires at `TV2 PWM` only while `PA3` (`MIC`) is HIGH; `ON!` resets to `OFF` on sleep/boot |
+| 8 | `TV2 (PB8)` | `OFF` / `AUTO` / `ON!` | `AUTO` only | `AUTO` fires at `TV2 PWM` only while `PA3` (`MIC`) is HIGH |
 | 9 | `TV2 PWM` | 10% – 100% (default `20%`) | Yes | Duty cycle used for `TV2` `ON!` and `AUTO` modes |
 | 10 | `PWM FREQ` | 100 Hz, 500 Hz, 1 kHz, 5 kHz, 10 kHz, 20 kHz (default `1 kHz`) | Yes | Shared frequency for `TV1`/`TV2` `ON!` and `AUTO` modes |
 | 11 | `PA4 OUT` | `OFF` / `ON` | No (boots OFF) | Manual toggle for spare `PA4` output |
 | 12 | `CHRG PAUS` | `OFF` / `ON` | No (boots OFF) | Drives `PB0` (`LP4086_ISET`) HIGH to pause charging |
-| 13 | `SAVE&EXIT` | `[1x]` Save & Exit / `[2x]` Discard & Exit | — | Erases & writes 16-byte `SET1` struct at `0x3FF000` |
+| 13 | `PAGE 2 >` | `[1x]` Open Page 2 / `[2x]` Discard & Exit | — | `3x` or VLong from either page saves & exits immediately |
 
-*Extended `SET1` fields:* Byte offset 14 (`boot_2wire_en`) enables automatic 2-Wire Normal Serial startup after the 5 s SWD boot guard (toggleable via `/settings`); byte offset 15 (`tv_auto_mask`) stores `TV1 AUTO` (bit 0) and `TV2 AUTO` (bit 1).
+#### Page 2
+
+| Row | Label | Options / Default | Persisted? | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| 1 | `HOME BG` | `ON` / `OFF` (default **`ON`**) | Yes (byte 16) | Uses first full-screen SPI Flash slot (`GRAZ` TOC or stock `0x000008`/`0x000000`) as Home Screen wallpaper |
+| 2 | `PAD GPIO` | `OFF` / `ON` (default **`OFF`**) | Yes (byte 17) | Enables `PC14` (`FSLP`) & `PC15` (`VPSW`) control/polling via Serial RPC `!GPIO` (boot `PC15` LOW pause & `STOP` low-leakage remain safe) |
+| 3 | `< PAGE 1` | `[1x]` Return to Page 1 | — | Returns to Settings Page 1 |
+| 4 | `SAVE&EXIT` | `[1x]` Save & Exit / `[2x]` Discard & Exit | — | Sector RMW at `0x3FF000` (preserves Snake `"SNK1"` high scores at `0x3FF800`) |
+
+*Extended `SET1` fields:* Byte 14 (`boot_2wire_en`) enables auto 2-Wire Serial after the 5 s SWD boot guard; byte 15 (`tv_auto_mask`) stores `TV1`/`TV2` `AUTO`; byte 16 (`home_bg_en`, `0xFF` → `1`) and byte 17 (`pad_gpio_en`, `0xFF` → `0`) upgrade older 16-byte sectors seamlessly.
+
+### Snake Game & Persistent Top-5 High Scores (`snake.c`)
+
+| Active Gameplay | Game Over & Top-5 High Scores (`0x3FF800`) |
+| :---: | :---: |
+| <img src="images/sim/screen_snake.png" alt="Snake Gameplay Simulation" width="210" /> | <img src="images/sim/screen_snake_gameover.png" alt="Snake Game Over and Top 5 High Scores" width="210" /> |
+
+* **`15 × 16` Playfield (`8 × 8` px cells):** Reuses `nv3029.c`'s `buffer[0..255]` for the snake ring buffer with incremental cell-only TFT redraws.
+* **Controls:** **`1x`** turns Left 90° CCW, **`2x`** turns Right 90° CW (using a tightened `210 ms` multi-click window restored on exit), and **Hold `3 s`** exits cleanly back to the Home Screen. On Game Over, `1x` starts a new round.
+* **Persistent Top-5 High Scores:** Stored at `0x3FF800` (`"SNK1"` magic) with abbreviated RTC date/time (`MM/DD HH:MM`, e.g., `1.  38 01/01 00:34`), preserved across both Settings saves and ESP32 Web `/settings` writes.
 
 ---
 
@@ -276,8 +302,11 @@ Any line without a leading `!` prints directly to the 21×20 auto-scrolling TFT 
 | `!STAT` | `!STAT` | Replies `OK BAT=... PCT=... VDD=... TMP=... MIC=... CHRG=... BTN=...` |
 | `!TIME` | `!TIME` | Reads current RTC date/time (`OK TIME YYYY-MM-DD HH:MM:SS`) |
 | `!TIME yy mo dd hh mm ss [wd]` | `!TIME 26 12 24 12 30 0 4` | Sets hardware RTC calendar (`yy` accepts `26` or `2026`; `wd` 1–7) and replies with updated time |
-| `!MAIN` | `!MAIN` | Exits Gallery/Settings and displays the live Main Telemetry Dashboard while keeping UART active |
+| `!HOME` | `!HOME` | Switches LCD to the phone-style Home Screen while keeping UART active |
+| `!MAIN` | `!MAIN` | Exits active app and displays the live Diagnostics telemetry screen while keeping UART active |
 | `!GALLERY` | `!GALLERY` | Enters SPI Flash Gallery Mode on the LCD while keeping UART active |
+| `!GPIO [args]` | `!GPIO`, `!GPIO PC14 OUT 1`, `!GPIO VPSW IN PU` | Controls/polls `PC14` (`FSLP`) & `PC15` (`VPSW`) when Settings Page 2 `PAD GPIO` is `ON` (replies `ERR GPIO DISABLED` when `OFF`). Supports `READ`, `IN [PU\|PD\|FL]`, and `OUT <0\|1>` |
+| `!FFT [pin] [rng]` | `!FFT`, `!FFT PA0 20k`, `!FFT PA1 50k` | Runs a deterministic one-shot 256-pt Q15 FFT on `PA0`..`PB2` (`0`..`5`) and range `1k`..`200k` (`0`..`7`), streaming `OK FFT PIN=... FS=... MAX=... BINS=128 P1=... P2=...`, 8× `BIN <start>: ...` lines, and `OK FFT END` |
 | `!BOOT [baud]` | `!BOOT` or `!BOOT 115200` | Enters SPI-staged Serial Flash Mode (`57600` default, `9600–115200` accepted; replies `OK BOOT <baud>` or `ERR LOWBATT`) |
 | `!WAKE` | `!WAKE` | Resets sleep inactivity timer (`OK`) |
 | `!SLEEP` | `!SLEEP` | Replies `OK SLEEP` and enters light sleep |
@@ -412,6 +441,7 @@ bash Firmware/build.sh
 python3 Tools/flash_tools/test_fft_math.py
 python3 Tools/flash_tools/test_scope_math.py
 python3 Tools/flash_tools/test_tdr_math.py
+python3 Tools/flash_tools/test_homescreen_apps.py
 python3 Tools/screen_sim/test_simulator.py
 ```
 
@@ -430,8 +460,8 @@ python3 Tools/screen_sim/test_simulator.py
 ## Building & Flashing
 
 * **Toolchain:** CMSIS-Toolbox (`cbuild` / Arm Keil Studio for VS Code) with Arm Compiler 6 (`armclang`), `NSING::N32G031_DFP@1.0.5`, and MicroLIB ([ReFlasher.cproject.yml](keil-mdk/MDK-ARM/ReFlasher.cproject.yml)).
-* **Build Script:** Run `bash Firmware/build.sh` (or `./Firmware/build.sh`) from anywhere in the repo. Resolves paths via `BASH_SOURCE`, uses tools already on `PATH` or auto-detects `$HOME/.vcpkg/{artifacts,downloads/artifacts}/*`, and supports an explicit `VCPKG_ROOT` override. Outputs `elf`, `bin`, and `hex` to `Firmware/keil-mdk/MDK-ARM/out/ReFlasher/RAZ/` and automatically audits `sram_spi_to_flash_copier` (`336 B / 512 B max`) via `Tools/flash_tools/verify_sram_copier.py`.
-* **Verified Memory Footprint:** **`54.93 KB / 64 KB`** Flash (`56,252 B`: `Code=51846, RO=4318, RW=88`, `9.07 KB` free) and **`5.39 KB / 8 KB`** SRAM (`5,520 B`: `RW=88, ZI=5432`, incl. 3 KB stack; max stack depth **`1,208 B`**).
+* **Build Script:** Run `bash Firmware/build.sh` (or `./Firmware/build.sh`) from anywhere in the repo. Resolves paths via `BASH_SOURCE`, uses tools already on `PATH` or auto-detects `$HOME/.vcpkg/{artifacts,downloads/artifacts}/*`, and supports an explicit `VCPKG_ROOT` override. Outputs `elf`, `bin`, and `hex` to `Firmware/keil-mdk/MDK-ARM/out/ReFlasher/RAZ/` and automatically audits `sram_spi_to_flash_copier` (`344 B / 512 B max`) via `Tools/flash_tools/verify_sram_copier.py`.
+* **Verified Memory Footprint (`optimize: size` / `-Oz`):** **`54.18 KB / 64 KB`** Flash (`55,476 B`: `Code=50590, RO=4782, RW=104`, `9.82 KB` free) and **`5.51 KB / 8 KB`** SRAM (`5,640 B`: `RW=104, ZI=5536`, incl. 3 KB stack; max stack depth **`1,240 B`**).
 * **Flashing MCU Firmware (`0x08000000`):**
   * **Over USB-TTL Serial:** Trigger `SERIAL FLASH MODE` (10× clicks on Settings or `!BOOT`) and run `Tools/flash_tools/serial_flash.py`.
   * **Over Wi-Fi SWD:** Upload `ReFlasher.bin` via **`http://<esp-ip>:8080/`**, `Tools/flash_tools/myFlasherC6.py` (port `3336`), or OpenOCD/J-Link (port `3335`).

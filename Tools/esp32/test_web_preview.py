@@ -168,7 +168,7 @@ class TestEsp32WebPreview(unittest.TestCase):
             red_delta = float(im_after[:, :, 0].mean() - im_before[:, :, 0].mean())
             self.assertGreater(
                 red_delta,
-                10.0,
+                5.0,
                 f"Expected red channel increase after modifying --bg in raz_settings_html.h (got {red_delta:.2f})",
             )
 

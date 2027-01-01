@@ -1,0 +1,426 @@
+/**
+ * @file snake.c
+ * @brief Lightweight Snake game for 128x160 NV3029 TFT (reuses buffer[0..255])
+ *
+ * Layout (128 x 160, strict non-overlapping zones):
+ *   y =   0.. 11 : Navy header bar (SCORE + BEST)
+ *   y =  14..145 : 2 px border around 15x16 grid (8x8 px cells -> x=4..123, y=16..143)
+ *   y = 147..159 : Footer divider + control hints ("1x:L 2x:R 3s:Exit")
+ */
+
+#include "snake.h"
+#include "main.h"
+#include "nv3029.h"
+#include "spi_flash.h"
+#include "settings.h"
+#include "button.h"
+#include "sleep_wake.h"
+#include <stdio.h>
+#include <string.h>
+
+#define SNAKE_HDR_H             12U
+#define SNAKE_WALL_X            2U
+#define SNAKE_WALL_Y            14U
+#define SNAKE_WALL_W            124U    /* 2 + 120 + 2 */
+#define SNAKE_WALL_H            132U    /* 2 + 128 + 2 */
+#define SNAKE_FIELD_X           4U
+#define SNAKE_FIELD_Y           16U
+#define SNAKE_FOOTER_LINE_Y     147U
+#define SNAKE_FOOTER_TXT_Y      150U
+
+#define SNAKE_RING_MASK         0xFFU   /* 256-entry ring inside buffer[0..255] */
+#define SNAKE_PACK(x, y)        ((uint8_t)((((y) & 0x0FU) << 4) | ((x) & 0x0FU)))
+#define SNAKE_X(p)              ((uint8_t)((p) & 0x0FU))
+#define SNAKE_Y(p)              ((uint8_t)(((p) >> 4) & 0x0FU))
+
+#define SNAKE_BASE_STEP_MS      260U
+#define SNAKE_MIN_STEP_MS       130U
+
+static bool                s_active       = false;
+static bool                s_game_over    = false;
+static uint8_t             s_head_idx     = 0U;
+static uint8_t             s_tail_idx     = 0U;
+static uint8_t             s_len          = 0U;
+static SnakeDir_t          s_dir          = SNAKE_DIR_RIGHT;
+static int8_t              s_queued_turn  = 0;   /* -1 = left, +1 = right, 0 = none */
+static uint8_t             s_food_pos     = 0U;
+static uint16_t            s_score        = 0U;
+static int8_t              s_last_rank    = -1;
+static uint32_t            s_last_step_ms = 0U;
+static uint32_t            s_rng_state    = 0x13579BDFUL;
+static SnakeHiScoreTable_t s_hiscores;
+
+static uint8_t *snake_ring(void) { return buffer; }
+
+static uint32_t snake_rand_next(void)
+{
+    uint32_t x = s_rng_state;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    s_rng_state = x ? x : 0xA5A55A5AUL;
+    return s_rng_state;
+}
+
+SnakeDir_t Snake_ApplyRelativeTurn(SnakeDir_t cur, int8_t turn_dir)
+{
+    uint8_t d = (uint8_t)cur & 3U;
+    if (turn_dir < 0) {
+        return (SnakeDir_t)((d + 3U) & 3U); /* 90 deg CCW (Left) */
+    }
+    if (turn_dir > 0) {
+        return (SnakeDir_t)((d + 1U) & 3U); /* 90 deg CW (Right) */
+    }
+    return (SnakeDir_t)d;
+}
+
+int8_t Snake_InsertHiScore(SnakeHiScoreTable_t *tbl, uint16_t score,
+                           uint8_t month, uint8_t day, uint8_t hour, uint8_t minute)
+{
+    if (!tbl || score == 0U) {
+        return -1;
+    }
+
+    int8_t pos = -1;
+    for (uint8_t i = 0U; i < SNAKE_TOP_COUNT; i++) {
+        if (score > tbl->entries[i].score) {
+            pos = (int8_t)i;
+            break;
+        }
+    }
+    if (pos < 0) {
+        return -1;
+    }
+
+    for (int8_t j = (int8_t)(SNAKE_TOP_COUNT - 1U); j > pos; j--) {
+        tbl->entries[j] = tbl->entries[j - 1];
+    }
+
+    tbl->entries[pos].score  = score;
+    tbl->entries[pos].month  = month;
+    tbl->entries[pos].day    = day;
+    tbl->entries[pos].hour   = hour;
+    tbl->entries[pos].minute = minute;
+    tbl->magic    = SNAKE_HISCORE_MAGIC;
+    tbl->version  = SNAKE_HISCORE_VERSION;
+    tbl->reserved = 0U;
+    return pos;
+}
+
+void Snake_FormatHiScoreRow(uint8_t rank_1based, const SnakeScoreEntry_t *entry,
+                            char *out, size_t out_sz)
+{
+    if (!out || out_sz == 0U) {
+        return;
+    }
+    if (!entry || entry->score == 0U) {
+        snprintf(out, out_sz, "%u. --- --/-- --:--", (unsigned int)rank_1based);
+    } else {
+        snprintf(out, out_sz, "%u.%4u %02u/%02u %02u:%02u",
+                 (unsigned int)rank_1based,
+                 (unsigned int)entry->score,
+                 (unsigned int)entry->month,
+                 (unsigned int)entry->day,
+                 (unsigned int)entry->hour,
+                 (unsigned int)entry->minute);
+    }
+}
+
+static void snake_hiscores_load(void)
+{
+    SnakeHiScoreTable_t tmp;
+    memset(&tmp, 0, sizeof(tmp));
+    sFLASH_ReadBuffer((uint8_t *)&tmp, SNAKE_HISCORE_FLASH_ADDR, (uint16_t)sizeof(tmp));
+
+    if (tmp.magic == SNAKE_HISCORE_MAGIC && tmp.version == SNAKE_HISCORE_VERSION) {
+        s_hiscores = tmp;
+        for (uint8_t i = 0U; i < SNAKE_TOP_COUNT; i++) {
+            if (s_hiscores.entries[i].score == 0xFFFFU) {
+                memset(&s_hiscores.entries[i], 0, sizeof(SnakeScoreEntry_t));
+            }
+        }
+    } else {
+        memset(&s_hiscores, 0, sizeof(s_hiscores));
+        s_hiscores.magic   = SNAKE_HISCORE_MAGIC;
+        s_hiscores.version = SNAKE_HISCORE_VERSION;
+    }
+}
+
+static void snake_hiscores_save(void)
+{
+    s_hiscores.magic   = SNAKE_HISCORE_MAGIC;
+    s_hiscores.version = SNAKE_HISCORE_VERSION;
+    Settings_WriteHiScoreBlock((const uint8_t *)&s_hiscores, (uint16_t)sizeof(s_hiscores));
+}
+
+static bool snake_occupies(uint8_t pos)
+{
+    const uint8_t *ring = snake_ring();
+    uint8_t idx = s_tail_idx;
+    for (uint8_t i = 0U; i < s_len; i++) {
+        if (ring[idx] == pos) {
+            return true;
+        }
+        idx = (uint8_t)((idx + 1U) & SNAKE_RING_MASK);
+    }
+    return false;
+}
+
+static void snake_draw_cell(uint8_t pos, uint16_t color, uint8_t inset)
+{
+    uint8_t px = (uint8_t)(SNAKE_FIELD_X + SNAKE_X(pos) * SNAKE_CELL_PX + inset);
+    uint8_t py = (uint8_t)(SNAKE_FIELD_Y + SNAKE_Y(pos) * SNAKE_CELL_PX + inset);
+    uint8_t sz = (uint8_t)(SNAKE_CELL_PX - (inset * 2U));
+    LCD_FillRect(px, py, sz, sz, color);
+}
+
+static void snake_draw_header(void)
+{
+    char line[24];
+    uint16_t best = Snake_GetBestScore();
+    if (s_score > best) {
+        best = s_score;
+    }
+    LCD_FillRect(0U, 0U, NV3029_WIDTH, SNAKE_HDR_H, COLOR_NAVY);
+    snprintf(line, sizeof(line), "SC:%-4u     HI:%-4u",
+             (unsigned int)s_score, (unsigned int)best);
+    LCD_draw_string(4U, 2U, line, COLOR_WHITE, COLOR_NAVY, 1U);
+}
+
+static void snake_spawn_food(void)
+{
+    uint16_t total = (uint16_t)(SNAKE_GRID_COLS * SNAKE_GRID_ROWS);
+    uint16_t start = (uint16_t)(snake_rand_next() % total);
+    for (uint16_t tries = 0U; tries < total; tries++) {
+        uint16_t cell = (uint16_t)((start + tries) % total);
+        uint8_t  fx   = (uint8_t)(cell % SNAKE_GRID_COLS);
+        uint8_t  fy   = (uint8_t)(cell / SNAKE_GRID_COLS);
+        uint8_t  pos  = SNAKE_PACK(fx, fy);
+        if (!snake_occupies(pos)) {
+            s_food_pos = pos;
+            snake_draw_cell(pos, COLOR_RED, 1U);
+            return;
+        }
+    }
+}
+
+static void snake_start_round(void)
+{
+    uint8_t *ring = snake_ring();
+    s_game_over   = false;
+    s_score       = 0U;
+    s_last_rank   = -1;
+    s_dir         = SNAKE_DIR_RIGHT;
+    s_queued_turn = 0;
+    s_tail_idx    = 0U;
+    s_len         = 3U;
+
+    ring[0] = SNAKE_PACK(4U, 8U);
+    ring[1] = SNAKE_PACK(5U, 8U);
+    ring[2] = SNAKE_PACK(6U, 8U);
+    s_head_idx = 2U;
+
+    s_rng_state ^= (Button_GetTicks() + 0x9E3779B9UL);
+
+    LCD_fill_screen(COLOR_BLACK);
+    snake_draw_header();
+
+    /* 2 px cyan/darkcyan arena wall border */
+    LCD_FillRect(SNAKE_WALL_X, SNAKE_WALL_Y, SNAKE_WALL_W, 2U, COLOR_DARKCYAN);
+    LCD_FillRect(SNAKE_WALL_X, (uint8_t)(SNAKE_WALL_Y + SNAKE_WALL_H - 2U), SNAKE_WALL_W, 2U, COLOR_DARKCYAN);
+    LCD_FillRect(SNAKE_WALL_X, SNAKE_WALL_Y, 2U, SNAKE_WALL_H, COLOR_DARKCYAN);
+    LCD_FillRect((uint8_t)(SNAKE_WALL_X + SNAKE_WALL_W - 2U), SNAKE_WALL_Y, 2U, SNAKE_WALL_H, COLOR_DARKCYAN);
+
+    /* Initial 3-segment snake */
+    snake_draw_cell(ring[0], COLOR_DARKGREEN, 1U);
+    snake_draw_cell(ring[1], COLOR_GREEN, 1U);
+    snake_draw_cell(ring[2], COLOR_GREENYELLOW, 0U);
+    snake_spawn_food();
+
+    /* Footer hint */
+    LCD_FillRect(0U, SNAKE_FOOTER_LINE_Y, NV3029_WIDTH, 1U, COLOR_DARKGREY);
+    LCD_draw_string(10U, SNAKE_FOOTER_TXT_Y, "1x:L  2x:R  3s:Exit", COLOR_DARKGREY, COLOR_BLACK, 1U);
+
+    s_last_step_ms = Button_GetTicks();
+}
+
+static void snake_show_game_over(void)
+{
+    uint8_t ry, rmo, rd, rh, rmi, rs;
+    rtcGetDateTime(&ry, &rmo, &rd, &rh, &rmi, &rs);
+
+    s_last_rank = Snake_InsertHiScore(&s_hiscores, s_score, rmo, rd, rh, rmi);
+    if (s_last_rank >= 0) {
+        snake_hiscores_save();
+    }
+
+    s_game_over = true;
+    LCD_fill_screen(COLOR_BLACK);
+
+    LCD_FillRect(0U, 0U, NV3029_WIDTH, 18U, COLOR_MAROON);
+    LCD_draw_string(10U, 2U, "GAME OVER", COLOR_YELLOW, COLOR_MAROON, 2U);
+
+    char buf[24];
+    snprintf(buf, sizeof(buf), "SCORE: %u", (unsigned int)s_score);
+    LCD_draw_string(28U, 24U, buf, COLOR_WHITE, COLOR_BLACK, 1U);
+
+    if (s_last_rank >= 0) {
+        LCD_draw_string(16U, 36U, "NEW HIGH SCORE!", COLOR_GREEN, COLOR_BLACK, 1U);
+    }
+
+    LCD_FillRect(0U, 49U, NV3029_WIDTH, 1U, COLOR_DARKGREY);
+    LCD_draw_string(16U, 53U, "TOP 5 HIGH SCORES", COLOR_CYAN, COLOR_BLACK, 1U);
+
+    for (uint8_t i = 0U; i < SNAKE_TOP_COUNT; i++) {
+        Snake_FormatHiScoreRow((uint8_t)(i + 1U), &s_hiscores.entries[i], buf, sizeof(buf));
+        uint16_t col = ((int8_t)i == s_last_rank) ? COLOR_YELLOW
+                     : (s_hiscores.entries[i].score > 0U) ? COLOR_WHITE
+                     : COLOR_DARKGREY;
+        LCD_draw_string(4U, (uint16_t)(67U + i * 14U), buf, col, COLOR_BLACK, 1U);
+    }
+
+    LCD_FillRect(0U, SNAKE_FOOTER_LINE_Y, NV3029_WIDTH, 1U, COLOR_DARKGREY);
+    LCD_draw_string(10U, SNAKE_FOOTER_TXT_Y, "1x:Play    3s:Home", COLOR_LIGHTGREY, COLOR_BLACK, 1U);
+}
+
+/* ============================================================================
+ * Public API
+ * ============================================================================ */
+
+void Snake_Enter(void)
+{
+    if (s_active) {
+        return;
+    }
+    s_active = true;
+    snake_hiscores_load();
+    Button_SetMultiClickWindow(SNAKE_CLICK_WINDOW_MS);
+    snake_start_round();
+    SleepWake_ResetTimer();
+}
+
+void Snake_Exit(void)
+{
+    if (!s_active) {
+        return;
+    }
+    s_active    = false;
+    s_game_over = false;
+    Button_SetMultiClickWindow(0U); /* Restore default BUTTON_MULTICLICK_WINDOW_MS */
+    LCD_fill_screen(COLOR_BLACK);
+    SleepWake_ResetTimer();
+}
+
+bool Snake_IsActive(void)
+{
+    return s_active;
+}
+
+bool Snake_IsGameOver(void)
+{
+    return s_active && s_game_over;
+}
+
+void Snake_TurnLeft(void)
+{
+    if (!s_active) return;
+    if (s_game_over) {
+        snake_start_round();
+        return;
+    }
+    s_queued_turn = -1;
+}
+
+void Snake_TurnRight(void)
+{
+    if (!s_active || s_game_over) return;
+    s_queued_turn = +1;
+}
+
+void Snake_Update(void)
+{
+    if (!s_active || s_game_over) {
+        return;
+    }
+
+    uint32_t step_ms = SNAKE_BASE_STEP_MS;
+    uint32_t reduce  = (uint32_t)s_score * 5UL;
+    if (reduce >= (SNAKE_BASE_STEP_MS - SNAKE_MIN_STEP_MS)) {
+        step_ms = SNAKE_MIN_STEP_MS;
+    } else {
+        step_ms -= reduce;
+    }
+
+    uint32_t now = Button_GetTicks();
+    if ((now - s_last_step_ms) < step_ms) {
+        return;
+    }
+    s_last_step_ms = now;
+
+    if (s_queued_turn != 0) {
+        s_dir         = Snake_ApplyRelativeTurn(s_dir, s_queued_turn);
+        s_queued_turn = 0;
+    }
+
+    uint8_t *ring = snake_ring();
+    uint8_t  head = ring[s_head_idx];
+    int8_t   nx   = (int8_t)SNAKE_X(head);
+    int8_t   ny   = (int8_t)SNAKE_Y(head);
+
+    if (s_dir == SNAKE_DIR_UP)         ny--;
+    else if (s_dir == SNAKE_DIR_RIGHT) nx++;
+    else if (s_dir == SNAKE_DIR_DOWN)  ny++;
+    else                               nx--;
+
+    /* Wall collision */
+    if (nx < 0 || nx >= (int8_t)SNAKE_GRID_COLS ||
+        ny < 0 || ny >= (int8_t)SNAKE_GRID_ROWS) {
+        snake_show_game_over();
+        return;
+    }
+
+    uint8_t next_pos = SNAKE_PACK((uint8_t)nx, (uint8_t)ny);
+    bool    ate_food = (next_pos == s_food_pos);
+
+    /* Free tail cell first when not growing so moving into vacated tail is legal */
+    uint8_t old_tail = ring[s_tail_idx];
+    if (!ate_food) {
+        s_tail_idx = (uint8_t)((s_tail_idx + 1U) & SNAKE_RING_MASK);
+        s_len--;
+    }
+
+    /* Self collision check */
+    if (snake_occupies(next_pos)) {
+        snake_show_game_over();
+        return;
+    }
+
+    /* Incremental TFT redraw: erase old tail (if moved), dim old head, draw new head */
+    if (!ate_food) {
+        snake_draw_cell(old_tail, COLOR_BLACK, 0U);
+    }
+    snake_draw_cell(head, COLOR_GREEN, 1U);
+
+    s_head_idx       = (uint8_t)((s_head_idx + 1U) & SNAKE_RING_MASK);
+    ring[s_head_idx] = next_pos;
+    if (s_len < 240U) {
+        s_len++;
+    }
+    snake_draw_cell(next_pos, COLOR_GREENYELLOW, 0U);
+
+    if (ate_food) {
+        s_score++;
+        snake_draw_header();
+        snake_spawn_food();
+    }
+}
+
+uint16_t Snake_GetScore(void)
+{
+    return s_score;
+}
+
+uint16_t Snake_GetBestScore(void)
+{
+    return s_hiscores.entries[0].score;
+}

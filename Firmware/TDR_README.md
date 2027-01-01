@@ -5,7 +5,7 @@ Standalone, zero-floating-point **48 MHz Equivalent-Time Sampling (ETS) Time Dom
 Source files:
 - Hardware TX/RX configuration & ETS parameters: [tdr.h](keil-mdk/inc/tdr.h)
 - Zero-jitter `TIM1`-to-ADC ETS engine, fault analyzer & differential TFT renderer: [tdr.c](keil-mdk/src/tdr.c)
-- Entry gesture (`4×` 2-second holds), controls & battery-safety integration: [main.c](keil-mdk/src/main.c)
+- Entry via phone-style Home Screen (`TDR`), controls & battery-safety integration: [main.c](keil-mdk/src/main.c)
 
 ---
 
@@ -120,13 +120,14 @@ Uses spare `PA4` (`GPIO_MODE_OUTPUT_PP`, `GPIO_SPEED_HIGH`) to drive a crisp 3.0
 
 ## 6. On-Device Controls & Safety
 
-- **Enter TDR Mode:** **`4×` consecutive 2-second holds** (`2–7 s` each) from the Main Dashboard (`2×` = Oscilloscope, `3×` = FFT, `4×` = TDR; the 2.5 s inter-hold decision timer pauses while holding the button).
+- **Enter TDR Mode:** Highlight **`TDR`** on the **Home Screen** (`1x`) and **hold `1.5 s`**.
+- **Instant Button-Interruptible Sweeps & Live Scan Indicator:** `tdr_capture_trace()` polls `Button_Update()` on every bin and immediately aborts the active sweep + stops `TIM1`/`PA4` pulses as soon as button input is detected, keeping `1x`/`2x`/`3x`/`4x`/`Long` controls crisp and responsive. A pulsing yellow spinner in the header (`| / - \`) and a slim 2 px cyan horizontal scan-progress bar (`y = 19..20`) sweep left-to-right across each capture so active sampling is always visible.
 - **`1x` short click:** Cycle Distance/Time Range (`2x` Zoom → `1t/px` → `2t/px` → `4t/px`).
 - **`2x` short click:** Cycle Velocity Factor (`0.66` → `0.70` → `0.78` → `0.85`).
-- **`3x` short click:** Exit TDR Mode cleanly back to Main Dashboard (disables `TIM1`, forces `TV1`/`TV2` OFF, restores `PA4` LOW and software-triggered `8 MHz` ADC).
+- **`3x` short click:** Exit TDR Mode cleanly back to **Home Screen** (disables `TIM1`, forces `TV1`/`TV2` OFF, restores `PA4` LOW and software-triggered `8 MHz` ADC).
 - **`4x` short click:** Toggle TX/RX Hardware Mode (`COIL: TV2→TV1` ↔ `FAST: PA4→PA0`).
 - **Long press (`0.5–5 s`):** Run `ZERO` Calibration.
-- **Hold 7 seconds:** Cleanly exits TDR and toggles SWD ↔ USART1 Terminal.
+- **Hold 7 seconds:** Cleanly exits TDR and jumps to USART1 Terminal (`1x` exits UART back to SWD/Diagnostics).
 - **Battery & Watchdog Safety:** Periodically pauses pulses (`TDR_PrepareForTelemetry()`) every 1.5 s to run `VoltageMonitor_UpdateReadings()` so Tier 1 (`<= 5%`) and Tier 2 (`< 3.10 V`) Li-ion protection stay active, feeds `IWDG` if enabled, and honors `SleepWake` timeouts.
 
 ---
@@ -135,7 +136,7 @@ Uses spare `PA4` (`GPIO_MODE_OUTPUT_PP`, `GPIO_SPEED_HIGH`) to drive a crisp 3.0
 
 Reuses the existing 1,024-byte global `buffer[]` (`trace[128]` = 256 B, `baseline[128]` = 256 B, `prev_y0[128]` = 128 B, `prev_y1[128]` = 128 B):
 - **`tdr.o` footprint:** `6,082 B` Code + `108 B` RO-data + **`23 B` static SRAM** (`10 B` RW + `13 B` ZI)
-- **Full firmware totals (AC6 / MicroLIB):** `56,252 B` (`54.93 KB / 64 KB`) Flash, `5,520 B` (`5.39 KB / 8 KB`) SRAM (incl. 3 KB stack), **`1,208 B`** max stack depth.
+- **Full firmware totals (AC6 `-Oz` / MicroLIB):** `55,476 B` (`54.18 KB / 64 KB`) Flash, `5,640 B` (`5.51 KB / 8 KB`) SRAM (incl. 3 KB stack), **`1,240 B`** max stack depth.
 
 Run the host TDR math, noisy-waveform fault detection, ETS safety audit, and pixel-accurate screen-layout test suites:
 

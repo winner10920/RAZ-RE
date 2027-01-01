@@ -56,6 +56,10 @@ static uint16_t g_min_cc1  = 0xFFFFU;
 static uint16_t g_max_cc1  = 0U;
 static bool     g_mosfet_reinit = false;
 static bool     g_outputs_off   = false;
+static uint32_t g_btn_poll_cnt  = 0UL;
+static uint32_t g_abort_after_polls = 0UL;
+static bool     g_btn_pending   = false;
+static uint32_t g_scan_bar_updates = 0UL;
 
 #include "tdr.c"
 
@@ -122,7 +126,13 @@ void TIM_Enable(TIM_Module* t, FunctionalState c) {
 }
 void TIM_EnableCtrlPwmOutputs(TIM_Module* t, FunctionalState c) {(void)t;(void)c;}
 void MosfetPWM_Init(void) { g_mosfet_reinit = true; }
-void Button_Update(void) {}
+void Button_Update(void) {
+    g_btn_poll_cnt++;
+    if (g_abort_after_polls > 0UL && g_btn_poll_cnt >= g_abort_after_polls) {
+        g_btn_pending = true;
+    }
+}
+bool Button_HasPendingInput(void) { return g_btn_pending; }
 uint32_t Button_GetTicks(void) { return g_ticks; }
 void IWDG_Feed(void) {}
 uint8_t IWDG_IsEnabled(void) { return 0U; }
@@ -130,7 +140,12 @@ void SleepWake_ResetTimer(void) {}
 void Settings_ApplyOutputsOff(void) { g_outputs_off = true; }
 FlagStatus SPI_I2S_GetStatus(SPI_Module* s, uint16_t f) {(void)s; return (f == SPI_I2S_TE_FLAG) ? SET : RESET;}
 void SPI_I2S_TransmitData(SPI_Module* s, uint16_t d) {(void)s;(void)d;}
-void LCD_FillRect(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t c) {(void)x;(void)y;(void)w;(void)h;(void)c;}
+void LCD_FillRect(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t c) {
+    (void)x; (void)w; (void)h;
+    if (y == TDR_SCAN_BAR_Y && c == COLOR_CYAN) {
+        g_scan_bar_updates++;
+    }
+}
 void LCD_draw_string(uint16_t x, uint16_t y, const char *s, uint16_t fg, uint16_t bg, uint8_t sc) {(void)x;(void)y;(void)s;(void)fg;(void)bg;(void)sc;}
 void LCD_fill_screen(uint16_t c) {(void)c;}
 void LCD_SetWindow(uint8_t x0, uint8_t y0, uint8_t x1, uint8_t y1) {(void)x0;(void)y0;(void)x1;(void)y1;}
@@ -157,7 +172,27 @@ void test_reset_audit(void) {
     g_outputs_off = false;
     sim_adc_regs.CTRL2 = ADC_EXT_TRIGCONV_NONE;
     g_pa4_out = 1UL;
+    g_btn_poll_cnt = 0UL;
+    g_abort_after_polls = 0UL;
+    g_btn_pending = false;
+    g_scan_bar_updates = 0UL;
 }
+
+bool test_capture_abort(uint32_t abort_after) {
+    uint16_t tmp[128];
+    g_btn_poll_cnt = 0UL;
+    g_abort_after_polls = abort_after;
+    g_btn_pending = false;
+    g_scan_bar_updates = 0UL;
+    bool ok = tdr_capture_trace(tmp, true);
+    g_abort_after_polls = 0UL;
+    g_btn_pending = false;
+    return ok;
+}
+
+uint32_t test_btn_polls(void)       { return g_btn_poll_cnt; }
+uint32_t test_scan_updates(void)    { return g_scan_bar_updates; }
+bool     test_tim1_on(void)         { return g_tim1_on; }
 
 uint16_t test_min_cc1(void)     { return g_min_cc1; }
 uint16_t test_max_cc1(void)     { return g_max_cc1; }
@@ -218,6 +253,11 @@ def compile_harness(td: Path) -> ctypes.CDLL:
     lib.test_mosfet_ok.restype = ctypes.c_bool
     lib.test_tim1_arr.restype = ctypes.c_uint16
     lib.test_pulse_ticks.restype = ctypes.c_uint16
+    lib.test_capture_abort.argtypes = [ctypes.c_uint32]
+    lib.test_capture_abort.restype = ctypes.c_bool
+    lib.test_btn_polls.restype = ctypes.c_uint32
+    lib.test_scan_updates.restype = ctypes.c_uint32
+    lib.test_tim1_on.restype = ctypes.c_bool
     return lib
 
 
@@ -449,6 +489,18 @@ def main() -> int:
         assert lib.test_pa4_mode() == 1 and lib.test_pa4_out() == 0
         assert lib.test_mosfet_ok()
         print(f"[PASS] TIM1 ETS safety audit (duty={duty*100:.1f}% <= 15%, CCDAT1 in [{lib.test_min_cc1()}..{lib.test_max_cc1()}], PA4/ADC/MOSFET clean)")
+
+        # 4b. Instant sweep-abort on button press + live scan-progress updates
+        lib.TDR_Enter()
+        # Full sweep completes and draws cyan scan-progress bar updates
+        assert lib.test_capture_abort(0) is True
+        assert lib.test_scan_updates() >= 8, f"Expected >= 8 scan progress updates, got {lib.test_scan_updates()}"
+        # Button press detected at poll #6 aborts sweep immediately & stops TIM1 pulses!
+        assert lib.test_capture_abort(6) is False
+        assert lib.test_btn_polls() == 6, f"Expected immediate abort at poll 6, got {lib.test_btn_polls()}"
+        assert lib.test_tim1_on() is False, "TIM1 must stop immediately on aborted sweep"
+        lib.TDR_Exit()
+        print("[PASS] TDR sweep aborts immediately on button press & updates live scan progress bar")
 
         # 5. Main-screen 2x/3x/4x hold state machine
         test_hold_state_machine()

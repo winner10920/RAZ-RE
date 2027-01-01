@@ -69,19 +69,71 @@ class TestRazScreenSimulator(unittest.TestCase):
         self.assertTrue(np.any(fb_chrg[140:156, 78:126] == COLOR_GREEN))
         self.assertTrue(np.any(fb_chrg[120:136, 80:104] == COLOR_GREEN))
 
-    def test_dashboard_fft_hold_and_low_batt(self) -> None:
-        self.sim.render_dashboard_fft_hold()
+    def test_home_screen_wallpaper_dark_and_hold_bar(self) -> None:
+        # 1. Home Screen with SPI Flash wallpaper, FFT selected (index 2)
+        self.sim.render_home(selected_app=2, wallpaper=True, charging=False, batt_pct=84)
         fb = self.sim.framebuffer_rgb565()
-        # Pressed button indicator bar along right edge x=126..127 is COLOR_BLUE
-        self.assertTrue(np.all(fb[:, 126:128] == COLOR_BLUE))
-        # "FFT 2/3*" at y=60..67 is COLOR_CYAN
-        self.assertTrue(np.any(fb[60:68, 0:54] == COLOR_CYAN))
+        self.assertEqual(fb.shape, (160, 128))
+        self.assertEqual(self.sim.lcd_oob_count(), 0)
+        # Top status bar (y=0..14): dark slate bg, green SWD, white clock, green battery bar
+        self.assertTrue(np.any(fb[3:11, 2:20] == COLOR_GREEN))
+        self.assertTrue(np.any(fb[3:11, 49:79] == COLOR_WHITE))
+        self.assertTrue(np.any(fb[5:9, 112:122] == COLOR_GREEN))
+        # Selected app title pill (y=19..31): cyan border for FFT + white title
+        self.assertEqual(int(fb[19, 8]), COLOR_CYAN)
+        self.assertTrue(np.any(fb[22:30, 10:116] == COLOR_WHITE))
+        # Tile 2 (col 2, row 0 -> x=66..93, y=38..77) has yellow highlight border
+        self.assertEqual(int(fb[38, 66]), COLOR_YELLOW)
+        self.assertEqual(int(fb[77, 93]), COLOR_YELLOW)
+        # Bottom footer bar (y=144..159) has lightgrey text
+        self.assertTrue(np.any(fb[149:157, 10:118] == COLOR_LIGHTGREY))
 
+        # 2. Dark background mode + charging bolt + live 1.5s hold progress bar
+        self.sim.render_home(selected_app=7, wallpaper=False, charging=True, hold_ms=1100)
+        fb_d = self.sim.framebuffer_rgb565()
+        self.assertEqual(self.sim.lcd_oob_count(), 0)
+        # Selected tile 7 (Snake: col 3, row 1 -> x=97..124, y=86..125) has yellow border
+        self.assertEqual(int(fb_d[86, 97]), COLOR_YELLOW)
+        # Live hold progress bar (y=145..146) partially filled with cyan (~73% of 128 px)
+        cyan_px = int(np.sum(fb_d[145, :] == COLOR_CYAN))
+        self.assertGreater(cyan_px, 75)
+        self.assertLess(cyan_px, 115)
+
+    def test_dashboard_and_low_batt(self) -> None:
         # Critical low battery screen (< 3.10 V)
         self.sim.render_low_batt()
         fb_lo = self.sim.framebuffer_rgb565()
         self.assertTrue(np.any(fb_lo[56:72, 10:118] == COLOR_RED))
         self.assertTrue(np.any(fb_lo[84:92, 18:84] == COLOR_YELLOW))
+
+    def test_settings_page2_and_snake_layouts(self) -> None:
+        # Settings Page 2: cyan header, HOME BG ON, PAD GPIO ON (selected row 1)
+        self.sim.render_settings_p2(pad_gpio_on=True, cursor_row=1)
+        fb_p2 = self.sim.framebuffer_rgb565()
+        self.assertEqual(self.sim.lcd_oob_count(), 0)
+        self.assertEqual(int(fb_p2[0, 0]), COLOR_CYAN)
+        self.assertTrue(np.any(fb_p2[15:26, 74:104] == COLOR_GREEN))
+        # Row 1 (y = 15 + 14 = 29..39) selected in BLUE with GREEN ON
+        self.assertEqual(int(fb_p2[29, 127]), COLOR_BLUE)
+        self.assertTrue(np.any(fb_p2[29:40, 74:104] == COLOR_GREEN))
+
+        # Snake gameplay screen: navy header, darkcyan border, green snake + red apple
+        self.sim.render_snake(game_over=False)
+        fb_snk = self.sim.framebuffer_rgb565()
+        self.assertEqual(self.sim.lcd_oob_count(), 0)
+        self.assertEqual(int(fb_snk[0, 0]), COLOR_NAVY)
+        self.assertEqual(int(fb_snk[14, 2]), COLOR_DARKCYAN)
+        self.assertTrue(np.any(fb_snk[16:144, 4:124] == COLOR_GREEN))
+        self.assertTrue(np.any(fb_snk[16:144, 4:124] == COLOR_RED))
+        self.assertTrue(np.all(fb_snk[147, :] == COLOR_DARKGREY))
+
+        # Snake Game Over + Top-5 High Scores screen
+        self.sim.render_snake(game_over=True)
+        fb_go = self.sim.framebuffer_rgb565()
+        self.assertEqual(self.sim.lcd_oob_count(), 0)
+        self.assertTrue(np.any(fb_go[2:18, 10:118] == COLOR_YELLOW))
+        self.assertTrue(np.any(fb_go[53:61, 16:118] == COLOR_CYAN))
+        self.assertTrue(np.any(fb_go[67:135, 4:120] == COLOR_WHITE))
 
     def test_uart_mode_banner(self) -> None:
         self.sim.render_uart_mode()
@@ -203,8 +255,10 @@ class TestRazScreenSimulator(unittest.TestCase):
         # Status line (y=11..18): YELLOW "OPEN ...m ...ft" with zero leftover GREEN from ZEROED!
         self.assertTrue(np.any(fb[11:19, 2:120] == COLOR_YELLOW))
         self.assertFalse(np.any(fb[11:19, :] == COLOR_GREEN))
-        self.assertTrue(np.all(fb[19, :] == COLOR_BLACK))
-        self.assertTrue(np.all(fb[20, :] == COLOR_DARKGREY))
+        # Live 2 px scan progress bar at y=19..20 completes in CYAN after sweep
+        self.assertTrue(np.all(fb[19:21, :] == COLOR_CYAN))
+        # Pulsing yellow activity spinner in header at x=58..63
+        self.assertTrue(np.any(fb[1:9, 58:64] == COLOR_YELLOW))
         # Marker strip (y=21..23): CYAN t0 tick + YELLOW fault caret
         self.assertTrue(np.any(fb[21:24, 5:14] == COLOR_CYAN))
         self.assertTrue(np.any(fb[21:24, 20:50] == COLOR_YELLOW))

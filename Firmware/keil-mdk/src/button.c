@@ -32,6 +32,7 @@
 static volatile ButtonHandler_t g_button_handler = {0};
 static volatile uint32_t s_ms_ticks = 0;
 static volatile uint16_t s_last_tim_cnt = 0;
+static volatile uint16_t s_multiclick_window_ms = BUTTON_MULTICLICK_WINDOW_MS;
 
 /* Critical section helpers (CMSIS Cortex-M0 PRIMASK save/restore) */
 static uint32_t button_irq_lock(void)
@@ -174,8 +175,9 @@ void Button_Init(void)
     TIM_ClrIntPendingBit(BUTTON_TIMER, TIM_INT_UPDATE);
     TIM_Enable(BUTTON_TIMER, ENABLE);
 
-    s_last_tim_cnt = (uint16_t)TIM_GetCnt(BUTTON_TIMER);
-    s_ms_ticks     = 0U;
+    s_last_tim_cnt         = (uint16_t)TIM_GetCnt(BUTTON_TIMER);
+    s_ms_ticks             = 0U;
+    s_multiclick_window_ms = BUTTON_MULTICLICK_WINDOW_MS;
 
     g_button_handler.press_start_time     = 0U;
     g_button_handler.press_duration       = 0U;
@@ -270,7 +272,7 @@ void Button_Update(void)
 
         if ((g_button_handler.click_count > 0U) &&
             !g_button_handler.raw_pressed &&
-            ((now - g_button_handler.last_click_time) >= BUTTON_MULTICLICK_WINDOW_MS))
+            ((now - g_button_handler.last_click_time) >= s_multiclick_window_ms))
         {
             g_button_handler.completed_clicks = g_button_handler.click_count;
             g_button_handler.click_count      = 0U;
@@ -357,6 +359,46 @@ void Button_ClearMultiClickCount(void)
     uint32_t primask = button_irq_lock();
     g_button_handler.completed_clicks = 0U;
     button_irq_unlock(primask);
+}
+
+void Button_SetMultiClickWindow(uint16_t window_ms)
+{
+    uint32_t primask = button_irq_lock();
+    if (window_ms == 0U)
+    {
+        s_multiclick_window_ms = BUTTON_MULTICLICK_WINDOW_MS;
+    }
+    else
+    {
+        if (window_ms < 80U)   window_ms = 80U;
+        if (window_ms > 1000U) window_ms = 1000U;
+        s_multiclick_window_ms = window_ms;
+    }
+    button_irq_unlock(primask);
+}
+
+void Button_IgnoreUntilRelease(void)
+{
+    uint32_t primask = button_irq_lock();
+    g_button_handler.click_count      = 0U;
+    g_button_handler.completed_clicks = 0U;
+    g_button_handler.last_action      = BUTTON_STATE_NONE;
+    if (g_button_handler.raw_pressed || button_read_pin_low())
+    {
+        g_button_handler.ignore_until_release = true;
+        g_button_handler.long_triggered       = true;
+        g_button_handler.very_long_triggered  = true;
+    }
+    button_irq_unlock(primask);
+}
+
+bool Button_HasPendingInput(void)
+{
+    return g_button_handler.is_pressed ||
+           button_read_pin_low() ||
+           (g_button_handler.click_count > 0U) ||
+           (g_button_handler.completed_clicks > 0U) ||
+           (g_button_handler.last_action != BUTTON_STATE_NONE);
 }
 
 void Button_HandlePressInterrupt(void)

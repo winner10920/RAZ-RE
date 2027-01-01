@@ -5,7 +5,7 @@ Standalone, zero-floating-point **Single-Channel Digital Storage Oscilloscope** 
 Source files:
 - Configuration & public API: [oscilloscope.h](keil-mdk/inc/oscilloscope.h)
 - `TIM1`-paced ADC capture, trigger/measurement engine & differential TFT renderer: [oscilloscope.c](keil-mdk/src/oscilloscope.c)
-- Entry gesture (`2×` 2-second holds), controls & battery-safety integration: [main.c](keil-mdk/src/main.c)
+- Entry via phone-style Home Screen (`OSC`), controls & battery-safety integration: [main.c](keil-mdk/src/main.c)
 
 ---
 
@@ -44,13 +44,13 @@ The oscilloscope captures a **256-sample block** (`2×` screen width) using exac
 
 ## 3. On-Device Controls
 
-- **Enter Oscilloscope Mode:** **`2×` consecutive 2-second holds** (`2–7 s` each) from the Main Dashboard, then release and wait `2.5 s` (`2:OSC (3:FFT 4:TDR)` prompt; `3×` = FFT, `4×` = TDR).
+- **Enter Oscilloscope Mode:** Highlight **`OSC`** on the **Home Screen** (`1x`) and **hold `1.5 s`**.
 - **`1x` short click:** Cycle Timebase (`80 us/div` .. `16 ms/div`).
 - **`2x` short click:** Cycle Analog Input Pin (`PA0` → `PA1` → `PA2` → `PA3` → `PA4` → `PB2`).
-- **`3x` short click:** Exit Oscilloscope cleanly back to Main Dashboard.
+- **`3x` short click:** Exit Oscilloscope cleanly back to **Home Screen**.
 - **`4x` short click:** Toggle Trigger Slope (`^` Rising ↔ `v` Falling).
 - **Long press (`0.5–5 s`):** Toggle **`HOLD`** (freeze / unfreeze waveform).
-- **Hold 7 seconds:** Cleanly exits Oscilloscope and toggles SWD ↔ USART1 Terminal.
+- **Hold 7 seconds:** Cleanly exits Oscilloscope and jumps to USART1 Terminal (`1x` exits UART back to SWD/Diagnostics).
 
 ---
 
@@ -58,7 +58,7 @@ The oscilloscope captures a **256-sample block** (`2×` screen width) using exac
 
 Reuses the existing 1,024-byte global `buffer[]` (`samples[256]` = 512 B, `prev_y0[128]` = 128 B, `prev_y1[128]` = 128 B):
 - **`oscilloscope.o` footprint:** `4,004 B` Code + `425 B` RO-data + **`11 B` static SRAM** (`2 B` RW + `9 B` ZI)
-- **Full firmware totals (AC6 / MicroLIB):** `56,252 B` (`54.93 KB / 64 KB`) Flash, `5,520 B` (`5.39 KB / 8 KB`) SRAM (incl. 3 KB stack), **`1,208 B`** max stack depth.
+- **Full firmware totals (AC6 `-Oz` / MicroLIB):** `55,476 B` (`54.18 KB / 64 KB`) Flash, `5,640 B` (`5.51 KB / 8 KB`) SRAM (incl. 3 KB stack), **`1,240 B`** max stack depth.
 
 Run the host oscilloscope trigger/Vpp/frequency math tests and pixel-accurate screen-layout assertions:
 

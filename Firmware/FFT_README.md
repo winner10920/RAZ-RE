@@ -45,10 +45,10 @@ The FFT module reuses the existing 4-byte-aligned 1,024-byte global `buffer[BUFF
 All lookup tables live strictly in **`const` Flash** (`k_fft_sin256[256]` = 512 B, `k_fft_bitrev128[128]` = 128 B; 640 B total — the periodic Hann window is computed inline from `k_fft_sin256`). When `FFT_NR_ENABLE == 1` (default), `s_smooth_mag[128]` adds `256 B` of static SRAM for full 16-bit EMA state (reduced to `~12 B` total static SRAM if `FFT_NR_ENABLE == 0`):
 
 - **`fft_analyzer.o` footprint:** `5,388 B` Code + `1,037 B` RO-data + **`272 B` static SRAM** (`2 B` RW + `270 B` ZI)
-- **Full firmware totals (AC6 / MicroLIB, incl. Oscilloscope & TDR):**
-  - **Flash (`Code + RO + RW`):** `56,252 B` (`54.93 KB / 64 KB`, `9.07 KB` free)
-  - **SRAM (`RW + ZI`, incl. 3 KB stack):** `5,520 B` (`5.39 KB / 8 KB`, `2.61 KB` free)
-  - **Max stack depth (`ReFlasher.htm`):** `1,208 B` (`FFTAnalyzer_Update` stack frame is `176 B`)
+- **Full firmware totals (AC6 `-Oz` / MicroLIB, incl. Home Screen, Oscilloscope, TDR & Snake):**
+  - **Flash (`Code + RO + RW`):** `55,476 B` (`54.18 KB / 64 KB`, `9.82 KB` free)
+  - **SRAM (`RW + ZI`, incl. 3 KB stack):** `5,640 B` (`5.51 KB / 8 KB`, `2.49 KB` free)
+  - **Max stack depth (`ReFlasher.htm`):** `1,240 B`
 
 ---
 
@@ -125,19 +125,9 @@ All 8 ranges divide `48,000,000 Hz` with **zero integer remainder (0.000% timer 
 
 ## 5. On-Device Controls, Runtime Pin Cycling & Safety Behavior
 
-<p align="center">
-  <img src="images/sim/screen_dashboard_fft_hold.png" alt="Instrument Hold Gesture Prompt" width="220" />
-  <br />
-  <sub><em>Instrument entry gesture prompt (<code>HOLD 2/4* (OSC)</code>) on the Main Dashboard.</em></sub>
-</p>
-
-### Entering Instrument Modes (from Main Dashboard)
-- Perform consecutive **2-second holds** on `PA7` (`BUTTON`), each held **`>= 2.0 s` and `< 7.0 s`** (avoiding the 7-second SWD/UART toggle):
-  - **`2×` holds** (then release & wait `2.5 s` on `2:OSC (3:FFT 4:TDR)`) → **Oscilloscope Mode** ([SCOPE_README.md](SCOPE_README.md))
-  - **`3×` holds** (then release & wait `2.5 s` on `3:FFT (4:TDR...)`) → **Q15 FFT Spectrum Analyzer**
-  - **`4×` holds** (immediately on 4th release) → **TDR Reflectometer** ([TDR_README.md](TDR_README.md))
-- The `2.5 s` inter-hold decision timer automatically **pauses while the button is actively held down**, so holding 2 seconds for press #3 or #4 never expires the timer mid-hold.
-- Any short click, timeout, mode switch, or 7-second UART/SWD toggle resets the hold counter cleanly.
+### Entering FFT Mode (from Home Screen) & Serial RPC `!FFT`
+- On the **Home Screen**, highlight **`FFT`** (`1x` short press) and **hold `1.5 s`** to launch the Q15 FFT Spectrum Analyzer.
+- **One-Shot Remote Capture via Serial RPC:** Send **`!FFT [pin] [range]`** (e.g. `!FFT PA0 20k` or `!FFT PA1 50k`) over USART1 to trigger a single deterministic Q15 FFT capture using the exact same engine, returning `OK FFT PIN=... FS=... MAX=... BINS=128 P1=... P2=...`, 8× `BIN <start>: v0,v1,...` lines (16 bins per line), and `OK FFT END`.
 
 ### Controls Inside FFT Mode
 
@@ -145,7 +135,7 @@ All 8 ranges divide `48,000,000 Hz` with **zero integer remainder (0.000% timer 
 | :--- | :--- | :--- |
 | **1 short click (`1x`)** | Cycle frequency span (`1kHz` → `200kHz` wrap) | Cycle frequency span (`1kHz` → `200kHz` wrap) |
 | **2 short clicks (`2x`)** | Cycle analog input pin (**`PA0` → `PA1` → `PA2` → `PA3` → `PA4` → `PB2`**) | Cycle PGA gain (`1x` / `2x` / `4x` / `8x` / `16x` / `32x`) |
-| **3 short clicks (`3x`)** | Exit FFT mode cleanly back to Main Dashboard | Exit FFT mode cleanly back to Main Dashboard |
+| **3 short clicks (`3x`)** | Exit FFT mode cleanly back to Home Screen | Exit FFT mode cleanly back to Home Screen |
 | **Hold 7 seconds** | Cleanly exits FFT mode and toggles SWD ↔ UART | Cleanly exits FFT mode and toggles SWD ↔ UART |
 
 Footer hint reflects the active mode automatically (`1:Rng 2:Pin 3:Exit` when `FFT_USE_PGA == 0`, or `1:Rng 2:Gain 3:Exit` when `FFT_USE_PGA == 1`), and the top-right header shows the active pin (`PA0 1x`, `PA1 1x`, ..., `PB2 1x`).

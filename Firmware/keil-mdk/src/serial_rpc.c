@@ -20,6 +20,9 @@
 #include <string.h>
 #include "main.h"
 #include "serial_boot.h"
+#include "settings.h"
+#include "fft_analyzer.h"
+#include "iwdg.h"
 
 #ifndef GPIO_AF4_USART1
   #define GPIO_AF4_USART1       ((uint8_t)0x04U)
@@ -85,6 +88,7 @@ static uint16_t         s_term_fg                 = COLOR_GREEN;
 static uint16_t         s_term_bg                 = COLOR_BLACK;
 
 static bool     s_main_screen_mode  = false;
+static bool     s_home_screen_mode  = false;
 static uint32_t s_pending_boot_baud = 0UL;
 
 __attribute__((weak))
@@ -97,6 +101,11 @@ bool SerialRPC_OnModeCommand(SerialRpcScreenMode_t mode)
 bool SerialRPC_IsMainScreenMode(void)
 {
     return s_usart_active && s_main_screen_mode;
+}
+
+bool SerialRPC_IsHomeScreenMode(void)
+{
+    return s_usart_active && s_home_screen_mode;
 }
 
 uint32_t SerialRPC_TakePendingBootBaud(void)
@@ -657,10 +666,9 @@ static void term_set_hw_scroll(uint16_t y_offset)
 
 void SerialRPC_TermClear(uint16_t bg_color)
 {
-if (s_main_screen_mode) {
     s_main_screen_mode = false;
-}
-SerialRPC_OnModeCommand(SRPC_MODE_TERM);
+    s_home_screen_mode = false;
+    SerialRPC_OnModeCommand(SRPC_MODE_TERM);
 
     s_term_bg    = bg_color;
     s_term_head  = 0U;
@@ -716,10 +724,9 @@ static void term_append_chunk(const char *text, size_t len)
 
 void SerialRPC_TermPrintLine(const char *line)
 {
-if (s_main_screen_mode) {
     s_main_screen_mode = false;
-}
-SerialRPC_OnModeCommand(SRPC_MODE_TERM);
+    s_home_screen_mode = false;
+    SerialRPC_OnModeCommand(SRPC_MODE_TERM);
 
     if (line == NULL) return;
     size_t len = strlen(line);
@@ -755,6 +762,186 @@ static bool parse_u32(const char **pp, uint32_t *out, int base)
     *out = (uint32_t)val;
     *pp  = end;
     return true;
+}
+
+static bool parse_token_upper(const char **pp, char *out, size_t max_len)
+{
+    const char *p = skip_spaces(*pp);
+    if (*p == '\0') return false;
+    size_t n = 0U;
+    while (*p != '\0' && *p != ' ' && *p != '\t') {
+        char c = *p++;
+        if (c >= 'a' && c <= 'z') c = (char)(c - ('a' - 'A'));
+        if (n + 1U < max_len) {
+            out[n++] = c;
+        }
+    }
+    out[n] = '\0';
+    *pp = p;
+    return (n > 0U);
+}
+
+static bool parse_fft_pin(const char *tok, uint8_t *out_pin)
+{
+    if (strcmp(tok, "PA0") == 0 || strcmp(tok, "0") == 0) { *out_pin = (uint8_t)FFT_INPUT_PA0; return true; }
+    if (strcmp(tok, "PA1") == 0 || strcmp(tok, "1") == 0) { *out_pin = (uint8_t)FFT_INPUT_PA1; return true; }
+    if (strcmp(tok, "PA2") == 0 || strcmp(tok, "2") == 0) { *out_pin = (uint8_t)FFT_INPUT_PA2; return true; }
+    if (strcmp(tok, "PA3") == 0 || strcmp(tok, "3") == 0) { *out_pin = (uint8_t)FFT_INPUT_PA3; return true; }
+    if (strcmp(tok, "PA4") == 0 || strcmp(tok, "4") == 0) { *out_pin = (uint8_t)FFT_INPUT_PA4; return true; }
+    if (strcmp(tok, "PB2") == 0 || strcmp(tok, "5") == 0) { *out_pin = (uint8_t)FFT_INPUT_PB2; return true; }
+    return false;
+}
+
+static bool parse_fft_range(const char *tok, uint8_t *out_rng)
+{
+    if (strcmp(tok, "0") == 0 || strcmp(tok, "1K") == 0   || strcmp(tok, "1KHZ") == 0)   { *out_rng = 0U; return true; }
+    if (strcmp(tok, "1") == 0 || strcmp(tok, "2.5K") == 0 || strcmp(tok, "2.5KHZ") == 0) { *out_rng = 1U; return true; }
+    if (strcmp(tok, "2") == 0 || strcmp(tok, "5K") == 0   || strcmp(tok, "5KHZ") == 0)   { *out_rng = 2U; return true; }
+    if (strcmp(tok, "3") == 0 || strcmp(tok, "10K") == 0  || strcmp(tok, "10KHZ") == 0)  { *out_rng = 3U; return true; }
+    if (strcmp(tok, "4") == 0 || strcmp(tok, "20K") == 0  || strcmp(tok, "20KHZ") == 0)  { *out_rng = 4U; return true; }
+    if (strcmp(tok, "5") == 0 || strcmp(tok, "50K") == 0  || strcmp(tok, "50KHZ") == 0)  { *out_rng = 5U; return true; }
+    if (strcmp(tok, "6") == 0 || strcmp(tok, "100K") == 0 || strcmp(tok, "100KHZ") == 0) { *out_rng = 6U; return true; }
+    if (strcmp(tok, "7") == 0 || strcmp(tok, "200K") == 0 || strcmp(tok, "200KHZ") == 0) { *out_rng = 7U; return true; }
+    return false;
+}
+
+static void handle_rpc_gpio(const char *p)
+{
+    if (!Settings_IsPadGpioEnabled()) {
+        SerialRPC_SendString("ERR GPIO DISABLED\r\n");
+        return;
+    }
+
+    char tok1[12];
+    if (!parse_token_upper(&p, tok1, sizeof(tok1)) || strcmp(tok1, "READ") == 0) {
+        char resp[64];
+        snprintf(resp, sizeof(resp), "OK GPIO PC14=%s:%u PC15=%s:%u\r\n",
+                 Settings_PadGpioIsOutput(PAD_GPIO_PC14) ? "OUT" : "IN",
+                 (unsigned int)Settings_PadGpioRead(PAD_GPIO_PC14),
+                 Settings_PadGpioIsOutput(PAD_GPIO_PC15) ? "OUT" : "IN",
+                 (unsigned int)Settings_PadGpioRead(PAD_GPIO_PC15));
+        SerialRPC_SendString(resp);
+        return;
+    }
+
+    PadGpioId_t id;
+    const char *pname;
+    if (strcmp(tok1, "PC14") == 0 || strcmp(tok1, "FSLP") == 0) {
+        id = PAD_GPIO_PC14;
+        pname = "PC14";
+    } else if (strcmp(tok1, "PC15") == 0 || strcmp(tok1, "VPSW") == 0) {
+        id = PAD_GPIO_PC15;
+        pname = "PC15";
+    } else {
+        SerialRPC_SendString("ERR GPIO ARGS\r\n");
+        return;
+    }
+
+    char tok2[12];
+    if (!parse_token_upper(&p, tok2, sizeof(tok2))) {
+        char resp[40];
+        snprintf(resp, sizeof(resp), "OK GPIO %s=%s:%u\r\n",
+                 pname,
+                 Settings_PadGpioIsOutput(id) ? "OUT" : "IN",
+                 (unsigned int)Settings_PadGpioRead(id));
+        SerialRPC_SendString(resp);
+        return;
+    }
+
+    if (strcmp(tok2, "IN") == 0) {
+        PadGpioDir_t dir = PAD_DIR_IN_PU;
+        char tok3[12];
+        if (parse_token_upper(&p, tok3, sizeof(tok3))) {
+            if (strcmp(tok3, "PU") == 0)      dir = PAD_DIR_IN_PU;
+            else if (strcmp(tok3, "PD") == 0) dir = PAD_DIR_IN_PD;
+            else if (strcmp(tok3, "FL") == 0) dir = PAD_DIR_IN_FL;
+            else { SerialRPC_SendString("ERR GPIO ARGS\r\n"); return; }
+        }
+        Settings_PadGpioConfigure(id, dir);
+        char resp[40];
+        snprintf(resp, sizeof(resp), "OK GPIO %s=IN:%u\r\n",
+                 pname, (unsigned int)Settings_PadGpioRead(id));
+        SerialRPC_SendString(resp);
+    } else if (strcmp(tok2, "OUT") == 0) {
+        uint32_t lvl = 0UL;
+        if (!parse_u32(&p, &lvl, 10) || lvl > 1UL) {
+            SerialRPC_SendString("ERR GPIO ARGS\r\n");
+            return;
+        }
+        Settings_PadGpioConfigure(id, (lvl != 0UL) ? PAD_DIR_OUT_1 : PAD_DIR_OUT_0);
+        char resp[40];
+        snprintf(resp, sizeof(resp), "OK GPIO %s=OUT:%u\r\n", pname, (unsigned int)lvl);
+        SerialRPC_SendString(resp);
+    } else {
+        SerialRPC_SendString("ERR GPIO ARGS\r\n");
+    }
+}
+
+static void handle_rpc_fft(const char *p)
+{
+    uint8_t pin_id    = (uint8_t)FFT_INPUT_PA0;
+    uint8_t range_idx = FFTAnalyzer_GetCurrentRangeIdx();
+    char tok1[12], tok2[12];
+
+    if (parse_token_upper(&p, tok1, sizeof(tok1))) {
+        if (!parse_fft_pin(tok1, &pin_id)) {
+            SerialRPC_SendString("ERR FFT ARGS\r\n");
+            return;
+        }
+        if (parse_token_upper(&p, tok2, sizeof(tok2))) {
+            if (!parse_fft_range(tok2, &range_idx)) {
+                SerialRPC_SendString("ERR FFT ARGS\r\n");
+                return;
+            }
+        }
+    }
+
+    if (IWDG_IsEnabled()) {
+        IWDG_Feed();
+    }
+    SleepWake_ResetTimer();
+
+    FftOneShotInfo_t info;
+    if (!FFTAnalyzer_RunOneShot(pin_id, range_idx, &info)) {
+        SerialRPC_SendString("ERR FFT ARGS\r\n");
+        return;
+    }
+
+    char line[120];
+    snprintf(line, sizeof(line),
+             "OK FFT PIN=%s FS=%lu MAX=%lu BINS=%u P1=%lu P2=%lu\r\n",
+             info.pin_name,
+             (unsigned long)info.fs_hz,
+             (unsigned long)info.fmax_hz,
+             (unsigned int)FFT_BINS,
+             (unsigned long)info.pk1_hz,
+             (unsigned long)info.pk2_hz);
+    SerialRPC_SendString(line);
+    SerialRPC_WaitTxDone();
+
+    for (uint8_t base = 0U; base < FFT_BINS; base = (uint8_t)(base + 16U)) {
+        int pos = snprintf(line, sizeof(line), "BIN %u:", (unsigned int)base);
+        for (uint8_t j = 0U; j < 16U && (base + j) < FFT_BINS; j++) {
+            int rem = (int)sizeof(line) - pos;
+            if (rem <= 8) break;
+            pos += snprintf(line + pos, (size_t)rem, "%s%u",
+                            (j == 0U) ? " " : ",",
+                            (unsigned int)info.bins[base + j]);
+        }
+        if (pos + 2 < (int)sizeof(line)) {
+            line[pos++] = '\r';
+            line[pos++] = '\n';
+            line[pos]   = '\0';
+        }
+        SerialRPC_SendString(line);
+        SerialRPC_WaitTxDone();
+        if (IWDG_IsEnabled()) {
+            IWDG_Feed();
+        }
+    }
+
+    SerialRPC_SendString("OK FFT END\r\n");
+    SerialRPC_WaitTxDone();
 }
 
 static void handle_rpc_line(const char *cmd_line)
@@ -872,14 +1059,25 @@ s_main_screen_mode = false; SerialRPC_OnModeCommand(SRPC_MODE_TERM);
                  (unsigned int)rh, (unsigned int)rmi, (unsigned int)rs);
         SerialRPC_SendString(resp);
 
+    } else if (strcmp(verb, "HOME") == 0) {
+        s_main_screen_mode = false;
+        s_home_screen_mode = true;
+        bool ok = SerialRPC_OnModeCommand(SRPC_MODE_HOME);
+        SerialRPC_SendString(ok ? "OK HOME\r\n" : "ERR HOME\r\n");
     } else if (strcmp(verb, "MAIN") == 0) {
+        s_home_screen_mode = false;
         s_main_screen_mode = true;
         bool ok = SerialRPC_OnModeCommand(SRPC_MODE_MAIN);
         SerialRPC_SendString(ok ? "OK MAIN\r\n" : "ERR MAIN\r\n");
     } else if (strcmp(verb, "GALLERY") == 0) {
         s_main_screen_mode = false;
+        s_home_screen_mode = false;
         bool ok = SerialRPC_OnModeCommand(SRPC_MODE_GALLERY);
         SerialRPC_SendString(ok ? "OK GALLERY\r\n" : "ERR GALLERY\r\n");
+    } else if (strcmp(verb, "GPIO") == 0) {
+        handle_rpc_gpio(p);
+    } else if (strcmp(verb, "FFT") == 0) {
+        handle_rpc_fft(p);
     } else if (strcmp(verb, "BOOT") == 0) {
         uint32_t baud = SBOOT_DEFAULT_BAUD;
         p = skip_spaces(p);
@@ -899,9 +1097,12 @@ s_main_screen_mode = false; SerialRPC_OnModeCommand(SRPC_MODE_TERM);
         SerialRPC_SendString(resp);
         SerialRPC_WaitTxDone();
         s_main_screen_mode  = false;
+        s_home_screen_mode  = false;
         s_pending_boot_baud = baud;
 
     }else if (strcmp(verb, "SWD") == 0) {
+        s_main_screen_mode = false;
+        s_home_screen_mode = false;
         SerialRPC_SendString("OK SWD\r\n");
         SerialRPC_ReleaseToSWD();
     } else {

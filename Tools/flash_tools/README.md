@@ -27,8 +27,9 @@ source .venv/bin/activate
 python3 Tools/flash_tools/test_fft_math.py
 python3 Tools/flash_tools/test_scope_math.py
 python3 Tools/flash_tools/test_tdr_math.py
+python3 Tools/flash_tools/test_homescreen_apps.py
 python3 Tools/screen_sim/test_simulator.py
-python3 Tools/screen_sim/simulate_screens.py --modes dashboard scope fft tdr --out-dir /tmp/raz_sim
+python3 Tools/screen_sim/simulate_screens.py --modes home dashboard scope fft tdr snake --out-dir /tmp/raz_sim
 ```
 
 ## Active Tools

@@ -1312,3 +1312,106 @@ void FFTAnalyzer_Update(void)
         fft_draw_peak_readout(pk1_hz, pk1_valid, pk2_hz, pk2_valid);
     }
 }
+
+uint8_t FFTAnalyzer_GetCurrentRangeIdx(void)
+{
+    return s_range_idx;
+}
+
+bool FFTAnalyzer_RunOneShot(uint8_t pin_id, uint8_t range_idx, FftOneShotInfo_t *out)
+{
+    if (!out || pin_id > (uint8_t)FFT_INPUT_PB2 || range_idx >= FFT_RANGE_COUNT) {
+        return false;
+    }
+
+    uint8_t saved_pin   = s_active_pin_id;
+    uint8_t saved_range = s_range_idx;
+    bool    was_active  = s_active;
+
+    /* Shut off MOSFETs and clamp PB8 LOW while TIM1 runs the capture */
+    Settings_ApplyOutputsOff();
+    TIM_EnableCtrlPwmOutputs(TIM1, DISABLE);
+    TIM_Enable(TIM1, DISABLE);
+
+    GPIO_InitType gpio_init;
+    GPIO_InitStruct(&gpio_init);
+    gpio_init.Pin       = GPIO_PIN_8;
+    gpio_init.GPIO_Mode = GPIO_MODE_OUTPUT_PP;
+    gpio_init.GPIO_Pull = GPIO_NO_PULL;
+    GPIO_InitPeripheral(GPIOB, &gpio_init);
+    GPIO_ResetBits(GPIOB, GPIO_PIN_8);
+
+    if (was_active && saved_pin != pin_id) {
+        fft_pin_deactivate(saved_pin);
+    }
+
+    s_range_idx = range_idx;
+    fft_pin_activate(pin_id);
+
+    int16_t  *samples = fft_buf_samples();
+    uint16_t *mag     = fft_buf_mag();
+
+    fft_capture_samples(samples);
+    uint8_t extra_shift = fft_compute_q15_256(samples, mag);
+    uint8_t norm_shift  = (uint8_t)(4U - extra_shift);
+
+    /* Normalize into uniform (m_norm >> 1) 16-bit scale across all block shifts */
+    for (uint8_t k = 0U; k < FFT_BINS; k++) {
+        uint32_t scaled = (((uint32_t)mag[k]) << norm_shift) >> 1;
+        mag[k] = (scaled > 65535UL) ? 65535U : (uint16_t)scaled;
+    }
+
+    /* Detect dominant & secondary peaks using exact same criteria as live mode */
+    uint8_t  pk1_bin = 0U;
+    uint32_t pk1_mag = 0UL;
+    for (uint8_t k = 1U; k < FFT_BINS; k++) {
+        uint32_t m = ((uint32_t)mag[k]) << 1;
+        if (m > pk1_mag) {
+            pk1_mag = m;
+            pk1_bin = k;
+        }
+    }
+
+    uint8_t  pk2_bin = 0U;
+    uint32_t pk2_mag = 0UL;
+    if (pk1_mag >= FFT_PEAK_MIN_MAG) {
+        for (uint8_t k = 1U; k < FFT_BINS; k++) {
+            uint8_t dist = (k > pk1_bin) ? (uint8_t)(k - pk1_bin) : (uint8_t)(pk1_bin - k);
+            if (dist < FFT_PEAK2_MIN_SEP) continue;
+            if ((k > 1U) && (mag[k] < mag[k - 1U])) continue;
+            if ((k < (FFT_BINS - 1U)) && (mag[k] < mag[k + 1U])) continue;
+            uint32_t m = ((uint32_t)mag[k]) << 1;
+            if (m > pk2_mag) {
+                pk2_mag = m;
+                pk2_bin = k;
+            }
+        }
+    }
+
+    uint32_t fs_hz     = k_fft_ranges[range_idx].fs_hz;
+    bool     pk1_valid = (pk1_mag >= FFT_PEAK_MIN_MAG);
+    bool     pk2_valid = pk1_valid && (pk2_mag >= FFT_PEAK_MIN_MAG) && (pk2_mag >= (pk1_mag >> 3));
+
+    out->pin_name  = fft_active_pin_name();
+    out->pin_id    = pin_id;
+    out->range_idx = range_idx;
+    out->fs_hz     = fs_hz;
+    out->fmax_hz   = fs_hz >> 1;
+    out->pk1_hz    = pk1_valid ? fft_interp_peak_hz(mag, pk1_bin, fs_hz) : 0UL;
+    out->pk2_hz    = pk2_valid ? fft_interp_peak_hz(mag, pk2_bin, fs_hz) : 0UL;
+    out->bins      = mag;
+
+    /* Restore hardware cleanly */
+    fft_pin_deactivate(pin_id);
+    s_range_idx = saved_range;
+    if (was_active) {
+        fft_pin_activate(saved_pin);
+    } else {
+        s_active_pin_id = saved_pin;
+        TIM_Enable(TIM1, DISABLE);
+        MosfetPWM_Init();
+        ADC_ConfigClk(ADC_CTRL3_CKMOD_AHB, RCC_ADCHCLK_DIV6);
+    }
+
+    return true;
+}

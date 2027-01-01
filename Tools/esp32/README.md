@@ -229,9 +229,9 @@ The included [n32-swd-bridge.yaml](esphome/n32-swd-bridge.yaml) also defines:
 * **Source:** `RAZ_SETTINGS_HTML` in [esphome/components/raz_settings_html.h](esphome/components/raz_settings_html.h)
 * **Programmer Bridge Mode:** One-click switching between **SWD**, **Normal Serial**, **1-Wire CC1**, and **1-Wire CC2** (synced with Home Assistant).
 * **One-Click Remote Serial Test:** Writes the vape's `SET1` boot flag (`0x3FF000`), reboots the vape, flips the bridge pins, waits **5.5 s** for 2-Wire (matching the 5 s boot guard) or **3.6 s** for 1-Wire (matching the 3 s boot guard), and sends `!PING`.
-* **Vape Flash Settings (`0x3FF000`):** Reads and writes all `SET1` fields—brightness, `MAIN`/`GAL`/`SER` sleep timers (including **`∞` Never**), 1-Wire & 2-Wire boot flags, `TV1`/`TV2` PWM duty, `TV1`/`TV2` MIC-Auto masks (byte 15), and MOSFET PWM frequency.
+* **Vape Flash Settings (`0x3FF000`):** Reads and writes all `SET1` fields—brightness, `MAIN`/`GAL`/`SER` sleep timers (including **`∞` Never**), 1-Wire & 2-Wire boot flags, `TV1`/`TV2` PWM duty, `TV1`/`TV2` MIC-Auto masks (byte 15), MOSFET PWM frequency, **`HOME BG`** wallpaper toggle (byte 16), and **`PAD GPIO`** `PC14`/`PC15` toggle (byte 17)—while preserving the upper half of `0x3FF000` (`0x3FF800` `"SNK1"` Snake high scores) on write.
 * **Sync Time Now:** Pushes browser local time live over SWD (`"RTCSYNC!"` SRAM mailbox) or `!TIME` in Serial mode.
-* **Serial Test Console:** Quick RPC chips (`!PING`, `!STAT`, `!TIME`, `!MAIN`, `!GALLERY`, `!WAKE`, `!CLR`, `!BL 50`, `Hello`, `!SWD`), custom command bar, and 1 s unsolicited RX polling.
+* **Serial Test Console:** Quick RPC chips (`!PING`, `!STAT`, `!TIME`, `!HOME`, `!MAIN`, `!GALLERY`, `!GPIO`, `!FFT PA0 20k`, `!WAKE`, `!CLR`, `!BL 50`, `Hello`, `!SWD`), custom command bar, and 1 s unsolicited RX polling.
 
 <details>
 <summary>Full-page preview — RAZ Settings &amp; Serial Console (<code>/settings</code>)</summary>

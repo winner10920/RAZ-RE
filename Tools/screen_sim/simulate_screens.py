@@ -83,24 +83,30 @@ TDR_RANGES = [
 TDR_VF_PRESETS = [66, 70, 78, 85]
 
 DEFAULT_MODES = [
+    "home",
     "dashboard",
     "scope",
     "fft",
     "tdr",
     "tdr_shrt",
     "settings",
+    "settings_p2",
     "gallery",
     "serial_terminal",
     "serial_boot",
+    "snake",
+    "snake_gameover",
 ]
 
 ALL_MODES = [
+    "home",
+    "home_dark",
     "dashboard",
     "dashboard_charging",
-    "dashboard_fft_hold",
     "low_batt",
     "uart_mode",
     "settings",
+    "settings_p2",
     "scope",
     "scope_hold",
     "fft",
@@ -114,6 +120,8 @@ ALL_MODES = [
     "serial_terminal",
     "serial_boot",
     "serial_boot_wait",
+    "snake",
+    "snake_gameover",
     "overview",
 ]
 
@@ -244,10 +252,12 @@ def _compute_build_hash(fw_dir: Path, extra_cflags: Sequence[str]) -> str:
     watch_files = [
         fw_dir / "src" / "main.c",
         fw_dir / "src" / "nv3029.c",
+        fw_dir / "src" / "homescreen.c",
         fw_dir / "src" / "settings.c",
         fw_dir / "src" / "oscilloscope.c",
         fw_dir / "src" / "fft_analyzer.c",
         fw_dir / "src" / "tdr.c",
+        fw_dir / "src" / "snake.c",
         fw_dir / "src" / "gallery.c",
         fw_dir / "src" / "serial_rpc.c",
         fw_dir / "src" / "serial_boot.c",
@@ -326,10 +336,12 @@ def compile_firmware_sim_lib(
     compile_units = [
         (sim_c / "sim_hal.c", build_dir / "sim_hal.o", []),
         (nv3029_staged, build_dir / "nv3029.o", []),
+        (fw_src / "homescreen.c", build_dir / "homescreen.o", []),
         (fw_src / "settings.c", build_dir / "settings.o", []),
         (fw_src / "oscilloscope.c", build_dir / "oscilloscope.o", []),
         (fw_src / "fft_analyzer.c", build_dir / "fft_analyzer.o", []),
         (fw_src / "tdr.c", build_dir / "tdr.o", []),
+        (fw_src / "snake.c", build_dir / "snake.o", []),
         (fw_src / "gallery.c", build_dir / "gallery.o", []),
         (srpc_staged, build_dir / "serial_rpc.o", []),
         (sboot_staged, build_dir / "serial_boot.o", []),
@@ -402,6 +414,7 @@ class RazScreenSimulator:
         lib.sim_set_board_state.argtypes = [
             ctypes.c_bool, ctypes.c_bool, ctypes.c_bool, ctypes.c_bool, ctypes.c_uint32
         ]
+        lib.sim_set_button_hold.argtypes = [ctypes.c_bool, ctypes.c_uint32]
         lib.sim_run_main_dashboard.argtypes = [ctypes.c_int]
         lib.sim_fft_set_samples.argtypes = [ctypes.POINTER(ctypes.c_int16), ctypes.c_uint16]
         lib.sim_srpc_push_rx.argtypes = [ctypes.c_char_p, ctypes.c_uint32]
@@ -439,6 +452,19 @@ class RazScreenSimulator:
         lib.TDR_ToggleHwMode.argtypes = []
         lib.TDR_ZeroCalibrate.argtypes = []
 
+        lib.HomeScreen_Enter.argtypes = []
+        lib.HomeScreen_Exit.argtypes = []
+        lib.HomeScreen_Next.argtypes = []
+        lib.HomeScreen_SetSelected.argtypes = [ctypes.c_uint8]
+        lib.HomeScreen_Update.argtypes = [ctypes.c_bool]
+
+        lib.Snake_Enter.argtypes = []
+        lib.Snake_Exit.argtypes = []
+        lib.Snake_TurnLeft.argtypes = []
+        lib.Snake_TurnRight.argtypes = []
+        lib.Snake_Update.argtypes = []
+        lib.Snake_IsGameOver.restype = ctypes.c_bool
+
         lib.Gallery_Enter.argtypes = []
         lib.Gallery_Exit.argtypes = []
         lib.Gallery_Next.argtypes = []
@@ -472,6 +498,96 @@ class RazScreenSimulator:
     # ------------------------------------------------------------------
     # Mode Renderers (executing real firmware C functions)
     # ------------------------------------------------------------------
+
+    def render_home(
+        self,
+        *,
+        selected_app: int = 2,
+        wallpaper: bool = True,
+        charging: bool = False,
+        batt_pct: int = 84,
+        hold_ms: int = 0,
+        rtc: Tuple[int, int, int, int, int, int] = (27, 1, 1, 12, 34, 0),
+    ) -> Image.Image:
+        self.lib.sim_reset_all()
+        erased = b"\xFF" * 4096
+        self.lib.sim_flash_load(erased, len(erased), 0x3FF000)
+        self.lib.Settings_Init()
+        if not wallpaper:
+            # Toggle HOME BG OFF via Page 2
+            self.lib.Settings_Enter()
+            for _ in range(12):
+                self.lib.Settings_NextItem()
+            self.lib.Settings_Adjust(1)   # Enter Page 2
+            self.lib.Settings_Adjust(-1)  # HOME BG -> OFF
+            self.lib.Settings_Exit(False)
+        self.lib.sim_set_telemetry(3960, batt_pct, 3010, 1500, 0, 0, 2740)
+        self.lib.sim_set_rtc(*rtc)
+        self.lib.sim_set_board_state(charging, False, True, True, 10)
+        self.lib.HomeScreen_Enter()
+        for _ in range(selected_app % 8):
+            self.lib.HomeScreen_Next()
+        if hold_ms > 0:
+            self.lib.sim_set_button_hold(True, hold_ms)
+            self.lib.HomeScreen_Update(False)
+            self.lib.sim_set_button_hold(False, 0)
+        return self.framebuffer_image()
+
+    def render_settings_p2(self, *, pad_gpio_on: bool = True, cursor_row: int = 1) -> Image.Image:
+        self.lib.sim_reset_all()
+        erased = b"\xFF" * 4096
+        self.lib.sim_flash_load(erased, len(erased), 0x3FF000)
+        self.lib.Settings_Init()
+        self.lib.Settings_Enter()
+        for _ in range(12):
+            self.lib.Settings_NextItem()
+        self.lib.Settings_Adjust(1)  # PAGE 2 >
+        if pad_gpio_on:
+            self.lib.Settings_NextItem()
+            self.lib.Settings_Adjust(1)  # PAD GPIO -> ON
+        cur = 1 if pad_gpio_on else 0
+        while cur != (cursor_row % 4):
+            self.lib.Settings_NextItem()
+            cur = (cur + 1) % 4
+        return self.framebuffer_image()
+
+    def render_snake(self, *, game_over: bool = False) -> Image.Image:
+        self.lib.sim_reset_all()
+        # Seed realistic persistent Top-5 high scores in 0x3FF800 ("SNK1")
+        tbl = struct.pack(
+            "<IHH" + "HBBBB" * 5,
+            0x314B4E53, 1, 0,
+            38, 1, 1, 0, 34,
+            24, 12, 31, 22, 15,
+            19, 12, 30, 18, 42,
+            11, 12, 29, 9, 5,
+            0, 0, 0, 0, 0,
+        )
+        self.lib.sim_flash_load(tbl, len(tbl), 0x3FF800)
+        self.lib.sim_set_rtc(27, 1, 1, 0, 45, 0)
+        self.lib.Snake_Enter()
+
+        if not game_over:
+            # Advance a few steps with a turn so snake looks lively in mid-play
+            self.lib.sim_advance_ticks(300)
+            self.lib.Snake_Update()
+            self.lib.Snake_TurnLeft()
+            self.lib.sim_advance_ticks(300)
+            self.lib.Snake_Update()
+            self.lib.sim_advance_ticks(300)
+            self.lib.Snake_Update()
+            self.lib.Snake_TurnRight()
+            self.lib.sim_advance_ticks(300)
+            self.lib.Snake_Update()
+            return self.framebuffer_image()
+
+        # Run straight into right wall to trigger Game Over + Top-5 table
+        for _ in range(25):
+            if self.lib.Snake_IsGameOver():
+                break
+            self.lib.sim_advance_ticks(300)
+            self.lib.Snake_Update()
+        return self.framebuffer_image()
 
     def render_dashboard(
         self,
@@ -940,12 +1056,14 @@ def generate_mode_images(
     results: Dict[str, Image.Image] = {}
 
     dispatch = {
+        "home": lambda: sim.render_home(selected_app=2, wallpaper=True),
+        "home_dark": lambda: sim.render_home(selected_app=7, wallpaper=False, charging=True, hold_ms=1100),
         "dashboard": lambda: sim.render_dashboard(),
         "dashboard_charging": lambda: sim.render_dashboard_charging(),
-        "dashboard_fft_hold": lambda: sim.render_dashboard_fft_hold(),
         "low_batt": lambda: sim.render_low_batt(),
         "uart_mode": lambda: sim.render_uart_mode(),
         "settings": lambda: sim.render_settings(),
+        "settings_p2": lambda: sim.render_settings_p2(),
         "scope": lambda: sim.render_scope(range_idx=3, freq_hz=1000.0, vpp_v=2.40, waveform="sine"),
         "scope_hold": lambda: sim.render_scope(range_idx=3, freq_hz=1000.0, vpp_v=2.40, hold_mode=True),
         "fft": lambda: sim.render_fft(
@@ -963,6 +1081,8 @@ def generate_mode_images(
         "serial_terminal": lambda: sim.render_serial_terminal(),
         "serial_boot": lambda: sim.render_serial_boot(progress_pct=65),
         "serial_boot_wait": lambda: sim.render_serial_boot(waiting_only=True),
+        "snake": lambda: sim.render_snake(game_over=False),
+        "snake_gameover": lambda: sim.render_snake(game_over=True),
     }
 
     for mode in modes:
@@ -1089,14 +1209,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     if want_overview:
         overview_panels = [
-            ("Main Dashboard", raw_images["dashboard"]),
-            ("Oscilloscope (2x)", raw_images["scope"]),
-            ("Q15 FFT Analyzer (3x)", raw_images["fft"]),
-            ("TDR Reflectometer (4x)", raw_images["tdr"]),
-            ("Settings Menu", raw_images["settings"]),
-            ("SPI Flash Gallery", raw_images["gallery"]),
-            ("Serial Terminal / RPC", raw_images["serial_terminal"]),
-            ("Serial Flash Mode", raw_images["serial_boot"]),
+            ("Home Screen", raw_images["home"]),
+            ("Diagnostics", raw_images["dashboard"]),
+            ("Oscilloscope", raw_images["scope"]),
+            ("Q15 FFT Analyzer", raw_images["fft"]),
+            ("TDR Reflectometer", raw_images["tdr"]),
+            ("Settings Page 1", raw_images["settings"]),
+            ("Settings Page 2", raw_images["settings_p2"]),
+            ("Snake Game", raw_images["snake"]),
         ]
         grid_img = make_overview_grid(overview_panels, scale=max(2, args.scale - 1), cols=4)
         grid_path = args.out_dir / "screen_overview.png"
