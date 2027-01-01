@@ -167,12 +167,19 @@ static gpio_num_t pin_nrst  = GPIO_NUM_4;
 
 #if SOC_DEDICATED_GPIO_SUPPORTED
 static dedic_gpio_bundle_handle_t swd_dedic_bundle = nullptr;
-static uint32_t swd_mask_clk     = 0;
-static uint32_t swd_mask_dio_out = 0;
-static uint32_t swd_mask_dio_in  = 0;
-static bool     swd_dedic_active = false;
+static uint32_t swd_bundle_out_mask = 0;
+static uint32_t swd_bundle_in_mask  = 0;
+static uint32_t swd_mask_clk        = 0;
+static uint32_t swd_mask_dio_out    = 0;
+static uint32_t swd_mask_dio_in     = 0;
+static bool     swd_dedic_active    = false;
 #else
-static bool     swd_dedic_active = false;
+static uint32_t swd_bundle_out_mask = 0;
+static uint32_t swd_bundle_in_mask  = 0;
+static uint32_t swd_mask_clk        = 0;
+static uint32_t swd_mask_dio_out    = 0;
+static uint32_t swd_mask_dio_in     = 0;
+static bool     swd_dedic_active    = false;
 #endif
 
 // Independent runtime backend switches (BOTH default to proven Legacy implementations!)
@@ -220,6 +227,20 @@ struct SwdDiagStats {
   bool      connected;
   bool      chip_id_ok;
   esp_err_t last_dedic_err;
+  // Dedicated GPIO hardware register snapshot & non-destructive tri-state/loopback check
+  uint32_t  clk_out_mask;
+  uint32_t  dio_out_mask;
+  uint32_t  dio_in_mask;
+  uint8_t   clk_oen_sel;
+  uint8_t   dio_oen_sel;
+  uint16_t  clk_out_sel;
+  uint16_t  dio_out_sel;
+  bool      loop_checked;
+  bool      loop_ok;
+  uint8_t   loop_lo;
+  uint8_t   loop_hi;
+  uint8_t   loop_z0; // Tri-state read after driving LOW
+  uint8_t   loop_z1; // Tri-state read after driving HIGH
 };
 
 static SwdDiagStats swd_diag = {};
@@ -323,11 +344,13 @@ inline void swd_dedic_deinit() {
     dedic_gpio_del_bundle(swd_dedic_bundle);
     swd_dedic_bundle = nullptr;
   }
-  swd_mask_clk     = 0;
-  swd_mask_dio_out = 0;
-  swd_mask_dio_in  = 0;
 #endif
-  swd_dedic_active = false;
+  swd_bundle_out_mask = 0;
+  swd_bundle_in_mask  = 0;
+  swd_mask_clk        = 0;
+  swd_mask_dio_out    = 0;
+  swd_mask_dio_in     = 0;
+  swd_dedic_active    = false;
 }
 
 inline void swd_dio_output() {
@@ -335,7 +358,7 @@ inline void swd_dio_output() {
     gpio_set_direction(pin_swdio, GPIO_MODE_OUTPUT);
     return;
   }
-  gpio_ll_output_enable(&GPIO, (uint32_t)pin_swdio);
+  GPIO.enable_w1ts.val = (1UL << (uint32_t)pin_swdio);
 }
 
 inline void swd_dio_input() {
@@ -344,7 +367,7 @@ inline void swd_dio_input() {
     gpio_set_pull_mode(pin_swdio, GPIO_PULLUP_ONLY);
     return;
   }
-  gpio_ll_output_disable(&GPIO, (uint32_t)pin_swdio);
+  GPIO.enable_w1tc.val = (1UL << (uint32_t)pin_swdio);
 }
 
 inline void swd_set_clk_dio(uint32_t clk, uint32_t dio) {
@@ -448,19 +471,44 @@ inline bool swd_pins_init_dedic(esp_err_t *err_out = nullptr) {
   swd_diag.last_dedic_err = err;
   if (err_out) *err_out = err;
   if (err == ESP_OK && swd_dedic_bundle != nullptr) {
-    uint32_t out_off = 0, in_off = 0;
+    uint32_t out_off = 0, in_off = 0, out_mask = 0, in_mask = 0;
     dedic_gpio_get_out_offset(swd_dedic_bundle, &out_off);
     dedic_gpio_get_in_offset(swd_dedic_bundle, &in_off);
-    swd_mask_clk     = (1UL << out_off);
-    swd_mask_dio_out = (1UL << (out_off + 1U));
-    swd_mask_dio_in  = (1UL << (in_off  + 1U));
-    swd_dedic_active = true;
-    gpio_ll_pullup_en(&GPIO, (uint32_t)pin_swdio);
+    dedic_gpio_get_out_mask(swd_dedic_bundle, &out_mask);
+    dedic_gpio_get_in_mask(swd_dedic_bundle, &in_mask);
+    swd_bundle_out_mask = out_mask;
+    swd_bundle_in_mask  = in_mask;
+    swd_mask_clk        = (1UL << out_off) & out_mask;
+    swd_mask_dio_out    = (1UL << (out_off + 1U)) & out_mask;
+    swd_mask_dio_in     = (1UL << (in_off  + 1U)) & in_mask;
+    swd_dedic_active    = true;
+
+    // CRITICAL ESP32-C6 FIX:
+    // dedic_gpio_new_bundle() calls esp_rom_gpio_connect_out_signal(..., false),
+    // which leaves func_out_sel_cfg[pin].oen_sel = 0 (peripheral OEN always enabled,
+    // causing GPIO.enable_w1tc / gpio_ll_output_disable() to be IGNORED on SWDIO!).
+    // Setting oen_sel = 1 hands output-enable control to GPIO.enable_w1ts / enable_w1tc
+    // while preserving out_sel -> Dedicated GPIO CSR channels.
+    GPIO.func_out_sel_cfg[(uint32_t)pin_swclk].oen_sel = 1;
+    GPIO.func_out_sel_cfg[(uint32_t)pin_swdio].oen_sel = 1;
+
+    // Ensure IO_MUX input buffer + pull-up remain enabled on SWDIO without calling
+    // gpio_config()/gpio_set_direction() (which would clobber func_out_sel_cfg.out_sel).
     gpio_ll_input_enable(&GPIO, (uint32_t)pin_swdio);
-    swd_dio_output();
+    gpio_pullup_en(pin_swdio);
+
+    // Explicitly enable output drivers via GPIO.enable_w1ts now that oen_sel == 1
+    GPIO.enable_w1ts.val = (1UL << (uint32_t)pin_swclk) | (1UL << (uint32_t)pin_swdio);
     swd_set_clk_dio(0, 1);
-    ESP_LOGI("swd", "Dedicated GPIO SWD bundle active (clk_mask=0x%lX, dio_out=0x%lX, dio_in=0x%lX)",
-             (unsigned long)swd_mask_clk, (unsigned long)swd_mask_dio_out, (unsigned long)swd_mask_dio_in);
+    ESP_LOGI("swd",
+             "Dedicated GPIO SWD active: out_mask=0x%lX (clk=0x%lX dio=0x%lX) in_mask=0x%lX (dio=0x%lX) "
+             "oen_sel(clk=%u,dio=%u) out_sel(clk=%u,dio=%u)",
+             (unsigned long)swd_bundle_out_mask, (unsigned long)swd_mask_clk, (unsigned long)swd_mask_dio_out,
+             (unsigned long)swd_bundle_in_mask, (unsigned long)swd_mask_dio_in,
+             (unsigned)GPIO.func_out_sel_cfg[(uint32_t)pin_swclk].oen_sel,
+             (unsigned)GPIO.func_out_sel_cfg[(uint32_t)pin_swdio].oen_sel,
+             (unsigned)GPIO.func_out_sel_cfg[(uint32_t)pin_swclk].out_sel,
+             (unsigned)GPIO.func_out_sel_cfg[(uint32_t)pin_swdio].out_sel);
     return true;
   }
   ESP_LOGE("swd", "dedic_gpio_new_bundle() failed: %s (0x%x); falling back to Legacy GPIO",
@@ -1149,9 +1197,57 @@ inline bool swd_connect_and_init_dap() {
 
 inline bool swd_read_mem32(uint32_t address, uint32_t *out_val, bool reinit);
 
+inline void swd_fill_hw_diag(SwdDiagStats &st) {
+  st.clk_out_mask = swd_mask_clk;
+  st.dio_out_mask = swd_mask_dio_out;
+  st.dio_in_mask  = swd_mask_dio_in;
+  st.clk_oen_sel  = (uint8_t)GPIO.func_out_sel_cfg[(uint32_t)pin_swclk].oen_sel;
+  st.dio_oen_sel  = (uint8_t)GPIO.func_out_sel_cfg[(uint32_t)pin_swdio].oen_sel;
+  st.clk_out_sel  = (uint16_t)GPIO.func_out_sel_cfg[(uint32_t)pin_swclk].out_sel;
+  st.dio_out_sel  = (uint16_t)GPIO.func_out_sel_cfg[(uint32_t)pin_swdio].out_sel;
+}
+
+// Non-destructive SWDIO drive + tri-state sanity check (keeps SWCLK=0 so target SWD stays untouched).
+// Verifies: drive 0 reads 0, drive 1 reads 1, and tri-stating after 0 vs after 1 yields the SAME
+// passive wire state (z0 == z1), immediately catching a broken oen_sel == 0 stuck-driving bug!
+inline void swd_run_dedic_loopback_check(SwdDiagStats &st) {
+  st.loop_checked = true;
+  swd_set_clk(0);
+
+  // 1. Drive LOW -> read back 0, then tri-state -> read z0
+  swd_dio_output();
+  swd_set_dio(0);
+  esp_rom_delay_us(2);
+  st.loop_lo = swd_dio_read();
+  swd_dio_input();
+  esp_rom_delay_us(5);
+  st.loop_z0 = swd_dio_read();
+
+  // 2. Drive HIGH -> read back 1, then tri-state -> read z1
+  swd_dio_output();
+  swd_set_dio(1);
+  esp_rom_delay_us(2);
+  st.loop_hi = swd_dio_read();
+  swd_dio_input();
+  esp_rom_delay_us(5);
+  st.loop_z1 = swd_dio_read();
+
+  // Restore idle SWDIO output HIGH
+  swd_dio_output();
+  swd_set_dio(1);
+
+  st.loop_ok = (st.loop_lo == 0U) && (st.loop_hi == 1U) && (st.loop_z0 == st.loop_z1);
+}
+
 // Non-destructive DAP connect + DPIDR + N32G031 DBGMCU_ID (0x1FFFF508) diagnostic probe
 inline SwdDiagStats swd_run_probe() {
   SwdLock lock;
+  bool run_loop = (swd_use_dedic_gpio && !uart_mode_active);
+  SwdDiagStats loop_tmp = {};
+  if (run_loop) {
+    swd_run_dedic_loopback_check(loop_tmp);
+  }
+
   bool ok = swd_connect_and_init_dap();
   uint32_t chip_id = 0;
   bool cid_ok = false;
@@ -1163,24 +1259,51 @@ inline SwdDiagStats swd_run_probe() {
   swd_diag.chip_id_ok     = cid_ok;
   swd_diag.swclk_khz      = swd_active_khz();
   swd_diag.dio_idle_after = swd_sample_idle_dio();
+  swd_fill_hw_diag(swd_diag);
+  if (run_loop) {
+    swd_diag.loop_checked = true;
+    swd_diag.loop_ok      = loop_tmp.loop_ok;
+    swd_diag.loop_lo      = loop_tmp.loop_lo;
+    swd_diag.loop_hi      = loop_tmp.loop_hi;
+    swd_diag.loop_z0      = loop_tmp.loop_z0;
+    swd_diag.loop_z1      = loop_tmp.loop_z1;
+  }
 
   if (ok) {
-    ESP_LOGI("swd", "PROBE OK [%s/%s %lukHz] DPIDR=0x%08lX CHIP_ID=0x%08lX(%s) ACK(ok=%lu wait=%lu flt=%lu hi=%lu lo=%lu par=%lu) DIO(%u->%u)",
+    ESP_LOGI("swd",
+             "PROBE OK [%s/%s %lukHz] DPIDR=0x%08lX CHIP_ID=0x%08lX(%s) ACK(ok=%lu wait=%lu flt=%lu hi=%lu lo=%lu par=%lu) DIO(%u->%u) "
+             "HW(out=0x%lX/0x%lX in=0x%lX oen=%u/%u sel=%u/%u) LOOP=%s(lo=%u,hi=%u,z=%u/%u)",
              swd_backend_name(), spi_loader_name(), (unsigned long)swd_diag.swclk_khz,
              (unsigned long)swd_diag.dpidr, (unsigned long)swd_diag.chip_id, cid_ok ? "OK" : "ERR",
              (unsigned long)swd_diag.ack_ok, (unsigned long)swd_diag.ack_wait,
              (unsigned long)swd_diag.ack_fault, (unsigned long)swd_diag.ack_no_ack_high,
              (unsigned long)swd_diag.ack_no_ack_low, (unsigned long)swd_diag.parity_err,
-             (unsigned)swd_diag.dio_idle_before, (unsigned)swd_diag.dio_idle_after);
+             (unsigned)swd_diag.dio_idle_before, (unsigned)swd_diag.dio_idle_after,
+             (unsigned long)swd_diag.clk_out_mask, (unsigned long)swd_diag.dio_out_mask,
+             (unsigned long)swd_diag.dio_in_mask,
+             (unsigned)swd_diag.clk_oen_sel, (unsigned)swd_diag.dio_oen_sel,
+             (unsigned)swd_diag.clk_out_sel, (unsigned)swd_diag.dio_out_sel,
+             swd_diag.loop_checked ? (swd_diag.loop_ok ? "OK" : "FAIL") : "SKIP",
+             (unsigned)swd_diag.loop_lo, (unsigned)swd_diag.loop_hi,
+             (unsigned)swd_diag.loop_z0, (unsigned)swd_diag.loop_z1);
   } else {
-    ESP_LOGW("swd", "PROBE FAIL [%s/%s %lukHz] DPIDR=0x%08lX ACK(ok=%lu wait=%lu flt=%lu hi=%lu lo=%lu oth=%lu par=%lu) DIO(%u->%u)",
+    ESP_LOGW("swd",
+             "PROBE FAIL [%s/%s %lukHz] DPIDR=0x%08lX ACK(ok=%lu wait=%lu flt=%lu hi=%lu lo=%lu oth=%lu par=%lu) DIO(%u->%u) "
+             "HW(out=0x%lX/0x%lX in=0x%lX oen=%u/%u sel=%u/%u) LOOP=%s(lo=%u,hi=%u,z=%u/%u)",
              swd_backend_name(), spi_loader_name(), (unsigned long)swd_diag.swclk_khz,
              (unsigned long)swd_diag.dpidr,
              (unsigned long)swd_diag.ack_ok, (unsigned long)swd_diag.ack_wait,
              (unsigned long)swd_diag.ack_fault, (unsigned long)swd_diag.ack_no_ack_high,
              (unsigned long)swd_diag.ack_no_ack_low, (unsigned long)swd_diag.ack_other,
              (unsigned long)swd_diag.parity_err,
-             (unsigned)swd_diag.dio_idle_before, (unsigned)swd_diag.dio_idle_after);
+             (unsigned)swd_diag.dio_idle_before, (unsigned)swd_diag.dio_idle_after,
+             (unsigned long)swd_diag.clk_out_mask, (unsigned long)swd_diag.dio_out_mask,
+             (unsigned long)swd_diag.dio_in_mask,
+             (unsigned)swd_diag.clk_oen_sel, (unsigned)swd_diag.dio_oen_sel,
+             (unsigned)swd_diag.clk_out_sel, (unsigned)swd_diag.dio_out_sel,
+             swd_diag.loop_checked ? (swd_diag.loop_ok ? "OK" : "FAIL") : "SKIP",
+             (unsigned)swd_diag.loop_lo, (unsigned)swd_diag.loop_hi,
+             (unsigned)swd_diag.loop_z0, (unsigned)swd_diag.loop_z1);
   }
   return swd_diag;
 }
@@ -2502,10 +2625,18 @@ async function probeSwd() {
   try {
     const r = await fetch('/api/swd_probe', {method:'POST'});
     const j = await r.json();
+    let extra = '';
+    if (j.swd_backend === 'dedic') {
+      const lp = j.loop_checked
+        ? (j.loop_ok ? `LOOP=OK(lo=${j.loop_lo},hi=${j.loop_hi},z=${j.loop_z0})`
+                     : `LOOP=FAIL(lo=${j.loop_lo},hi=${j.loop_hi},z=${j.loop_z0}/${j.loop_z1})`)
+        : 'LOOP=SKIP';
+      extra = ` | DEDIC(out=${j.out_mask},in=${j.in_mask},oen=${j.oen_sel},sel=${j.clk_out_sel}/${j.dio_out_sel}) ${lp}`;
+    }
     log(`SWD PROBE ${j.connected ? 'OK' : 'FAIL'} [backend=${j.swd_backend}, loader=${j.spi_loader}, ${j.swclk_khz}kHz] ` +
         `DPIDR=${j.dpidr} CHIP_ID=${j.chip_id}(${j.chip_id_ok ? 'OK' : 'ERR'}) ` +
         `ACK(ok=${j.ack_ok} wait=${j.ack_wait} flt=${j.ack_fault} hi=${j.ack_no_ack_high} lo=${j.ack_no_ack_low} oth=${j.ack_other}) ` +
-        `PAR=${j.parity_err} DIO(${j.dio_idle_before}->${j.dio_idle_after})`);
+        `PAR=${j.parity_err} DIO(${j.dio_idle_before}->${j.dio_idle_after})${extra}`);
     checkStatus();
   } catch(e) { log(`Probe SWD Error: ${e}`); }
 }
@@ -3175,13 +3306,16 @@ if (target == BRIDGE_MODE_SWD && bridge_mode != BRIDGE_MODE_SWD) {
 
     } else if (strncmp(req_buf, "POST /api/swd_probe", 19) == 0 || strncmp(req_buf, "GET /api/swd_diag", 17) == 0) {
       SwdDiagStats st = swd_run_probe();
-      char jbuf[448];
+      char jbuf[680];
       snprintf(jbuf, sizeof(jbuf),
                "{\"connected\":%s,\"swd_backend\":\"%s\",\"spi_loader\":\"%s\",\"dedic_gpio\":%s,"
                "\"swclk_khz\":%lu,\"dpidr\":\"0x%08lX\",\"chip_id\":\"0x%08lX\",\"chip_id_ok\":%s,"
                "\"ack_ok\":%lu,\"ack_wait\":%lu,\"ack_fault\":%lu,\"ack_no_ack_high\":%lu,"
                "\"ack_no_ack_low\":%lu,\"ack_other\":%lu,\"parity_err\":%lu,"
-               "\"dio_idle_before\":%u,\"dio_idle_after\":%u,\"dedic_err\":\"%s\"}",
+               "\"dio_idle_before\":%u,\"dio_idle_after\":%u,\"dedic_err\":\"%s\","
+               "\"out_mask\":\"0x%lX/0x%lX\",\"in_mask\":\"0x%lX\","
+               "\"oen_sel\":\"%u/%u\",\"clk_out_sel\":%u,\"dio_out_sel\":%u,"
+               "\"loop_checked\":%s,\"loop_ok\":%s,\"loop_lo\":%u,\"loop_hi\":%u,\"loop_z0\":%u,\"loop_z1\":%u}",
                st.connected ? "true" : "false",
                swd_backend_name(), spi_loader_name(),
                swd_dedic_active ? "true" : "false",
@@ -3198,7 +3332,20 @@ if (target == BRIDGE_MODE_SWD && bridge_mode != BRIDGE_MODE_SWD) {
                (unsigned long)st.parity_err,
                (unsigned)st.dio_idle_before,
                (unsigned)st.dio_idle_after,
-               esp_err_to_name(st.last_dedic_err));
+               esp_err_to_name(st.last_dedic_err),
+               (unsigned long)st.clk_out_mask,
+               (unsigned long)st.dio_out_mask,
+               (unsigned long)st.dio_in_mask,
+               (unsigned)st.clk_oen_sel,
+               (unsigned)st.dio_oen_sel,
+               (unsigned)st.clk_out_sel,
+               (unsigned)st.dio_out_sel,
+               st.loop_checked ? "true" : "false",
+               st.loop_ok ? "true" : "false",
+               (unsigned)st.loop_lo,
+               (unsigned)st.loop_hi,
+               (unsigned)st.loop_z0,
+               (unsigned)st.loop_z1);
       send_http_text(client_fd, 200, "OK", "application/json", jbuf);
 
     } else if (strncmp(req_buf, "POST /api/fast_mode", 19) == 0) {

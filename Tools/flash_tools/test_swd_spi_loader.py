@@ -241,6 +241,20 @@ class TestSwdAndSpiLoader(unittest.TestCase):
         self.assertIn("SPI Fast Ping-Pong Loader", yaml_txt)
         self.assertIn("restore_mode: ALWAYS_OFF", yaml_txt)
 
+        # Verify ESP32-C6 Dedicated GPIO oen_sel=1 fix, GPIO.enable_w1ts/w1tc turnaround, and loopback check
+        for tok in [
+            "func_out_sel_cfg[(uint32_t)pin_swclk].oen_sel = 1",
+            "func_out_sel_cfg[(uint32_t)pin_swdio].oen_sel = 1",
+            "GPIO.enable_w1ts.val",
+            "GPIO.enable_w1tc.val",
+            "dedic_gpio_get_out_mask",
+            "dedic_gpio_get_in_mask",
+            "swd_run_dedic_loopback_check",
+            "clk_out_sel",
+            "dio_out_sel",
+        ]:
+            self.assertIn(tok, bridge, f"n32_swd_bridge.h missing ESP32-C6 dedic_gpio fix token: {tok}")
+
         # Dedicated GPIO APIs, fallback guard & SWD probe endpoints
         for tok in [
             "SOC_DEDICATED_GPIO_SUPPORTED",
