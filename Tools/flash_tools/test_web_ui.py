@@ -331,6 +331,9 @@ class TestEsp32WebUi(unittest.TestCase):
             'id="vidFrameCounter"',
             'id="vidScrub"',
             'id="btnPullFull"',
+            'id="btnPullStockSlot"',
+            'id="btnCheckToc"',
+            'id="galSlotStatus"',
             'id="galTocMap"',
             "videoPreviewCache",
             "detectContainerFps",
@@ -339,10 +342,29 @@ class TestEsp32WebUi(unittest.TestCase):
             "packGrazTocSector",
             "parseGrazTocSector",
             "parseGrazToc",
+            "computeGrazSlotCapacity",
+            "validateGrazSlotReplacement",
+            "planUnalignedSectorRMW",
+            "mergeSectorRMW",
+            "applyGrazSlotInPlace",
+            "hasRemoteOnlyGallerySlots",
+            "checkGrazTocFromVape",
+            "downloadGallerySlot",
+            "uploadGallerySlot",
+            "pullStockSlotFromVape",
             "spiDumpRange",
             "/api/spi_dump",
         ]:
             self.assertIn(required_id, html, f"raz_studio_html.h missing {required_id}")
+        # Verify Pull Slot from Vape sits right next to Preview Slot From .bin
+        self.assertRegex(
+            html,
+            r'id="btnPreviewSlot"[^>]*>Preview Slot From \.bin</button>\s*<button[^>]*id="btnPullStockSlot"[^>]*>Pull Slot from Vape</button>',
+            "Pull Slot from Vape button should be adjacent to Preview Slot From .bin",
+        )
+        # Verify per-slot Download (↓) and Upload (↑) controls are rendered
+        self.assertIn("dlBtn.textContent = '↓'", html)
+        self.assertIn("ulBtn.textContent = '↑'", html)
         # Old manual delay input must be removed
         self.assertNotIn('id="galDelayMs"', html, "Legacy manual galDelayMs input should be replaced by Target FPS")
 
@@ -547,6 +569,131 @@ const out = {{
         self.assertAlmostEqual(res["entries"][1]["fps"], 1000.0 / 83.0, places=3)
         self.assertIsNone(res["parsedBlank"])
         self.assertIsNone(res["parsedOverflow"])
+
+    def test_08_single_slot_capacity_anchored_toc_and_rmw_preservation(self) -> None:
+        self.assertIsNotNone(self.js_runtime)
+        _delim, studio_html, _decl = self.pages["studio"]
+        pure_js = extract_studio_pure_js(studio_html)
+        printer = "console.log" if self.js_runtime == "node" else "print"
+
+        driver = f"""
+{pure_js}
+
+// Simulate Check TOC remote-only gallery:
+//   Slot #1: 0x000000..0x00A000 (40 KB, 1f still, remoteOnly)
+//   Slot #2: 0x00A000..0x028000 (120 KB, 3f anim @ 40ms, remoteOnly)
+//   Slot #3: 0x028000..0x02B000 (12 KB, 2f cropped 64x48 @ 120ms, remoteOnly)
+const remoteItems = [
+  {{ name: 'Slot #1 Still', flash_addr: 0x000000, x: 0, y: 0, w: 128, h: 160, frames: 1, delayMs: 0,   stride: 40960, byteLen: 40960,  remoteOnly: true, bytes: null }},
+  {{ name: 'Slot #2 Anim',  flash_addr: 0x00A000, x: 0, y: 0, w: 128, h: 160, frames: 3, delayMs: 40,  stride: 40960, byteLen: 122880, remoteOnly: true, bytes: null }},
+  {{ name: 'Slot #3 Badge', flash_addr: 0x028000, x: 32, y: 40, w: 64, h: 48, frames: 2, delayMs: 120, stride: 6144, byteLen: 12288,  remoteOnly: true, bytes: null }},
+];
+
+// 1. Full-gallery safety guard detects all 3 remoteOnly slots
+const missingAll = hasRemoteOnlyGallerySlots(remoteItems);
+
+// 2. Oversized replacement on Slot #1 (80 KB > 40 KB before Slot #2 @ 0x00A000) MUST reject
+const oversize = applyGrazSlotInPlace(remoteItems, 0, {{
+  name: 'too_big', x: 0, y: 0, w: 128, h: 160, frames: 2, delayMs: 100, stride: 40960,
+  bytes: new Uint8Array(81920)
+}});
+
+// 3. Fitting replacement on Slot #2 (2f = 80 KB <= 120 KB before Slot #3 @ 0x028000) MUST succeed
+//    AND keep Slot #1 @ 0x000000 and Slot #3 @ 0x028000 anchored byte-for-byte!
+const fitBytes = new Uint8Array(81920);
+fitBytes.fill(0x5A);
+const fitRes = applyGrazSlotInPlace(remoteItems, 1, {{
+  name: 'new_clip', x: 0, y: 0, w: 128, h: 160, frames: 2, delayMs: 83, stride: 40960,
+  bytes: fitBytes
+}});
+const parsedUpdatedToc = parseGrazTocSector(fitRes.tocSector);
+const missingAfterSlot2 = hasRemoteOnlyGallerySlots(fitRes.updatedItems);
+
+// 4. Last slot capacity extends all the way to 0x3FE000
+const lastCap = computeGrazSlotCapacity(remoteItems, 2);
+
+// 5. Unaligned 4 KB boundary sector RMW helper preserves neighboring leading & trailing bytes
+const leadOrig = new Uint8Array(SECTOR_SIZE);
+const trailOrig = new Uint8Array(SECTOR_SIZE);
+for (let i = 0; i < SECTOR_SIZE; i++) {{
+  leadOrig[i] = (0xA0 + (i & 0x1F)) & 0xFF;
+  trailOrig[i] = (0x50 + (i & 0x1F)) & 0xFF;
+}}
+const startUnaligned = 0x001300; // +0x300 into sector 0x001000
+const payload = new Uint8Array(0x2200); // ends at 0x003500 (+0x500 into sector 0x003000)
+payload.fill(0xCC);
+const merged = mergeSectorRMW(startUnaligned, payload, leadOrig, trailOrig, GALLERY_TOC_ADDR);
+
+let leadPreserved = true;
+for (let i = 0; i < 0x300; i++) if (merged.buffer[i] !== leadOrig[i]) leadPreserved = false;
+let payloadExact = true;
+for (let i = 0; i < payload.length; i++) if (merged.buffer[0x300 + i] !== 0xCC) payloadExact = false;
+let trailPreserved = true;
+const trailBaseInBuf = merged.plan.totalBytes - SECTOR_SIZE;
+for (let i = 0x500; i < SECTOR_SIZE; i++) if (merged.buffer[trailBaseInBuf + i] !== trailOrig[i]) trailPreserved = false;
+
+// 6. Single-sector unaligned RMW (both leading and trailing in same 4 KB sector)
+const singlePayload = new Uint8Array(0x400);
+singlePayload.fill(0x77);
+const singleMerged = mergeSectorRMW(0x004200, singlePayload, leadOrig, null, GALLERY_TOC_ADDR);
+let singleOk = singleMerged.plan.singleSector && singleMerged.buffer.length === SECTOR_SIZE;
+for (let i = 0; i < 0x200; i++) if (singleMerged.buffer[i] !== leadOrig[i]) singleOk = false;
+for (let i = 0; i < 0x400; i++) if (singleMerged.buffer[0x200 + i] !== 0x77) singleOk = false;
+for (let i = 0x600; i < SECTOR_SIZE; i++) if (singleMerged.buffer[i] !== leadOrig[i]) singleOk = false;
+
+{printer}(JSON.stringify({{
+  missingAll,
+  oversizeOk: oversize.ok,
+  oversizeErr: oversize.error,
+  fitOk: fitRes.ok,
+  fitSlotAddr: fitRes.slotAddr,
+  fitCapacity: fitRes.capacity,
+  tocEntries: parsedUpdatedToc.entries,
+  missingAfterSlot2,
+  lastCap,
+  rmwPlan: merged.plan,
+  leadPreserved,
+  payloadExact,
+  trailPreserved,
+  singleOk,
+}}));
+"""
+        r = json.loads(run_js_snippet(driver, self.js_runtime))
+
+        self.assertEqual(r["missingAll"], [1, 2, 3])
+        self.assertFalse(r["oversizeOk"])
+        self.assertIn("80 KB", r["oversizeErr"])
+        self.assertIn("40 KB", r["oversizeErr"])
+        self.assertIn("0x00A000", r["oversizeErr"])
+
+        self.assertTrue(r["fitOk"])
+        self.assertEqual(r["fitSlotAddr"], 0x00A000)
+        self.assertEqual(r["fitCapacity"], 0x028000 - 0x00A000)
+        # Untouched sibling addresses anchored byte-for-byte!
+        entries = r["tocEntries"]
+        self.assertEqual(len(entries), 3)
+        self.assertEqual(entries[0]["flash_addr"], 0x000000)
+        self.assertEqual(entries[0]["frames"], 1)
+        self.assertEqual(entries[1]["flash_addr"], 0x00A000)
+        self.assertEqual(entries[1]["frames"], 2)
+        self.assertEqual(entries[1]["delayMs"], 83)
+        self.assertEqual(entries[2]["flash_addr"], 0x028000)
+        self.assertEqual(entries[2]["x"], 32)
+        self.assertEqual(entries[2]["y"], 40)
+        self.assertEqual(entries[2]["frames"], 2)
+        self.assertEqual(r["missingAfterSlot2"], [1, 3])
+
+        self.assertEqual(r["lastCap"]["nextBoundary"], 0x3FE000)
+        self.assertEqual(r["lastCap"]["capacity"], 0x3FE000 - 0x028000)
+
+        self.assertEqual(r["rmwPlan"]["sectorStart"], 0x001000)
+        self.assertEqual(r["rmwPlan"]["sectorEnd"], 0x004000)
+        self.assertTrue(r["rmwPlan"]["needLeadRead"])
+        self.assertTrue(r["rmwPlan"]["needTrailRead"])
+        self.assertTrue(r["leadPreserved"])
+        self.assertTrue(r["payloadExact"])
+        self.assertTrue(r["trailPreserved"])
+        self.assertTrue(r["singleOk"])
 
 
 if __name__ == "__main__":

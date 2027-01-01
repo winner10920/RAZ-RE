@@ -68,6 +68,23 @@ class TestEsp32WebPreview(unittest.TestCase):
                 self.assertEqual(len(sec), pw.SECTOR_SIZE)
                 self.assertEqual(sec[:4], b"SET1")
 
+            # Streaming /api/spi_dump TOC + arbitrary slot range + single-slot write round-trip
+            with urllib.request.urlopen(f"{base}/api/spi_dump?addr=0x3FE000&len=4096") as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(len(resp.read()), 4096)
+
+            slot_payload = bytes([0xA5, 0x5A]) * 2048  # 4096 B test slot at 0x010000
+            req = urllib.request.Request(
+                f"{base}/api/spi_write_sector?addr={0x010000}",
+                data=slot_payload,
+                headers={"Content-Type": "application/octet-stream"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req) as resp:
+                self.assertEqual(resp.status, 200)
+            with urllib.request.urlopen(f"{base}/api/spi_dump?addr=0x010000&len=4096") as resp:
+                self.assertEqual(resp.read(), slot_payload)
+
             # Bridge mode switch + serial send
             req = urllib.request.Request(f"{base}/api/bridge_mode?mode=normal", method="POST")
             with urllib.request.urlopen(req) as resp:

@@ -474,6 +474,7 @@ def make_handler(state: MockBridgeState):
             if path == "/api/spi_init":
                 with state.lock:
                     state.spi_loader_running = True
+                    use_fast_spi = getattr(state, "spi_use_fast_loader", False)
                     self._send_json(
                         200,
                         {
@@ -481,10 +482,11 @@ def make_handler(state: MockBridgeState):
                             "jedec": state.jedec,
                             "size_bytes": FLASH_SIZE,
                             "swapped": False,
-                            "pll_48m": True,
-                            "hw_spi2": True,
-                            "spi_mhz": 12,
-                            "loader_v2": True,
+                            "pll_48m": use_fast_spi,
+                            "hw_spi2": use_fast_spi,
+                            "spi_mhz": 12 if use_fast_spi else 0,
+                            "loader_v2": use_fast_spi,
+                            "spi_loader": "fast" if use_fast_spi else "legacy",
                         },
                     )
                 return
