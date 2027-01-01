@@ -299,6 +299,8 @@ def make_handler(state: MockBridgeState):
                 with state.lock:
                     spd_preset = 2 if state.fast_mode else 0
                     spd_lbl = ["500 kHz", "2 MHz", "4 MHz", "8 MHz"][spd_preset]
+                    use_dedic = getattr(state, "swd_use_dedic_gpio", False)
+                    use_fast_spi = getattr(state, "spi_use_fast_loader", False)
                     self._send_json(
                         200,
                         {
@@ -310,7 +312,41 @@ def make_handler(state: MockBridgeState):
                             "swd_speed": spd_preset,
                             "swd_speed_label": spd_lbl,
                             "swd_active_label": spd_lbl,
-                            "dedic_gpio": True,
+                            "swclk_khz": 500 if spd_preset == 0 else 1700,
+                            "dedic_gpio": use_dedic,
+                            "swd_use_dedic_gpio": use_dedic,
+                            "swd_backend": "dedic" if use_dedic else "legacy",
+                            "spi_use_fast_loader": use_fast_spi,
+                            "spi_loader": "fast" if use_fast_spi else "legacy",
+                        },
+                    )
+                return
+
+            if path == "/api/swd_diag":
+                with state.lock:
+                    use_dedic = getattr(state, "swd_use_dedic_gpio", False)
+                    use_fast_spi = getattr(state, "spi_use_fast_loader", False)
+                    self._send_json(
+                        200,
+                        {
+                            "connected": state.bridge_code == 0,
+                            "swd_backend": "dedic" if use_dedic else "legacy",
+                            "spi_loader": "fast" if use_fast_spi else "legacy",
+                            "dedic_gpio": use_dedic,
+                            "swclk_khz": 500,
+                            "dpidr": state.dpidr,
+                            "chip_id": "0x00031001",
+                            "chip_id_ok": True,
+                            "ack_ok": 12,
+                            "ack_wait": 0,
+                            "ack_fault": 0,
+                            "ack_no_ack_high": 0,
+                            "ack_no_ack_low": 0,
+                            "ack_other": 0,
+                            "parity_err": 0,
+                            "dio_idle_before": 1,
+                            "dio_idle_after": 1,
+                            "dedic_err": "ESP_OK",
                         },
                     )
                 return
@@ -461,14 +497,83 @@ def make_handler(state: MockBridgeState):
                 return
 
             if path == "/api/swd_speed":
-                preset = int(qs.get("preset", ["2"])[0], 10)
+                preset = int(qs.get("preset", ["0"])[0], 10)
                 preset = max(0, min(3, preset))
                 lbl = ["500 kHz", "2 MHz", "4 MHz", "8 MHz"][preset]
                 with state.lock:
                     state.fast_mode = preset != 0
+                    use_dedic = getattr(state, "swd_use_dedic_gpio", False)
                 self._send_json(
                     200,
-                    {"ok": True, "preset": preset, "label": lbl, "active": lbl, "dedic_gpio": True},
+                    {
+                        "ok": True,
+                        "preset": preset,
+                        "label": lbl,
+                        "active": lbl,
+                        "dedic_gpio": use_dedic,
+                        "swd_backend": "dedic" if use_dedic else "legacy",
+                    },
+                )
+                return
+
+            if path == "/api/swd_backend":
+                mode = qs.get("mode", ["legacy"])[0]
+                use_dedic = mode in ("dedic", "1")
+                with state.lock:
+                    state.swd_use_dedic_gpio = use_dedic
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "swd_backend": "dedic" if use_dedic else "legacy",
+                        "swd_use_dedic_gpio": use_dedic,
+                        "dedic_gpio": use_dedic,
+                        "err": "ESP_OK",
+                    },
+                )
+                return
+
+            if path == "/api/spi_loader":
+                mode = qs.get("mode", ["legacy"])[0]
+                use_fast = mode in ("fast", "1")
+                with state.lock:
+                    state.spi_use_fast_loader = use_fast
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "spi_loader": "fast" if use_fast else "legacy",
+                        "spi_use_fast_loader": use_fast,
+                    },
+                )
+                return
+
+            if path == "/api/swd_probe":
+                with state.lock:
+                    use_dedic = getattr(state, "swd_use_dedic_gpio", False)
+                    use_fast_spi = getattr(state, "spi_use_fast_loader", False)
+                self._send_json(
+                    200,
+                    {
+                        "connected": True,
+                        "swd_backend": "dedic" if use_dedic else "legacy",
+                        "spi_loader": "fast" if use_fast_spi else "legacy",
+                        "dedic_gpio": use_dedic,
+                        "swclk_khz": 500,
+                        "dpidr": state.dpidr,
+                        "chip_id": "0x00031001",
+                        "chip_id_ok": True,
+                        "ack_ok": 12,
+                        "ack_wait": 0,
+                        "ack_fault": 0,
+                        "ack_no_ack_high": 0,
+                        "ack_no_ack_low": 0,
+                        "ack_other": 0,
+                        "parity_err": 0,
+                        "dio_idle_before": 1,
+                        "dio_idle_after": 1,
+                        "dedic_err": "ESP_OK",
+                    },
                 )
                 return
 

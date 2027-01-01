@@ -97,7 +97,7 @@ See [Firmware/README.md](Firmware/README.md#development-environment-setup-fresh-
 A companion **ESPHome** firmware for a **Seeed Studio XIAO ESP32-C6** (wired via two `100 Ω` series resistors to USB-C `CC1`/`CC2`) that acts as an all-in-one wireless debugger, SPI Flash programmer, UART bridge, and Home Assistant node:
 
 * **Web Interfaces (Port `8080`, unified 4-page top nav bar across `/`, `/studio`, `/optics`, `/settings`):**
-  * **`/`** — Internal 64 KB MCU flash/dump, 8 KB SRAM dump, stepped Dedicated GPIO SWD clock selector (`500 kHz` / `2 MHz` / `4 MHz` / `8 MHz`), and upgraded **1248-byte v2 SRAM SPI loader** (48 MHz PLL + 12 MHz `SPI2`, ping-pong double buffering, and safe `0xD8` 64 KB block erase).
+  * **`/`** — Internal 64 KB MCU flash/dump, 8 KB SRAM dump, safe **Legacy GPIO SWD + Legacy 156B SRAM loader** defaults with live runtime toggles for experimental **Dedicated GPIO SWD** (`500 kHz`–`8 MHz`) and **Fast Ping-Pong v2 SRAM loader** (48 MHz PLL + 12 MHz `SPI2` + safe `0xD8` 64 KB block erase), plus `Probe SWD` (`/api/swd_probe`) ACK/parity diagnostics.
   * **`/studio`** — Visual asset browser, PNG exporter, direct-slot RMW patcher, and custom `GRAZ` Gallery playlist builder with native MP4/WebM FPS detection, FPS-driven frame/delay calculation, and cached RGB565 live video preview.
   * **`/optics`** — SLM Optics & Hologram Lab (Gerchberg-Saxton CGH + diffraction gratings with live far-field simulation and ~1.5 s direct flash).
   * **`/settings`** — Bridge mode switcher (`SWD` / `Normal Serial` / `1-Wire CC1` / `1-Wire CC2`), `0x3FF000` `SET1` editor, one-click RTC sync, and local serial console.

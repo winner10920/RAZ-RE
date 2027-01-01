@@ -290,7 +290,23 @@ class TestEsp32WebUi(unittest.TestCase):
 
     def test_04_studio_gallery_video_controls_and_cache_present(self) -> None:
         _delim, flasher_html, _decl = self.pages["flasher"]
-        for req in ['id="swdSpeed"', "setSwdSpeed", "500 kHz", "2 MHz", "4 MHz", "8 MHz"]:
+        for req in [
+            'id="swdSpeed"',
+            "setSwdSpeed",
+            "500 kHz",
+            "2 MHz",
+            "4 MHz",
+            "8 MHz",
+            'id="swdBackend"',
+            'id="spiLoader"',
+            "setSwdBackend",
+            "setSpiLoader",
+            "probeSwd()",
+            "Legacy GPIO",
+            "Legacy 156B",
+            "Probe SWD",
+            "/api/swd_probe",
+        ]:
             self.assertIn(req, flasher_html, f"n32_swd_bridge.h missing {req}")
 
         _delim, html, _decl = self.pages["studio"]

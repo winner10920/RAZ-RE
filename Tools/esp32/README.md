@@ -52,7 +52,8 @@ Stock `XD0011` boards have **5.1 kΩ pulldown resistors** on both `CC1` (`PA13`)
 | **1 kΩ series only** | Yes | No (slow RC edge) | No | Yes | No (`~0.33 V` idle) |
 | **100 Ω series + 1 kΩ pull-up to 3.3 V** | Yes | Yes | `4 MHz` typ. | Yes | **Yes** (`~2.76 V` idle / `~0.30 V` LOW) |
 
-* **Dedicated GPIO SWD Speed Tiers (`500 kHz` / `2 MHz` / `4 MHz` / `8 MHz`):** The ESP32-C6 bridge uses RISC-V **Dedicated GPIO** (`driver/dedic_gpio.h` + `hal/dedic_gpio_cpu_ll.h`) for single-cycle CSR toggling. Initial DAP connect always runs at safe **`500 kHz`**, then automatically steps up to your selected preset (with automatic `500 kHz` fallback on signal errors).
+* **Safe Legacy Default vs. Experimental High-Speed Backends:** Both runtime selectors default to the proven **Legacy** path on boot (`swd_use_dedic_gpio = false`, `spi_use_fast_loader = false`) so **no `dedic_gpio` bundle is allocated at boot** and standard bit-banged GPIO + the 156-byte SRAM loader work reliably out of the box. You can live-toggle **SWD Backend** (`Legacy GPIO` ↔ `Dedic GPIO (Beta)`) and **SPI Loader** (`Legacy 156B` ↔ `Fast Ping-Pong (Beta)`) independently from `/` or Home Assistant (`SWD Dedicated GPIO Mode` / `SPI Fast Ping-Pong Loader` switches, both `ALWAYS_OFF` on boot) and run **`Probe SWD`** (`POST /api/swd_probe` / `GET /api/swd_diag`) to compare `DPIDR`, `CHIP_ID`, `ACK` counts (`OK`/`WAIT`/`FAULT`/`NO_ACK_HI`/`NO_ACK_LO`), parity errors, and raw `SWDIO` idle levels during A/B troubleshooting.
+* **Dedicated GPIO SWD Speed Tiers (`500 kHz` / `2 MHz` / `4 MHz` / `8 MHz`):** In Legacy mode, `500 kHz` uses the proven `1 µs` delay and `2/4/8 MHz` use `0 µs` Legacy Fast (`~1.7 MHz`). In Dedicated GPIO (Beta) mode, the bridge uses RISC-V `driver/dedic_gpio.h` + `hal/dedic_gpio_cpu_ll.h` with `500 kHz` initial connect and verified auto-stepup (with automatic `500 kHz` fallback on errors).
 * **High-Speed Signal Integrity Tip (`>= 4 MHz`):** On `CC1`/`CC2`, **`33–47 Ω`** series damping resistors with short USB-C leads produce cleaner edges at `4–8 MHz` than `100 Ω`. Keep `100 Ω` if you prefer extra contention-current margin, and keep **1 kΩ pull-ups** for 1-Wire CC1/CC2 Serial.
 
 ---
@@ -182,7 +183,8 @@ esp32:
 ```
 
 The included [n32-swd-bridge.yaml](esphome/n32-swd-bridge.yaml) also defines:
-* **`select` (`Bridge Mode` & `SWD Clock Speed`):** `SWD` / `Normal Serial` / `1-Wire Serial (CC1)` / `1-Wire Serial (CC2)` and stepped SWD clock presets (`500 kHz`, `2 MHz`, `4 MHz`, `8 MHz`, plus backward-compatible `SWD Fast Mode` switch).
+* **`select` (`Bridge Mode` & `SWD Clock Speed`):** `SWD` / `Normal Serial` / `1-Wire Serial (CC1)` / `1-Wire Serial (CC2)` and stepped SWD clock presets (`500 kHz`, `2 MHz`, `4 MHz`, `8 MHz`).
+* **`switch` (`SWD Dedicated GPIO Mode`, `SPI Fast Ping-Pong Loader`, `SWD Fast Mode`):** Independent runtime toggles for experimental Dedicated GPIO SWD and Fast Ping-Pong v2 SPI loader (both `restore_mode: ALWAYS_OFF` = Legacy default on boot) plus the legacy `SWD Fast Mode` toggle.
 * **`api.actions`:** `send_serial`, `read_memory`, `write_memory`, `write_memory_byte`.
 * **`binary_sensor` / `text_sensor`:** `N32G031 SWD Connected`, `Wi-Fi Debugger Active`, `N32G031 DPIDR`, `Last Memory Operation`, and `Last Serial Reply`.
 * **`interval`:** 5 s lightweight `swd_connect_and_init_dap()` connectivity/DPIDR probe (skipped in OpenOCD/UART modes) and 50 ms serial RX pump publishing `esphome.raz_serial_rx` events.
@@ -213,8 +215,8 @@ The included [n32-swd-bridge.yaml](esphome/n32-swd-bridge.yaml) also defines:
 
 * **Source:** `WEB_FLASHER_HTML` in [esphome/components/n32_swd_bridge.h](esphome/components/n32_swd_bridge.h)
 * **Internal 64 KB MCU Flash & 8 KB SRAM:** One-click backups (`/dump_flash.bin`, `/dump_sram.bin`, `/dump_custom.bin?addr=...&len=...`) and unlock → mass erase → flash for `ReFlasher.bin`.
-* **External 4 MB SPI Flash (Upgraded v2 SRAM Loader):** Injects a 1248-byte Thumb-1 SPI driver (`"RAZ2"`) into target SRAM (`0x20000000`) that steps N32G031 up to **48 MHz PLL + 12 MHz hardware `SPI2`** (with 48 MHz swapped-pin fallback), runs **on-chip multi-page programming + `WIP` polling**, supports **64 KB Block Erase (`0xD8`)** (strictly guarding `0x3F0000` when preserving `0x3FF000`), and overlaps SWD + SPI transfers via **2 KB ping-pong double buffering**.
-* **SWD Speed & Control:** Stepped Dedicated GPIO SWD clock selector (**`500 kHz` / `2 MHz` / `4 MHz` / `8 MHz`** with safe `500 kHz` connect + auto-stepup), **Halt CPU (+Feed WDT)**, **Run (Go)**, **Unlock FMC**, **Reset MCU**, **Run SWD Diagnostics**, and quick UART RPC / **`!SWD → Recover SWD`**.
+* **External 4 MB SPI Flash (Dual Runtime SRAM Loaders):** Defaults to the proven **Legacy 156B** SRAM SPI loader (`spi_use_fast_loader = false`) and includes a live **`Loader: Fast Ping-Pong (Beta)`** selector switching to the 1248-byte v2 (`"RAZ2"`) loader (48 MHz PLL + 12 MHz hardware `SPI2`, on-chip multi-page programming + `WIP` polling, 2 KB ping-pong double buffering, and safe `0xD8` 64 KB block erase guarding `0x3F0000` / `0x3FF000`).
+* **SWD Backend, Speed & Diagnostics:** Independent **`SWD: Legacy GPIO`** (default, zero `dedic_gpio` allocation at boot) vs. **`SWD: Dedic GPIO (Beta)`** switch, stepped SWD clock selector (**`500 kHz` / `2 MHz` / `4 MHz` / `8 MHz`**), **`Probe SWD`** (`POST /api/swd_probe` / `GET /api/swd_diag` returning `DPIDR`, N32G031 `CHIP_ID` `0x1FFFF508`, `ACK` counts, parity errors, and raw `SWDIO` idle levels), **Halt CPU (+Feed WDT)**, **Run (Go)**, **Unlock FMC**, **Reset MCU**, and quick UART RPC / **`!SWD → Recover SWD`**.
 
 <details>
 <summary>Full-page preview — Main Flasher &amp; Dumper (<code>/</code>)</summary>
@@ -356,10 +358,19 @@ ESP="http://192.168.0.196:8080"
 curl -s "$ESP/api/status"
 curl -s "$ESP/api/diag"
 
-# Set stepped Dedicated GPIO SWD clock preset: 0=500kHz | 1=2MHz | 2=4MHz | 3=8MHz
-curl -s -X POST "$ESP/api/swd_speed?preset=2"
+# Set stepped SWD clock preset: 0=500kHz | 1=2MHz | 2=4MHz | 3=8MHz
+curl -s -X POST "$ESP/api/swd_speed?preset=0"
 
-# Legacy Slow/Fast toggle (500 kHz <-> 4 MHz)
+# Switch SWD backend (legacy | dedic) and SPI loader (legacy | fast) independently
+curl -s -X POST "$ESP/api/swd_backend?mode=legacy"
+curl -s -X POST "$ESP/api/spi_loader?mode=legacy"
+curl -s -X POST "$ESP/api/swd_config?backend=dedic&loader=fast"
+
+# Non-destructive SWD probe with ACK/parity/SWDIO idle diagnostics (A/B troubleshooting)
+curl -s -X POST "$ESP/api/swd_probe"
+curl -s "$ESP/api/swd_diag"
+
+# Legacy Slow/Fast toggle (500 kHz <-> Fast)
 curl -s -X POST "$ESP/api/fast_mode"
 
 # Halt (+auto-feed WDT), Run, or Reset target

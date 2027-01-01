@@ -97,8 +97,17 @@
 #define N32_IWDG_PREDIV_ADDR    0x40003004UL
 #define N32_IWDG_RELV_ADDR      0x40003008UL
 #define N32_IWDG_STS_ADDR       0x4000300CUL
+#define N32_DBGMCU_ID_ADDR      0x1FFFF508UL
 
-// SRAM-Resident SPI Loader v2 ("RAZ2") Memory Map (fits cleanly inside N32G031 8KB SRAM)
+// Legacy 156-Byte SRAM SPI Loader Memory Map (exact known-good layout from pre-v2 bridge)
+#define SRAM_LEGACY_CODE_ADDR    0x20000000UL
+#define SRAM_LEGACY_MB_ADDR      0x20000400UL
+#define SRAM_LEGACY_TX1_ADDR     0x20000428UL
+#define SRAM_LEGACY_SCRATCH_ADDR 0x20000440UL
+#define SRAM_LEGACY_BUF_ADDR     0x20000800UL // 4096 bytes (0x20000800 - 0x200017FF)
+#define SRAM_LEGACY_STACK_TOP    0x20001FFCUL
+
+// Upgraded v2 ("RAZ2") SRAM-Resident SPI Loader Memory Map (fits cleanly inside N32G031 8KB SRAM)
 //   0x20000000 - 0x200004FF : Loader code + rodata (<= 1280 B)
 //   0x20000500 - 0x200005FF : Mailbox control registers (256 B)
 //   0x20000600 - 0x20000DFF : Ping-pong Buffer A (2048 B = 8 x 256 B pages)
@@ -130,10 +139,26 @@
 namespace n32_swd {
 
 enum SwdSpeedPreset : uint8_t {
-  SWD_SPEED_500K = 0, // Safe default for DAP connect & long cables
-  SWD_SPEED_2M   = 1, // Reliable USB-C cable speed
-  SWD_SPEED_4M   = 2, // High speed (48 MHz target)
-  SWD_SPEED_8M   = 3  // Turbo (short leads + 48 MHz target)
+  SWD_SPEED_500K = 0, // Safe default (1 us delay in Legacy, 500 kHz in Dedic GPIO)
+  SWD_SPEED_2M   = 1, // Reliable USB-C cable speed (0 us Legacy Fast, 2 MHz Dedic)
+  SWD_SPEED_4M   = 2, // High speed (0 us Legacy Fast, 4 MHz Dedic)
+  SWD_SPEED_8M   = 3  // Turbo (0 us Legacy Fast, 8 MHz Dedic)
+};
+
+// Exact restored 156-Byte ARMv6-M Thumb-1 Legacy SRAM SPI Mode-0 Loader
+static const uint16_t SPI_SRAM_LOADER_LEGACY[78] = {
+  0x4C23, 0x6A65, 0x4823, 0x4924, 0x6001, 0x6820, 0x2800, 0xD0F9,
+  0x6A65, 0x6960, 0x62A8, 0x1C26, 0x3628, 0x6867, 0x2F00, 0xD005,
+  0x7830, 0x3601, 0xF000, 0xF81C, 0x3F01, 0xE7F7, 0x6926, 0x68A7,
+  0x2F00, 0xD005, 0x7830, 0x3601, 0xF000, 0xF812, 0x3F01, 0xE7F7,
+  0x6926, 0x68E7, 0x2F00, 0xD006, 0x20FF, 0xF000, 0xF809, 0x7030,
+  0x3601, 0x3F01, 0xE7F6, 0x6960, 0x61A8, 0x2000, 0x6020, 0xE7D1,
+  0xB5C0, 0x0600, 0x2100, 0x2208, 0x6A26, 0x69A7, 0x69E3, 0x0040,
+  0xD301, 0x61AB, 0xE000, 0x62AB, 0x61AF, 0x0049, 0x692B, 0x4233,
+  0xD000, 0x3101, 0x62AF, 0x3A01, 0xD1F0, 0x1C08, 0xBDC0, 0x46C0,
+  0x0400, 0x2000, // 0x20000400 (mailbox base)
+  0x3000, 0x4000, // 0x40003000 (IWDG_KEY)
+  0xAAAA, 0x0000  // 0x0000AAAA (IWDG reload key)
 };
 
 static gpio_num_t pin_swclk = GPIO_NUM_6;
@@ -150,25 +175,54 @@ static bool     swd_dedic_active = false;
 static bool     swd_dedic_active = false;
 #endif
 
-static volatile bool           remote_debugger_active = false;
-static volatile bool           uart_mode_active       = false;
-static volatile uint32_t       current_uart_baud      = 115200UL;
-static volatile bool           fast_mode              = true;  // Synced with swd_target_speed != SWD_SPEED_500K
-static volatile SwdSpeedPreset swd_target_speed       = SWD_SPEED_4M;
-static volatile SwdSpeedPreset swd_active_speed       = SWD_SPEED_500K;
-static volatile bool           swd_speed_sync_needed  = false;
-static volatile bool           keep_wdt_fed           = false;
+// Independent runtime backend switches (BOTH default to proven Legacy implementations!)
+static volatile bool           swd_use_dedic_gpio      = false; // false = Legacy Bit-Bang (Default), true = Dedic GPIO (Beta)
+static volatile bool           spi_use_fast_loader     = false; // false = Legacy 156B (Default), true = Fast Ping-Pong (Beta)
+static volatile bool           swd_backend_sync_needed = false;
+static volatile bool           spi_loader_sync_needed  = false;
+
+static volatile bool           remote_debugger_active  = false;
+static volatile bool           uart_mode_active        = false;
+static volatile uint32_t       current_uart_baud       = 115200UL;
+static volatile bool           fast_mode               = false; // false = Slow (~500kHz, 1us), true = Fast
+static volatile SwdSpeedPreset swd_target_speed        = SWD_SPEED_500K;
+static volatile SwdSpeedPreset swd_active_speed        = SWD_SPEED_500K;
+static volatile bool           swd_speed_sync_needed   = false;
+static volatile bool           keep_wdt_fed            = false;
 static uint32_t cached_dpidr = 0;
 static uint32_t current_csw  = 0;
 
-static bool     spi_loader_running = false;
-static bool     spi_pins_swapped   = false;
-static bool     spi_pll_48m        = false;
-static bool     spi_hw_spi2        = false;
-static uint8_t  spi_clock_mhz      = 12;
-static uint32_t cached_jedec_id    = 0;
-static uint32_t cached_spi_size    = 4194304UL;
-static uint64_t spi_erased_64k_mask = 0ULL;
+static bool     spi_loader_running        = false;
+static bool     spi_loader_loaded         = false;
+static bool     spi_loader_active_is_fast = false;
+static bool     spi_pins_swapped          = false;
+static bool     spi_pll_48m               = false;
+static bool     spi_hw_spi2               = false;
+static uint8_t  spi_clock_mhz             = 0;
+static uint32_t cached_jedec_id           = 0;
+static uint32_t cached_spi_size           = 4194304UL;
+static uint64_t spi_erased_64k_mask       = 0ULL;
+
+// Lightweight SWD Diagnostic Telemetry (reset on each connect/probe)
+struct SwdDiagStats {
+  uint32_t  dpidr;
+  uint32_t  chip_id;
+  uint32_t  ack_ok;
+  uint32_t  ack_wait;
+  uint32_t  ack_fault;
+  uint32_t  ack_no_ack_high; // 0b111 (SWDIO floating/pulled HIGH, no target drive)
+  uint32_t  ack_no_ack_low;  // 0b000 (SWDIO stuck LOW / contention)
+  uint32_t  ack_other;
+  uint32_t  parity_err;
+  uint8_t   dio_idle_before;
+  uint8_t   dio_idle_after;
+  uint32_t  swclk_khz;
+  bool      connected;
+  bool      chip_id_ok;
+  esp_err_t last_dedic_err;
+};
+
+static SwdDiagStats swd_diag = {};
 
 static SemaphoreHandle_t swd_mutex = nullptr;
 
@@ -185,6 +239,26 @@ struct SwdLock {
     }
   }
 };
+
+inline const char *swd_backend_name(bool use_dedic = swd_use_dedic_gpio) {
+  return use_dedic ? "dedic" : "legacy";
+}
+
+inline const char *spi_loader_name(bool use_fast = spi_use_fast_loader) {
+  return use_fast ? "fast" : "legacy";
+}
+
+inline uint32_t swd_active_khz() {
+  if (!swd_use_dedic_gpio) {
+    return (swd_target_speed == SWD_SPEED_500K) ? 500UL : 1700UL;
+  }
+  switch ((SwdSpeedPreset)swd_active_speed) {
+    case SWD_SPEED_2M: return 2000UL;
+    case SWD_SPEED_4M: return 4000UL;
+    case SWD_SPEED_8M: return 8000UL;
+    default:           return 500UL;
+  }
+}
 
 inline const char *swd_speed_name(SwdSpeedPreset p = (SwdSpeedPreset)swd_target_speed) {
   switch (p) {
@@ -206,10 +280,13 @@ inline void swd_set_speed_preset(SwdSpeedPreset p) {
   if ((uint8_t)p > (uint8_t)SWD_SPEED_8M) p = SWD_SPEED_4M;
   swd_target_speed      = p;
   fast_mode             = (p != SWD_SPEED_500K);
+  if (!swd_use_dedic_gpio) {
+    swd_active_speed = p;
+  }
   swd_speed_sync_needed = true;
 }
 
-// --- Low-Level SWD Engine (ESP32-C6 Dedicated GPIO + Cycle-Counted Clock Presets) ---
+// --- Low-Level SWD Engine (Legacy Bit-Bang Default + Optional ESP32-C6 Dedicated GPIO) ---
 
 inline void swd_delay_cycles(uint32_t cycles) {
   uint32_t start = esp_cpu_get_cycle_count();
@@ -217,6 +294,13 @@ inline void swd_delay_cycles(uint32_t cycles) {
 }
 
 inline void swd_delay() {
+  if (!swd_use_dedic_gpio) {
+    // Exact legacy timing: 500 kHz = 1 us delay; 2/4/8 MHz = 0 us Legacy Fast (~1.7 MHz)
+    if (swd_target_speed == SWD_SPEED_500K) {
+      esp_rom_delay_us(1);
+    }
+    return;
+  }
   SwdSpeedPreset spd = (SwdSpeedPreset)swd_active_speed;
   if (spd == SWD_SPEED_8M) return; // Raw Dedicated GPIO CSR speed (~6-8 MHz)
   uint32_t tpu = esp_rom_get_cpu_ticks_per_us(); // 160 on 160 MHz ESP32-C6
@@ -247,14 +331,28 @@ inline void swd_dedic_deinit() {
 }
 
 inline void swd_dio_output() {
+  if (!swd_use_dedic_gpio) {
+    gpio_set_direction(pin_swdio, GPIO_MODE_OUTPUT);
+    return;
+  }
   gpio_ll_output_enable(&GPIO, (uint32_t)pin_swdio);
 }
 
 inline void swd_dio_input() {
+  if (!swd_use_dedic_gpio) {
+    gpio_set_direction(pin_swdio, GPIO_MODE_INPUT);
+    gpio_set_pull_mode(pin_swdio, GPIO_PULLUP_ONLY);
+    return;
+  }
   gpio_ll_output_disable(&GPIO, (uint32_t)pin_swdio);
 }
 
 inline void swd_set_clk_dio(uint32_t clk, uint32_t dio) {
+  if (!swd_use_dedic_gpio) {
+    gpio_set_level(pin_swdio, dio ? 1 : 0);
+    gpio_set_level(pin_swclk, clk ? 1 : 0);
+    return;
+  }
 #if SOC_DEDICATED_GPIO_SUPPORTED
   if (swd_dedic_active) {
     uint32_t val = (clk ? swd_mask_clk : 0U) | (dio ? swd_mask_dio_out : 0U);
@@ -267,6 +365,10 @@ inline void swd_set_clk_dio(uint32_t clk, uint32_t dio) {
 }
 
 inline void swd_set_clk(uint32_t clk) {
+  if (!swd_use_dedic_gpio) {
+    gpio_set_level(pin_swclk, clk ? 1 : 0);
+    return;
+  }
 #if SOC_DEDICATED_GPIO_SUPPORTED
   if (swd_dedic_active) {
     dedic_gpio_cpu_ll_write_mask(swd_mask_clk, clk ? swd_mask_clk : 0U);
@@ -277,6 +379,10 @@ inline void swd_set_clk(uint32_t clk) {
 }
 
 inline void swd_set_dio(uint32_t dio) {
+  if (!swd_use_dedic_gpio) {
+    gpio_set_level(pin_swdio, dio ? 1 : 0);
+    return;
+  }
 #if SOC_DEDICATED_GPIO_SUPPORTED
   if (swd_dedic_active) {
     dedic_gpio_cpu_ll_write_mask(swd_mask_dio_out, dio ? swd_mask_dio_out : 0U);
@@ -287,6 +393,9 @@ inline void swd_set_dio(uint32_t dio) {
 }
 
 inline uint8_t swd_dio_read() {
+  if (!swd_use_dedic_gpio) {
+    return (uint8_t)gpio_get_level(pin_swdio);
+  }
 #if SOC_DEDICATED_GPIO_SUPPORTED
   if (swd_dedic_active) {
     return (dedic_gpio_cpu_ll_read_in() & swd_mask_dio_in) ? 1U : 0U;
@@ -295,9 +404,25 @@ inline uint8_t swd_dio_read() {
   return (uint8_t)gpio_ll_get_level(&GPIO, (uint32_t)pin_swdio);
 }
 
-inline void swd_pins_init() {
-  swd_dedic_deinit();
+// Exact legacy GPIO init (never touches Dedicated GPIO matrix)
+inline void swd_pins_init_legacy() {
+  gpio_reset_pin(pin_swclk);
+  gpio_set_direction(pin_swclk, GPIO_MODE_OUTPUT);
+  gpio_set_level(pin_swclk, 0);
 
+  gpio_reset_pin(pin_swdio);
+  gpio_set_direction(pin_swdio, GPIO_MODE_OUTPUT);
+  gpio_set_level(pin_swdio, 1);
+
+  if (pin_nrst != GPIO_NUM_NC && (int)pin_nrst >= 0) {
+    gpio_reset_pin(pin_nrst);
+    gpio_set_direction(pin_nrst, GPIO_MODE_OUTPUT);
+    gpio_set_level(pin_nrst, 1);
+  }
+}
+
+inline bool swd_pins_init_dedic(esp_err_t *err_out = nullptr) {
+#if SOC_DEDICATED_GPIO_SUPPORTED
   gpio_reset_pin(pin_swclk);
   gpio_set_direction(pin_swclk, GPIO_MODE_OUTPUT);
   gpio_set_level(pin_swclk, 0);
@@ -313,14 +438,16 @@ inline void swd_pins_init() {
     gpio_set_level(pin_nrst, 1);
   }
 
-#if SOC_DEDICATED_GPIO_SUPPORTED
   int pins[2] = { (int)pin_swclk, (int)pin_swdio };
   dedic_gpio_bundle_config_t cfg = {};
   cfg.gpio_array = pins;
   cfg.array_size = 2;
   cfg.flags.in_en  = 1;
   cfg.flags.out_en = 1;
-  if (dedic_gpio_new_bundle(&cfg, &swd_dedic_bundle) == ESP_OK && swd_dedic_bundle != nullptr) {
+  esp_err_t err = dedic_gpio_new_bundle(&cfg, &swd_dedic_bundle);
+  swd_diag.last_dedic_err = err;
+  if (err_out) *err_out = err;
+  if (err == ESP_OK && swd_dedic_bundle != nullptr) {
     uint32_t out_off = 0, in_off = 0;
     dedic_gpio_get_out_offset(swd_dedic_bundle, &out_off);
     dedic_gpio_get_in_offset(swd_dedic_bundle, &in_off);
@@ -328,17 +455,81 @@ inline void swd_pins_init() {
     swd_mask_dio_out = (1UL << (out_off + 1U));
     swd_mask_dio_in  = (1UL << (in_off  + 1U));
     swd_dedic_active = true;
-    // Keep internal pull-up & input buffer active on SWDIO for single-write turnaround
     gpio_ll_pullup_en(&GPIO, (uint32_t)pin_swdio);
     gpio_ll_input_enable(&GPIO, (uint32_t)pin_swdio);
     swd_dio_output();
     swd_set_clk_dio(0, 1);
     ESP_LOGI("swd", "Dedicated GPIO SWD bundle active (clk_mask=0x%lX, dio_out=0x%lX, dio_in=0x%lX)",
              (unsigned long)swd_mask_clk, (unsigned long)swd_mask_dio_out, (unsigned long)swd_mask_dio_in);
-  } else {
-    ESP_LOGW("swd", "Dedicated GPIO unavailable; falling back to direct gpio_ll");
+    return true;
   }
+  ESP_LOGE("swd", "dedic_gpio_new_bundle() failed: %s (0x%x); falling back to Legacy GPIO",
+           esp_err_to_name(err), (unsigned)err);
+  swd_dedic_deinit();
+  swd_use_dedic_gpio = false;
+  swd_pins_init_legacy();
+  return false;
+#else
+  if (err_out) *err_out = ESP_ERR_NOT_SUPPORTED;
+  swd_diag.last_dedic_err = ESP_ERR_NOT_SUPPORTED;
+  swd_use_dedic_gpio = false;
+  swd_pins_init_legacy();
+  return false;
 #endif
+}
+
+inline void swd_pins_init() {
+  swd_dedic_deinit();
+  if (!swd_use_dedic_gpio) {
+    // CRITICAL: Never allocate/bind dedic_gpio at boot or in Legacy mode
+    swd_pins_init_legacy();
+    return;
+  }
+  swd_pins_init_dedic(nullptr);
+}
+
+inline bool swd_set_backend(bool use_dedic, esp_err_t *err_out = nullptr) {
+  SwdLock lock;
+  if (err_out) *err_out = ESP_OK;
+  swd_diag.last_dedic_err = ESP_OK;
+
+  if (!use_dedic) {
+    // Dedic GPIO -> Legacy: tear down bundle, reset SWCLK/SWDIO, re-init standard GPIOs
+    swd_dedic_deinit();
+    swd_use_dedic_gpio = false;
+    swd_active_speed   = swd_target_speed;
+    if (!uart_mode_active) {
+      swd_pins_init_legacy();
+    }
+    swd_backend_sync_needed = true;
+    ESP_LOGI("swd", "SWD backend -> Legacy Bit-Bang GPIO");
+    return true;
+  }
+
+  // Legacy -> Dedic GPIO
+  swd_dedic_deinit();
+  swd_use_dedic_gpio = true;
+  bool ok = true;
+  if (!uart_mode_active) {
+    ok = swd_pins_init_dedic(err_out);
+  }
+  swd_backend_sync_needed = true;
+  if (ok) {
+    ESP_LOGI("swd", "SWD backend -> Dedicated GPIO (Beta)");
+  }
+  return ok;
+}
+
+inline void spi_set_fast_loader(bool use_fast) {
+  SwdLock lock;
+  spi_use_fast_loader       = use_fast;
+  spi_loader_running        = false;
+  spi_loader_loaded         = false;
+  spi_loader_active_is_fast = false;
+  spi_erased_64k_mask       = 0ULL;
+  spi_loader_sync_needed    = true;
+  ESP_LOGI("swd", "SPI Flash Loader -> %s (forced reload on next SPI op)",
+           use_fast ? "Fast Ping-Pong v2 (Beta)" : "Legacy 156B");
 }
 
 // --- Shared-Pin UART Mode (ESP TX=SWDIO -> PA13 RX, ESP RX=SWCLK <- PA14 TX) ---
@@ -776,6 +967,7 @@ inline uint8_t swd_transfer(uint8_t req_byte, uint32_t *data) {
     ack |= (swd_read_bit() << 2);
 
     if (ack == 0x01) {
+      swd_diag.ack_ok++;
       if (is_read) {
         uint32_t val = 0;
         uint8_t parity = 0;
@@ -791,7 +983,10 @@ inline uint8_t swd_transfer(uint8_t req_byte, uint32_t *data) {
         swd_clock_cycles(4);
         swd_set_dio(1);
 
-        if (parity != rx_parity) return 0xFF;
+        if (parity != rx_parity) {
+          swd_diag.parity_err++;
+          return 0xFF;
+        }
         if (data) *data = val;
         return ack;
       } else {
@@ -813,6 +1008,12 @@ inline uint8_t swd_transfer(uint8_t req_byte, uint32_t *data) {
       }
     }
 
+    if (ack == 0x02)      swd_diag.ack_wait++;
+    else if (ack == 0x04) swd_diag.ack_fault++;
+    else if (ack == 0x07) swd_diag.ack_no_ack_high++;
+    else if (ack == 0x00) swd_diag.ack_no_ack_low++;
+    else                  swd_diag.ack_other++;
+
     swd_clock_cycles(1);
     swd_dio_output();
     swd_set_dio(0);
@@ -820,7 +1021,7 @@ inline uint8_t swd_transfer(uint8_t req_byte, uint32_t *data) {
     swd_set_dio(1);
 
     if (ack == 0x02) { // WAIT: progressive backoff while target HCLK completes transfer
-      esp_rom_delay_us((retries < 4) ? 10 : 30);
+      esp_rom_delay_us((!swd_use_dedic_gpio) ? 25 : ((retries < 4) ? 10 : 30));
       continue;
     }
     if (ack == 0x04 && req_byte != SWD_DP_ABORT_W) { // FAULT: clear sticky flags so bus recovers
@@ -842,8 +1043,12 @@ inline bool swd_set_csw(uint32_t csw_val) {
   return true;
 }
 
-// Safely step SWCLK from 500 kHz up to user-selected target speed with verification
+// Safely step SWCLK from 500 kHz up to user-selected target speed with verification (Dedic GPIO mode)
 inline void swd_try_stepup_speed() {
+  if (!swd_use_dedic_gpio) {
+    swd_active_speed = swd_target_speed;
+    return;
+  }
   SwdSpeedPreset target = (SwdSpeedPreset)swd_target_speed;
   if (target == SWD_SPEED_500K) {
     swd_active_speed = SWD_SPEED_500K;
@@ -861,14 +1066,31 @@ inline void swd_try_stepup_speed() {
   }
 }
 
+inline void swd_diag_reset() {
+  esp_err_t saved_err = swd_diag.last_dedic_err;
+  memset(&swd_diag, 0, sizeof(swd_diag));
+  swd_diag.last_dedic_err = saved_err;
+}
+
+inline uint8_t swd_sample_idle_dio() {
+  swd_dio_input();
+  esp_rom_delay_us(2);
+  uint8_t lvl = swd_dio_read();
+  swd_dio_output();
+  return lvl;
+}
+
 inline bool swd_connect_and_init_dap() {
   SwdLock lock;
   if (uart_mode_active) {
     uart_exit_to_swd();
   }
 
-  // Always connect & wake target at safe 500 kHz first
-  swd_active_speed = SWD_SPEED_500K;
+  swd_diag_reset();
+  swd_diag.dio_idle_before = swd_sample_idle_dio();
+
+  // In Dedic GPIO mode, connect at safe 500 kHz first; in Legacy mode, use target timing directly
+  swd_active_speed = swd_use_dedic_gpio ? SWD_SPEED_500K : (SwdSpeedPreset)swd_target_speed;
 
   uint32_t dpidr = 0;
   swd_line_reset();
@@ -881,11 +1103,16 @@ inline bool swd_connect_and_init_dap() {
       swd_line_reset();
       if (swd_transfer(SWD_DP_IDCODE_R, &dpidr) != 0x01) {
         cached_dpidr = 0;
+        swd_diag.dpidr          = 0;
+        swd_diag.connected      = false;
+        swd_diag.swclk_khz      = swd_active_khz();
+        swd_diag.dio_idle_after = swd_sample_idle_dio();
         return false;
       }
     }
   }
-  cached_dpidr = dpidr;
+  cached_dpidr   = dpidr;
+  swd_diag.dpidr = dpidr;
 
   uint32_t abort_val = 0x0000001EUL;
   swd_transfer(SWD_DP_ABORT_W, &abort_val);
@@ -894,7 +1121,12 @@ inline bool swd_connect_and_init_dap() {
   swd_transfer(SWD_DP_SELECT_W, &select_val);
 
   uint32_t ctrl_val = 0x50000000UL;
-  if (swd_transfer(SWD_DP_CTRL_STAT_W, &ctrl_val) != 0x01) return false;
+  if (swd_transfer(SWD_DP_CTRL_STAT_W, &ctrl_val) != 0x01) {
+    swd_diag.connected      = false;
+    swd_diag.swclk_khz      = swd_active_khz();
+    swd_diag.dio_idle_after = swd_sample_idle_dio();
+    return false;
+  }
 
   // Wait briefly for CDBGPWRUPACK & CSYSPWRUPACK
   for (int i = 0; i < 20; i++) {
@@ -905,11 +1137,52 @@ inline bool swd_connect_and_init_dap() {
     esp_rom_delay_us(100);
   }
 
-  if (!swd_set_csw(CSW_SIZE_32BIT)) return false;
+  bool ok = swd_set_csw(CSW_SIZE_32BIT);
+  if (ok && swd_use_dedic_gpio) {
+    swd_try_stepup_speed();
+  }
+  swd_diag.connected      = ok;
+  swd_diag.swclk_khz      = swd_active_khz();
+  swd_diag.dio_idle_after = swd_sample_idle_dio();
+  return ok;
+}
 
-  // Step up to user-configured SWD clock preset with automatic 500 kHz fallback
-  swd_try_stepup_speed();
-  return true;
+inline bool swd_read_mem32(uint32_t address, uint32_t *out_val, bool reinit);
+
+// Non-destructive DAP connect + DPIDR + N32G031 DBGMCU_ID (0x1FFFF508) diagnostic probe
+inline SwdDiagStats swd_run_probe() {
+  SwdLock lock;
+  bool ok = swd_connect_and_init_dap();
+  uint32_t chip_id = 0;
+  bool cid_ok = false;
+  if (ok) {
+    cid_ok = swd_read_mem32(N32_DBGMCU_ID_ADDR, &chip_id, false);
+  }
+  swd_diag.connected      = ok;
+  swd_diag.chip_id        = cid_ok ? chip_id : 0UL;
+  swd_diag.chip_id_ok     = cid_ok;
+  swd_diag.swclk_khz      = swd_active_khz();
+  swd_diag.dio_idle_after = swd_sample_idle_dio();
+
+  if (ok) {
+    ESP_LOGI("swd", "PROBE OK [%s/%s %lukHz] DPIDR=0x%08lX CHIP_ID=0x%08lX(%s) ACK(ok=%lu wait=%lu flt=%lu hi=%lu lo=%lu par=%lu) DIO(%u->%u)",
+             swd_backend_name(), spi_loader_name(), (unsigned long)swd_diag.swclk_khz,
+             (unsigned long)swd_diag.dpidr, (unsigned long)swd_diag.chip_id, cid_ok ? "OK" : "ERR",
+             (unsigned long)swd_diag.ack_ok, (unsigned long)swd_diag.ack_wait,
+             (unsigned long)swd_diag.ack_fault, (unsigned long)swd_diag.ack_no_ack_high,
+             (unsigned long)swd_diag.ack_no_ack_low, (unsigned long)swd_diag.parity_err,
+             (unsigned)swd_diag.dio_idle_before, (unsigned)swd_diag.dio_idle_after);
+  } else {
+    ESP_LOGW("swd", "PROBE FAIL [%s/%s %lukHz] DPIDR=0x%08lX ACK(ok=%lu wait=%lu flt=%lu hi=%lu lo=%lu oth=%lu par=%lu) DIO(%u->%u)",
+             swd_backend_name(), spi_loader_name(), (unsigned long)swd_diag.swclk_khz,
+             (unsigned long)swd_diag.dpidr,
+             (unsigned long)swd_diag.ack_ok, (unsigned long)swd_diag.ack_wait,
+             (unsigned long)swd_diag.ack_fault, (unsigned long)swd_diag.ack_no_ack_high,
+             (unsigned long)swd_diag.ack_no_ack_low, (unsigned long)swd_diag.ack_other,
+             (unsigned long)swd_diag.parity_err,
+             (unsigned)swd_diag.dio_idle_before, (unsigned)swd_diag.dio_idle_after);
+  }
+  return swd_diag;
 }
 
 // One-click recovery: switch to UART -> flush line -> send !SWD -> switch back to SWD -> verify DPIDR
@@ -1163,8 +1436,10 @@ inline bool swd_reset_target() {
   if (uart_mode_active) {
     uart_exit_to_swd();
   }
-  spi_loader_running = false;
-  keep_wdt_fed       = false;
+  spi_loader_running        = false;
+  spi_loader_loaded         = false;
+  spi_loader_active_is_fast = false;
+  keep_wdt_fed              = false;
   if (pin_nrst != GPIO_NUM_NC && (int)pin_nrst >= 0) {
     gpio_set_level(pin_nrst, 0);
     esp_rom_delay_us(10000);
@@ -1230,7 +1505,266 @@ inline void wdt_keepalive_task(void *pvParameters) {
   }
 }
 
-// --- Upgraded N32G031 SRAM-Resident External 4MB SPI Flash Driver (v2 / "RAZ2") ---
+// --- Legacy 156-Byte SRAM SPI Mode-0 Loader (Exact Restored Known-Good Default) ---
+
+inline bool spi_legacy_config_gpio_pins(bool swap_miso_mosi) {
+  SwdLock lock;
+  uint32_t apb2 = 0;
+  if (!swd_read_mem32(N32_RCC_APB2PCLKEN_ADDR, &apb2, false)) return false;
+  if (!swd_write_mem32(N32_RCC_APB2PCLKEN_ADDR, apb2 | 0x0000000CUL, false)) return false;
+
+  uint32_t pb_mode = 0, pb_otype = 0;
+  if (!swd_read_mem32(N32_GPIOB_BASE + N32_GPIO_PMODE_OFF,  &pb_mode,  false)) return false;
+  if (!swd_read_mem32(N32_GPIOB_BASE + N32_GPIO_POTYPE_OFF, &pb_otype, false)) return false;
+  pb_mode  = (pb_mode  & ~0x00000300UL) | 0x00000100UL;
+  pb_otype = (pb_otype & ~0x00000010UL);
+  if (!swd_write_mem32(N32_GPIOB_BASE + N32_GPIO_PMODE_OFF,  pb_mode,  false)) return false;
+  if (!swd_write_mem32(N32_GPIOB_BASE + N32_GPIO_POTYPE_OFF, pb_otype, false)) return false;
+  if (!swd_write_mem32(N32_GPIOB_BASE + N32_GPIO_PBC_OFF,    (1UL << 4), false)) return false;
+
+  uint32_t pa_mode = 0, pa_otype = 0, pa_pupd = 0;
+  if (!swd_read_mem32(N32_GPIOA_BASE + N32_GPIO_PMODE_OFF,  &pa_mode,  false)) return false;
+  if (!swd_read_mem32(N32_GPIOA_BASE + N32_GPIO_POTYPE_OFF, &pa_otype, false)) return false;
+  if (!swd_read_mem32(N32_GPIOA_BASE + N32_GPIO_PUPD_OFF,   &pa_pupd,  false)) return false;
+
+  pa_mode &= ~0x03FF0000UL;
+  pa_pupd &= ~0x00F00000UL;
+  if (!swap_miso_mosi) {
+    pa_mode |= 0x01450000UL;
+    pa_pupd |= 0x00100000UL;
+    pa_otype &= ~0x00001B00UL;
+  } else {
+    pa_mode |= 0x01150000UL;
+    pa_pupd |= 0x00400000UL;
+    pa_otype &= ~0x00001700UL;
+  }
+
+  if (!swd_write_mem32(N32_GPIOA_BASE + N32_GPIO_PMODE_OFF,  pa_mode,  false)) return false;
+  if (!swd_write_mem32(N32_GPIOA_BASE + N32_GPIO_POTYPE_OFF, pa_otype, false)) return false;
+  if (!swd_write_mem32(N32_GPIOA_BASE + N32_GPIO_PUPD_OFF,   pa_pupd,  false)) return false;
+
+  uint32_t mosi_bit = swap_miso_mosi ? (1UL << 10) : (1UL << 11);
+  if (!swd_write_mem32(N32_GPIOA_BASE + N32_GPIO_PBSC_OFF, (1UL << 8) | (1UL << 12), false)) return false;
+  if (!swd_write_mem32(N32_GPIOA_BASE + N32_GPIO_PBC_OFF,  (1UL << 9) | mosi_bit,    false)) return false;
+
+  uint32_t miso_bit = swap_miso_mosi ? (1UL << 11) : (1UL << 10);
+  uint32_t pin_cfg[5] = { (1UL << 8), (1UL << 9), mosi_bit, miso_bit, N32_GPIOA_BASE };
+  return swd_write_block(SRAM_LEGACY_MB_ADDR + 0x14, reinterpret_cast<const uint8_t *>(pin_cfg), sizeof(pin_cfg), false);
+}
+
+inline bool spi_legacy_loader_xfer(const uint8_t *tx1, uint32_t tx1_len,
+                                   uint32_t tx2_len, uint32_t rx_len,
+                                   uint32_t data_ptr = SRAM_LEGACY_BUF_ADDR,
+                                   uint32_t timeout_ms = 2000) {
+  SwdLock lock;
+  if (!spi_loader_running || tx1_len > 16) return false;
+
+  if (tx1_len > 0 && tx1 != nullptr) {
+    if (!swd_write_block(SRAM_LEGACY_TX1_ADDR, tx1, tx1_len, false)) return false;
+  }
+
+  uint32_t mb_params[4] = { tx1_len, tx2_len, rx_len, data_ptr };
+  if (!swd_write_block(SRAM_LEGACY_MB_ADDR + 0x04, reinterpret_cast<const uint8_t *>(mb_params), sizeof(mb_params), false)) {
+    return false;
+  }
+
+  if (!swd_write_mem32(SRAM_LEGACY_MB_ADDR, 1UL, false)) return false;
+
+  uint32_t loops = timeout_ms * 5;
+  for (uint32_t i = 0; i < loops; i++) {
+    uint32_t cmd = 1;
+    if (!swd_read_mem32(SRAM_LEGACY_MB_ADDR, &cmd, false)) return false;
+    if (cmd == 0) return true;
+    esp_rom_delay_us(200);
+  }
+  return false;
+}
+
+inline bool spi_legacy_read_jedec(uint32_t *out_id) {
+  uint8_t wake_cmd = 0xAB;
+  if (!spi_legacy_loader_xfer(&wake_cmd, 1, 0, 0)) return false;
+  vTaskDelay(pdMS_TO_TICKS(2));
+
+  uint8_t id_cmd = 0x9F;
+  if (!spi_legacy_loader_xfer(&id_cmd, 1, 0, 3, SRAM_LEGACY_SCRATCH_ADDR)) return false;
+
+  uint8_t id_bytes[4] = {0};
+  if (!swd_read_block(SRAM_LEGACY_SCRATCH_ADDR, id_bytes, 4, false)) return false;
+  *out_id = ((uint32_t)id_bytes[0] << 16) | ((uint32_t)id_bytes[1] << 8) | id_bytes[2];
+  return true;
+}
+
+inline bool spi_legacy_loader_boot(uint32_t *out_jedec = nullptr, uint32_t *out_size = nullptr) {
+  SwdLock lock;
+  keep_wdt_fed        = false;
+  spi_erased_64k_mask = 0ULL;
+  if (!n32_disarm_and_stretch_watchdog(false)) return false;
+
+  uint32_t zero_mb[5] = { 0, 0, 0, 0, SRAM_LEGACY_BUF_ADDR };
+  if (!swd_write_block(SRAM_LEGACY_MB_ADDR, reinterpret_cast<const uint8_t *>(zero_mb), sizeof(zero_mb), false)) return false;
+  if (!swd_write_block(SRAM_LEGACY_CODE_ADDR, reinterpret_cast<const uint8_t *>(SPI_SRAM_LOADER_LEGACY), sizeof(SPI_SRAM_LOADER_LEGACY), false)) return false;
+
+  if (!spi_legacy_config_gpio_pins(false)) return false;
+  vTaskDelay(pdMS_TO_TICKS(15));
+
+  if (!swd_write_core_reg(20, 0x00000001UL)) return false;
+  if (!swd_write_core_reg(13, SRAM_LEGACY_STACK_TOP)) return false;
+  if (!swd_write_core_reg(17, SRAM_LEGACY_STACK_TOP)) return false;
+  if (!swd_write_core_reg(15, SRAM_LEGACY_CODE_ADDR)) return false;
+  if (!swd_write_core_reg(16, 0x01000000UL)) return false;
+
+  if (!swd_write_mem32(CORTEX_M_DHCSR_ADDR, CORTEX_M_DHCSR_RUN, false)) return false;
+  spi_loader_running        = true;
+  spi_loader_loaded         = true;
+  spi_loader_active_is_fast = false;
+  spi_pins_swapped          = false;
+  spi_pll_48m               = false;
+  spi_hw_spi2               = false;
+  spi_clock_mhz             = 0;
+
+  uint32_t jedec = 0;
+  if (!spi_legacy_read_jedec(&jedec)) {
+    spi_loader_running = false;
+    spi_loader_loaded  = false;
+    return false;
+  }
+
+  if (jedec == 0x000000UL || jedec == 0xFFFFFFUL) {
+    ESP_LOGW("swd", "Legacy 156B JEDEC=0x%06lX on PA10=MISO/PA11=MOSI; retrying swapped...", (unsigned long)jedec);
+    if (spi_legacy_config_gpio_pins(true)) {
+      spi_pins_swapped = true;
+      spi_legacy_read_jedec(&jedec);
+    }
+  }
+
+  cached_jedec_id = jedec;
+  uint8_t cap_code = jedec & 0xFF;
+  if (cap_code >= 0x11 && cap_code <= 0x19) {
+    cached_spi_size = (1UL << cap_code);
+  } else {
+    cached_spi_size = 4194304UL;
+  }
+
+  if (out_jedec) *out_jedec = cached_jedec_id;
+  if (out_size)  *out_size  = cached_spi_size;
+  ESP_LOGI("swd", "Legacy 156B SRAM SPI Loader Active! JEDEC=0x%06lX, Size=%lu B, Swapped=%d",
+           (unsigned long)cached_jedec_id, (unsigned long)cached_spi_size, (int)spi_pins_swapped);
+  if (jedec == 0x000000UL || jedec == 0xFFFFFFUL) {
+    spi_loader_running = false;
+    spi_loader_loaded  = false;
+    return false;
+  }
+  return true;
+}
+
+inline bool spi_legacy_wait_wip(uint32_t timeout_ms = 2000) {
+  uint8_t rdsr_cmd = 0x05;
+  for (uint32_t i = 0; i < timeout_ms; i++) {
+    if (!spi_legacy_loader_xfer(&rdsr_cmd, 1, 0, 1, SRAM_LEGACY_SCRATCH_ADDR)) return false;
+    uint8_t sr = 0xFF;
+    if (!swd_read_mem8(SRAM_LEGACY_SCRATCH_ADDR, &sr, false)) return false;
+    if ((sr & 0x01) == 0) return true;
+    vTaskDelay(pdMS_TO_TICKS(1));
+  }
+  return false;
+}
+
+inline bool spi_legacy_write_enable() {
+  uint8_t wren_cmd = 0x06;
+  return spi_legacy_loader_xfer(&wren_cmd, 1, 0, 0);
+}
+
+inline bool spi_legacy_read_sector(uint32_t spi_addr, uint8_t *out_buf, uint32_t len) {
+  SwdLock lock;
+  if (!spi_loader_running || len > 4096) return false;
+  uint8_t cmd[4] = {
+    0x03,
+    (uint8_t)((spi_addr >> 16) & 0xFF),
+    (uint8_t)((spi_addr >>  8) & 0xFF),
+    (uint8_t)( spi_addr        & 0xFF)
+  };
+  if (!spi_legacy_loader_xfer(cmd, 4, 0, len, SRAM_LEGACY_BUF_ADDR)) return false;
+  return swd_read_block(SRAM_LEGACY_BUF_ADDR, out_buf, len, false);
+}
+
+inline bool spi_legacy_write_sector_robust(uint32_t spi_addr, const uint8_t *data, uint32_t len, const char **err_out = nullptr) {
+  for (int attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) {
+      ESP_LOGW("swd", "Legacy 156B retrying SPI sector 0x%06lX (attempt %d/3)...", (unsigned long)spi_addr, attempt + 1);
+      swd_connect_and_init_dap();
+      vTaskDelay(pdMS_TO_TICKS(15));
+      uint32_t mb_cmd = 1;
+      if (!spi_loader_running || !swd_read_mem32(SRAM_LEGACY_MB_ADDR, &mb_cmd, false) || mb_cmd != 0) {
+        ESP_LOGW("swd", "Re-booting Legacy 156B SRAM SPI loader after SWD glitch...");
+        if (!spi_legacy_loader_boot()) {
+          if (err_out) *err_out = "ERR_LOADER_REBOOT";
+          continue;
+        }
+      }
+    }
+
+    SwdLock lock;
+    if (!spi_loader_running || len == 0 || len > 4096) {
+      if (err_out) *err_out = "ERR_LOADER_INACTIVE";
+      continue;
+    }
+
+    // 1. Upload 4KB sector into target SRAM
+    if (!swd_write_block(SRAM_LEGACY_BUF_ADDR, data, len, false)) {
+      if (!swd_write_block(SRAM_LEGACY_BUF_ADDR, data, len, true)) {
+        if (err_out) *err_out = "ERR_SWD_SRAM_WR";
+        continue;
+      }
+    }
+
+    // 2. Erase 4KB sector (0x20)
+    uint8_t erase_cmd[4] = {
+      0x20,
+      (uint8_t)((spi_addr >> 16) & 0xFF),
+      (uint8_t)((spi_addr >>  8) & 0xFF),
+      (uint8_t)( spi_addr        & 0xFF)
+    };
+    if (!spi_legacy_write_enable() || !spi_legacy_loader_xfer(erase_cmd, 4, 0, 0) || !spi_legacy_wait_wip(1500)) {
+      if (err_out) *err_out = "ERR_SPI_ERASE";
+      continue;
+    }
+
+    // 3. Program non-0xFF 256B pages (0x02)
+    bool prog_ok = true;
+    for (uint32_t off = 0; off < len; off += 256) {
+      uint32_t plen = (len - off >= 256) ? 256 : (len - off);
+      bool all_ff = true;
+      for (uint32_t j = 0; j < plen; j++) {
+        if (data[off + j] != 0xFF) { all_ff = false; break; }
+      }
+      if (all_ff) continue;
+
+      uint32_t p_addr = spi_addr + off;
+      uint8_t prog_cmd[4] = {
+        0x02,
+        (uint8_t)((p_addr >> 16) & 0xFF),
+        (uint8_t)((p_addr >>  8) & 0xFF),
+        (uint8_t)( p_addr        & 0xFF)
+      };
+      if (!spi_legacy_write_enable() ||
+          !spi_legacy_loader_xfer(prog_cmd, 4, plen, 0, SRAM_LEGACY_BUF_ADDR + off) ||
+          !spi_legacy_wait_wip(300)) {
+        prog_ok = false;
+        break;
+      }
+    }
+
+    if (!prog_ok) {
+      if (err_out) *err_out = "ERR_SPI_PROG";
+      continue;
+    }
+
+    return true;
+  }
+  return false;
+}
+
+// --- Upgraded N32G031 SRAM-Resident External 4MB SPI Flash Driver (v2 / "RAZ2" Fast Ping-Pong) ---
 // Uses 48 MHz on-chip PLL + 12 MHz hardware SPI2 (with swapped-pin fallback),
 // on-chip multi-page programming + WIP polling, 64 KB Block Erase (0xD8), and
 // ping-pong double buffering across Buffer A (0x20000600) & Buffer B (0x20000E00).
@@ -1296,7 +1830,7 @@ inline bool spi_loader_exec_cmd(uint32_t cmd, uint32_t spi_addr = 0,
   return spi_loader_wait_done(timeout_ms, status_out);
 }
 
-inline bool spi_loader_boot(uint32_t *out_jedec = nullptr, uint32_t *out_size = nullptr) {
+inline bool spi_v2_loader_boot(uint32_t *out_jedec = nullptr, uint32_t *out_size = nullptr) {
   SwdLock lock;
   keep_wdt_fed        = false;
   spi_erased_64k_mask = 0ULL;
@@ -1315,7 +1849,9 @@ inline bool spi_loader_boot(uint32_t *out_jedec = nullptr, uint32_t *out_size = 
   if (!swd_write_core_reg(16, 0x01000000UL)) return false;
 
   if (!swd_write_mem32(CORTEX_M_DHCSR_ADDR, CORTEX_M_DHCSR_RUN, false)) return false;
-  spi_loader_running = true;
+  spi_loader_running        = true;
+  spi_loader_loaded         = true;
+  spi_loader_active_is_fast = true;
 
   // Wait for loader live handshake ("RAZ2")
   bool alive = false;
@@ -1330,6 +1866,7 @@ inline bool spi_loader_boot(uint32_t *out_jedec = nullptr, uint32_t *out_size = 
   if (!alive) {
     ESP_LOGE("swd", "SRAM SPI Loader v2 failed live handshake");
     spi_loader_running = false;
+    spi_loader_loaded  = false;
     return false;
   }
 
@@ -1342,6 +1879,7 @@ inline bool spi_loader_boot(uint32_t *out_jedec = nullptr, uint32_t *out_size = 
   uint32_t results[2] = { 0, 0 };
   if (!swd_read_block(SRAM_LOADER_MB_ADDR + 0x14UL, reinterpret_cast<uint8_t *>(results), sizeof(results), false)) {
     spi_loader_running = false;
+    spi_loader_loaded  = false;
     return false;
   }
 
@@ -1352,8 +1890,8 @@ inline bool spi_loader_boot(uint32_t *out_jedec = nullptr, uint32_t *out_size = 
   spi_pins_swapped = (flags & 0x04UL) != 0UL;
   spi_clock_mhz    = (uint8_t)((flags >> 8) & 0xFFUL);
 
-  // Target is now running at 48 MHz PLL: re-attempt target SWD clock speed stepup
-  if (spi_pll_48m) {
+  // Target is now running at 48 MHz PLL: re-attempt target SWD clock speed stepup (Dedic GPIO mode)
+  if (spi_pll_48m && swd_use_dedic_gpio) {
     swd_try_stepup_speed();
   }
 
@@ -1373,13 +1911,14 @@ inline bool spi_loader_boot(uint32_t *out_jedec = nullptr, uint32_t *out_size = 
            (int)spi_pins_swapped, swd_speed_name((SwdSpeedPreset)swd_active_speed));
   if (jedec == 0x000000UL || jedec == 0xFFFFFFUL) {
     spi_loader_running = false;
+    spi_loader_loaded  = false;
     return false;
   }
   return true;
 }
 
-// Ping-pong double-buffered SPI read (overlaps N32G031 SPI2 read into Buf B while reading Buf A via SWD)
-inline bool spi_flash_read_sector(uint32_t spi_addr, uint8_t *out_buf, uint32_t len) {
+// Ping-pong double-buffered SPI read (v2 loader)
+inline bool spi_v2_read_sector(uint32_t spi_addr, uint8_t *out_buf, uint32_t len) {
   SwdLock lock;
   if (!spi_loader_running || len == 0 || out_buf == nullptr) return false;
 
@@ -1414,7 +1953,7 @@ inline bool spi_flash_read_sector(uint32_t spi_addr, uint8_t *out_buf, uint32_t 
 
 inline bool spi_flash_erase_64k(uint32_t block_addr, bool preserve_settings = true) {
   SwdLock lock;
-  if (!spi_loader_running) return false;
+  if (!spi_loader_running || !spi_use_fast_loader || !spi_loader_active_is_fast) return false;
   if (!spi_can_use_64k_erase(block_addr, SPI_FLASH_TOTAL_SIZE, preserve_settings)) return false;
   uint32_t st = 0;
   if (!spi_loader_exec_cmd(SPI_LOADER_CMD_ERASE_64K, block_addr, SRAM_LOADER_BUFA_ADDR, 0, 5000, &st)) {
@@ -1474,23 +2013,22 @@ inline bool spi_flash_program_pingpong(uint32_t spi_addr, const uint8_t *data, u
   return true;
 }
 
-// Robust 4 KB sector or multi-sector batch write with DAP resync + loader auto-recovery + 64K pre-erase awareness
-inline bool spi_flash_write_batch_robust(uint32_t spi_addr, const uint8_t *data, uint32_t len,
-                                         bool pre_erased = false, const char **err_out = nullptr) {
+// Robust 4 KB sector or multi-sector batch write (v2 Fast Ping-Pong loader)
+inline bool spi_v2_write_batch_robust(uint32_t spi_addr, const uint8_t *data, uint32_t len,
+                                      bool pre_erased = false, const char **err_out = nullptr) {
   for (int attempt = 0; attempt < 3; attempt++) {
     if (attempt > 0) {
       ESP_LOGW("swd", "Retrying SPI write @ 0x%06lX (len=%lu, attempt %d/3)...",
                (unsigned long)spi_addr, (unsigned long)len, attempt + 1);
-      // Drop to safe 500 kHz on retry before reconnecting
-      swd_active_speed = SWD_SPEED_500K;
+      if (swd_use_dedic_gpio) swd_active_speed = SWD_SPEED_500K;
       swd_connect_and_init_dap();
       vTaskDelay(pdMS_TO_TICKS(15));
       uint32_t mb_cmd = 1, mb_magic = 0;
-      if (!spi_loader_running ||
+      if (!spi_loader_running || !spi_loader_active_is_fast ||
           !swd_read_mem32(SRAM_LOADER_MB_ADDR + 0x1CUL, &mb_magic, false) || mb_magic != SRAM_LOADER_V2_MAGIC ||
           !swd_read_mem32(SRAM_LOADER_MB_ADDR, &mb_cmd, false) || mb_cmd != 0) {
         ESP_LOGW("swd", "Re-booting SRAM SPI loader v2 after SWD glitch...");
-        if (!spi_loader_boot()) {
+        if (!spi_v2_loader_boot()) {
           if (err_out) *err_out = "ERR_LOADER_REBOOT";
           continue;
         }
@@ -1499,7 +2037,7 @@ inline bool spi_flash_write_batch_robust(uint32_t spi_addr, const uint8_t *data,
     }
 
     SwdLock lock;
-    if (!spi_loader_running || len == 0 || len > SPI_BATCH_MAX_BYTES) {
+    if (!spi_loader_running || !spi_loader_active_is_fast || len == 0 || len > SPI_BATCH_MAX_BYTES) {
       if (err_out) *err_out = "ERR_LOADER_INACTIVE";
       continue;
     }
@@ -1532,6 +2070,46 @@ inline bool spi_flash_write_batch_robust(uint32_t spi_addr, const uint8_t *data,
     return true;
   }
   return false;
+}
+
+// --- Top-Level SPI Flash Dispatchers (Route to Legacy 156B Default vs Fast Ping-Pong v2) ---
+
+inline bool spi_loader_boot(uint32_t *out_jedec = nullptr, uint32_t *out_size = nullptr) {
+  if (spi_use_fast_loader) {
+    return spi_v2_loader_boot(out_jedec, out_size);
+  }
+  return spi_legacy_loader_boot(out_jedec, out_size);
+}
+
+inline bool spi_flash_read_sector(uint32_t spi_addr, uint8_t *out_buf, uint32_t len) {
+  if (!spi_loader_running || !spi_loader_loaded || (spi_loader_active_is_fast != spi_use_fast_loader)) {
+    if (!spi_loader_boot()) return false;
+  }
+  if (spi_use_fast_loader) {
+    return spi_v2_read_sector(spi_addr, out_buf, len);
+  }
+  return spi_legacy_read_sector(spi_addr, out_buf, len);
+}
+
+inline bool spi_flash_write_batch_robust(uint32_t spi_addr, const uint8_t *data, uint32_t len,
+                                         bool pre_erased = false, const char **err_out = nullptr) {
+  if (!spi_loader_running || !spi_loader_loaded || (spi_loader_active_is_fast != spi_use_fast_loader)) {
+    if (!spi_loader_boot()) {
+      if (err_out) *err_out = "ERR_LOADER_BOOT";
+      return false;
+    }
+  }
+  if (spi_use_fast_loader) {
+    return spi_v2_write_batch_robust(spi_addr, data, len, pre_erased, err_out);
+  }
+  for (uint32_t off = 0; off < len; off += 4096) {
+    uint32_t slen = (len - off >= 4096) ? 4096 : (len - off);
+    if (!spi_legacy_write_sector_robust(spi_addr + off, data + off, slen, err_out)) {
+      return false;
+    }
+    if (off + 4096 < len) vTaskDelay(pdMS_TO_TICKS(1));
+  }
+  return true;
 }
 
 inline bool spi_flash_write_sector_robust(uint32_t spi_addr, const uint8_t *data, uint32_t len, const char **err_out = nullptr) {
@@ -1721,12 +2299,23 @@ static const char WEB_FLASHER_HTML[] = R"rawliteral(<!DOCTYPE html>
       <a class="btn purp" href="/settings">Open RAZ Settings &amp; Serial</a>
       <button class="sec" onclick="probeSpi()">Probe JEDEC ID</button>
       <select id="swdSpeed" onchange="setSwdSpeed(this.value)" style="flex:1;min-width:130px;margin:0;">
-        <option value="0">SWD: 500 kHz</option>
+        <option value="0" selected>SWD: 500 kHz</option>
         <option value="1">SWD: 2 MHz</option>
-        <option value="2" selected>SWD: 4 MHz</option>
+        <option value="2">SWD: 4 MHz</option>
         <option value="3">SWD: 8 MHz</option>
       </select>
       <a class="btn purp" id="btnDumpSpi" href="/dump_spiflash.bin">Download 4MB SPI</a>
+    </div>
+    <div class="btn-row">
+      <select id="swdBackend" onchange="setSwdBackend(this.value)" style="flex:1;min-width:140px;margin:0;">
+        <option value="legacy" selected>SWD: Legacy GPIO</option>
+        <option value="dedic">SWD: Dedic GPIO (Beta)</option>
+      </select>
+      <select id="spiLoader" onchange="setSpiLoader(this.value)" style="flex:1;min-width:155px;margin:0;">
+        <option value="legacy" selected>Loader: Legacy 156B</option>
+        <option value="fast">Loader: Fast Ping-Pong (Beta)</option>
+      </select>
+      <button class="teal" onclick="probeSwd()">Probe SWD</button>
     </div>
     <div style="margin-top:12px;">
       <input type="file" id="spiFile" accept=".bin,.binF">
@@ -1821,6 +2410,14 @@ async function checkStatus() {
     if (ss && typeof j.swd_speed === 'number') {
       ss.value = String(j.swd_speed);
     }
+    const sb = document.getElementById('swdBackend');
+    if (sb && j.swd_backend) {
+      sb.value = j.swd_backend;
+    }
+    const sl = document.getElementById('spiLoader');
+    if (sl && j.spi_loader) {
+      sl.value = j.spi_loader;
+    }
     if (j.swd_active_label && !isUartMode && j.connected) {
       b.textContent = 'DPIDR: ' + j.dpidr + ' (' + j.swd_active_label + ')';
     }
@@ -1880,9 +2477,37 @@ async function setSwdSpeed(preset) {
   try {
     const r = await fetch('/api/swd_speed?preset=' + encodeURIComponent(preset), {method:'POST'});
     const j = await r.json();
-    log(`SWD Speed: ${j.label} (Active: ${j.active}, Dedicated GPIO: ${j.dedic_gpio ? 'ON' : 'OFF'})`);
+    log(`SWD Speed: ${j.label} (Active: ${j.active}, Backend: ${j.swd_backend || (j.dedic_gpio ? 'dedic' : 'legacy')})`);
     checkStatus();
   } catch(e) { log(`Speed Error: ${e}`); }
+}
+async function setSwdBackend(mode) {
+  try {
+    const r = await fetch('/api/swd_backend?mode=' + encodeURIComponent(mode), {method:'POST'});
+    const j = await r.json();
+    log(`SWD Backend: ${j.swd_backend} (${j.ok ? 'OK' : 'FAILED err=' + (j.err || 'ERR')}, dedic_active=${!!j.dedic_gpio})`);
+    checkStatus();
+  } catch(e) { log(`Backend Error: ${e}`); }
+}
+async function setSpiLoader(mode) {
+  try {
+    const r = await fetch('/api/spi_loader?mode=' + encodeURIComponent(mode), {method:'POST'});
+    const j = await r.json();
+    log(`SPI Loader: ${j.spi_loader} (forced fresh upload on next SPI op)`);
+    checkStatus();
+  } catch(e) { log(`Loader Error: ${e}`); }
+}
+async function probeSwd() {
+  log('Running non-destructive SWD probe...');
+  try {
+    const r = await fetch('/api/swd_probe', {method:'POST'});
+    const j = await r.json();
+    log(`SWD PROBE ${j.connected ? 'OK' : 'FAIL'} [backend=${j.swd_backend}, loader=${j.spi_loader}, ${j.swclk_khz}kHz] ` +
+        `DPIDR=${j.dpidr} CHIP_ID=${j.chip_id}(${j.chip_id_ok ? 'OK' : 'ERR'}) ` +
+        `ACK(ok=${j.ack_ok} wait=${j.ack_wait} flt=${j.ack_fault} hi=${j.ack_no_ack_high} lo=${j.ack_no_ack_low} oth=${j.ack_other}) ` +
+        `PAR=${j.parity_err} DIO(${j.dio_idle_before}->${j.dio_idle_after})`);
+    checkStatus();
+  } catch(e) { log(`Probe SWD Error: ${e}`); }
 }
 async function runDiag() {
   log('Running SWD memory readback diagnostics...');
@@ -1893,17 +2518,20 @@ async function runDiag() {
   } catch(e) { log(`Diag Error: ${e}`); }
 }
 async function probeSpi() {
-  log('Booting v2 SRAM SPI loader (48MHz PLL + SPI2) & reading JEDEC ID...');
+  const loaderSel = document.getElementById('spiLoader');
+  const isFast = loaderSel && loaderSel.value === 'fast';
+  log(`Booting ${isFast ? 'Fast Ping-Pong v2 (48MHz PLL + SPI2)' : 'Legacy 156B'} SRAM SPI loader & reading JEDEC ID...`);
   try {
     const r = await fetch('/api/spi_init', {method:'POST'});
     const j = await r.json();
     if (j.ok) {
       const mb = (j.size_bytes / 1048576).toFixed(1);
-      const spiMode = j.hw_spi2 ? `SPI2 ${j.spi_mhz || 12}MHz` : (j.swapped ? 'Swapped BB' : 'BB');
-      document.getElementById('spiInfo').textContent =
-        `JEDEC ${j.jedec} (${mb} MB, ${j.pll_48m ? '48MHz PLL' : '8MHz HSI'}, ${spiMode})`;
+      const modeDesc = j.loader_v2
+        ? `${j.pll_48m ? '48MHz PLL' : '8MHz HSI'}, ${j.hw_spi2 ? 'SPI2 ' + (j.spi_mhz || 12) + 'MHz' : 'Swapped BB'}`
+        : `Legacy 156B, ${j.swapped ? 'PA10=MOSI/PA11=MISO' : 'PA10=MISO/PA11=MOSI'}`;
+      document.getElementById('spiInfo').textContent = `JEDEC ${j.jedec} (${mb} MB, ${modeDesc})`;
       document.getElementById('btnDumpSpi').textContent = `Download ${mb}MB SPI`;
-      log(`SPI Probe OK: JEDEC=${j.jedec}, Size=${j.size_bytes} B, PLL48=${!!j.pll_48m}, ${spiMode}`);
+      log(`SPI Probe OK: JEDEC=${j.jedec}, Size=${j.size_bytes} B, ${modeDesc}`);
     } else {
       log(`SPI Probe Failed: JEDEC=${j.jedec || 'NONE'}`);
     }
@@ -2381,10 +3009,12 @@ if (target == BRIDGE_MODE_SWD && bridge_mode != BRIDGE_MODE_SWD) {
       if (!uart_mode_active) {
         ok = remote_debugger_active ? (cached_dpidr != 0) : swd_connect_and_init_dap();
       }
-      char json[288];
+      char json[416];
       snprintf(json, sizeof(json),
                "{\"connected\":%s,\"dpidr\":\"0x%08lX\",\"fast_mode\":%s,\"uart_mode\":%s,\"uart_baud\":%lu,"
-               "\"swd_speed\":%u,\"swd_speed_label\":\"%s\",\"swd_active_label\":\"%s\",\"dedic_gpio\":%s}",
+               "\"swd_speed\":%u,\"swd_speed_label\":\"%s\",\"swd_active_label\":\"%s\",\"swclk_khz\":%lu,"
+               "\"dedic_gpio\":%s,\"swd_use_dedic_gpio\":%s,\"swd_backend\":\"%s\","
+               "\"spi_use_fast_loader\":%s,\"spi_loader\":\"%s\"}",
                ok ? "true" : "false",
                (unsigned long)cached_dpidr,
                fast_mode ? "true" : "false",
@@ -2393,7 +3023,12 @@ if (target == BRIDGE_MODE_SWD && bridge_mode != BRIDGE_MODE_SWD) {
                (unsigned)swd_target_speed,
                swd_speed_name((SwdSpeedPreset)swd_target_speed),
                swd_speed_name((SwdSpeedPreset)swd_active_speed),
-               swd_dedic_active ? "true" : "false");
+               (unsigned long)swd_active_khz(),
+               swd_dedic_active ? "true" : "false",
+               swd_use_dedic_gpio ? "true" : "false",
+               swd_backend_name(),
+               spi_use_fast_loader ? "true" : "false",
+               spi_loader_name());
       send_http_text(client_fd, 200, "OK", "application/json", json);
 
     } else if (strncmp(req_buf, "POST /api/uart_send", 19) == 0) {
@@ -2475,20 +3110,104 @@ if (target == BRIDGE_MODE_SWD && bridge_mode != BRIDGE_MODE_SWD) {
       if (!uart_mode_active && !remote_debugger_active) {
         swd_connect_and_init_dap();
       }
-      char jbuf[192];
+      char jbuf[240];
       snprintf(jbuf, sizeof(jbuf),
-               "{\"ok\":true,\"preset\":%u,\"label\":\"%s\",\"active\":\"%s\",\"dedic_gpio\":%s}",
+               "{\"ok\":true,\"preset\":%u,\"label\":\"%s\",\"active\":\"%s\",\"swclk_khz\":%lu,"
+               "\"dedic_gpio\":%s,\"swd_backend\":\"%s\"}",
                (unsigned)swd_target_speed,
                swd_speed_name((SwdSpeedPreset)swd_target_speed),
                swd_speed_name((SwdSpeedPreset)swd_active_speed),
-               swd_dedic_active ? "true" : "false");
+               (unsigned long)swd_active_khz(),
+               swd_dedic_active ? "true" : "false",
+               swd_backend_name());
+      send_http_text(client_fd, 200, "OK", "application/json", jbuf);
+
+    } else if (strncmp(req_buf, "POST /api/swd_backend", 21) == 0) {
+      bool want_dedic = false;
+      char *pm = strstr(req_buf, "mode=");
+      if (pm && pm < req_buf + header_end) {
+        want_dedic = (strncmp(pm + 5, "dedic", 5) == 0 || pm[5] == '1');
+      }
+      esp_err_t err = ESP_OK;
+      bool ok = swd_set_backend(want_dedic, &err);
+      char jbuf[224];
+      snprintf(jbuf, sizeof(jbuf),
+               "{\"ok\":%s,\"swd_backend\":\"%s\",\"swd_use_dedic_gpio\":%s,\"dedic_gpio\":%s,\"err\":\"%s\"}",
+               ok ? "true" : "false",
+               swd_backend_name(),
+               swd_use_dedic_gpio ? "true" : "false",
+               swd_dedic_active ? "true" : "false",
+               esp_err_to_name(err));
+      send_http_text(client_fd, ok ? 200 : 500, ok ? "OK" : "ERR", "application/json", jbuf);
+
+    } else if (strncmp(req_buf, "POST /api/spi_loader", 20) == 0) {
+      bool want_fast = false;
+      char *pm = strstr(req_buf, "mode=");
+      if (pm && pm < req_buf + header_end) {
+        want_fast = (strncmp(pm + 5, "fast", 4) == 0 || pm[5] == '1');
+      }
+      spi_set_fast_loader(want_fast);
+      char jbuf[160];
+      snprintf(jbuf, sizeof(jbuf),
+               "{\"ok\":true,\"spi_loader\":\"%s\",\"spi_use_fast_loader\":%s}",
+               spi_loader_name(), spi_use_fast_loader ? "true" : "false");
+      send_http_text(client_fd, 200, "OK", "application/json", jbuf);
+
+    } else if (strncmp(req_buf, "POST /api/swd_config", 20) == 0) {
+      bool ok = true;
+      esp_err_t err = ESP_OK;
+      char *pb = strstr(req_buf, "backend=");
+      if (pb && pb < req_buf + header_end) {
+        bool want_dedic = (strncmp(pb + 8, "dedic", 5) == 0 || pb[8] == '1');
+        ok = swd_set_backend(want_dedic, &err);
+      }
+      char *pl = strstr(req_buf, "loader=");
+      if (pl && pl < req_buf + header_end) {
+        bool want_fast = (strncmp(pl + 7, "fast", 4) == 0 || pl[7] == '1');
+        spi_set_fast_loader(want_fast);
+      }
+      char jbuf[256];
+      snprintf(jbuf, sizeof(jbuf),
+               "{\"ok\":%s,\"swd_backend\":\"%s\",\"spi_loader\":\"%s\",\"dedic_gpio\":%s,\"err\":\"%s\"}",
+               ok ? "true" : "false", swd_backend_name(), spi_loader_name(),
+               swd_dedic_active ? "true" : "false", esp_err_to_name(err));
+      send_http_text(client_fd, ok ? 200 : 500, ok ? "OK" : "ERR", "application/json", jbuf);
+
+    } else if (strncmp(req_buf, "POST /api/swd_probe", 19) == 0 || strncmp(req_buf, "GET /api/swd_diag", 17) == 0) {
+      SwdDiagStats st = swd_run_probe();
+      char jbuf[448];
+      snprintf(jbuf, sizeof(jbuf),
+               "{\"connected\":%s,\"swd_backend\":\"%s\",\"spi_loader\":\"%s\",\"dedic_gpio\":%s,"
+               "\"swclk_khz\":%lu,\"dpidr\":\"0x%08lX\",\"chip_id\":\"0x%08lX\",\"chip_id_ok\":%s,"
+               "\"ack_ok\":%lu,\"ack_wait\":%lu,\"ack_fault\":%lu,\"ack_no_ack_high\":%lu,"
+               "\"ack_no_ack_low\":%lu,\"ack_other\":%lu,\"parity_err\":%lu,"
+               "\"dio_idle_before\":%u,\"dio_idle_after\":%u,\"dedic_err\":\"%s\"}",
+               st.connected ? "true" : "false",
+               swd_backend_name(), spi_loader_name(),
+               swd_dedic_active ? "true" : "false",
+               (unsigned long)st.swclk_khz,
+               (unsigned long)st.dpidr,
+               (unsigned long)st.chip_id,
+               st.chip_id_ok ? "true" : "false",
+               (unsigned long)st.ack_ok,
+               (unsigned long)st.ack_wait,
+               (unsigned long)st.ack_fault,
+               (unsigned long)st.ack_no_ack_high,
+               (unsigned long)st.ack_no_ack_low,
+               (unsigned long)st.ack_other,
+               (unsigned long)st.parity_err,
+               (unsigned)st.dio_idle_before,
+               (unsigned)st.dio_idle_after,
+               esp_err_to_name(st.last_dedic_err));
       send_http_text(client_fd, 200, "OK", "application/json", jbuf);
 
     } else if (strncmp(req_buf, "POST /api/fast_mode", 19) == 0) {
       SwdSpeedPreset next = (swd_target_speed == SWD_SPEED_500K) ? SWD_SPEED_4M : SWD_SPEED_500K;
       swd_set_speed_preset(next);
       send_http_text(client_fd, 200, "OK", "text/plain",
-                     (next == SWD_SPEED_4M) ? "FAST (4 MHz Dedicated GPIO)" : "SLOW (500 kHz Safe)");
+                     (next == SWD_SPEED_4M)
+                         ? (swd_use_dedic_gpio ? "FAST (4 MHz Dedicated GPIO)" : "FAST (~1.7MHz, 0us Legacy)")
+                         : "SLOW (~500kHz, 1us Safe)");
 
     } else if (strncmp(req_buf, "GET /api/diag", 13) == 0) {
       SwdLock lock;
@@ -2521,14 +3240,16 @@ if (target == BRIDGE_MODE_SWD && bridge_mode != BRIDGE_MODE_SWD) {
       uint32_t jedec = 0, sz = 0;
       bool ok = spi_loader_boot(&jedec, &sz);
       if (!ok) remote_debugger_active = false;
-      char json[240];
+      char json[260];
       snprintf(json, sizeof(json),
                "{\"ok\":%s,\"jedec\":\"0x%06lX\",\"size_bytes\":%lu,\"swapped\":%s,"
-               "\"pll_48m\":%s,\"hw_spi2\":%s,\"spi_mhz\":%u,\"loader_v2\":true}",
+               "\"pll_48m\":%s,\"hw_spi2\":%s,\"spi_mhz\":%u,\"loader_v2\":%s,\"spi_loader\":\"%s\"}",
                ok ? "true" : "false", (unsigned long)jedec,
                (unsigned long)sz, spi_pins_swapped ? "true" : "false",
                spi_pll_48m ? "true" : "false", spi_hw_spi2 ? "true" : "false",
-               (unsigned)spi_clock_mhz);
+               (unsigned)spi_clock_mhz,
+               spi_loader_active_is_fast ? "true" : "false",
+               spi_loader_name());
       send_http_text(client_fd, 200, "OK", "application/json", json);
 
     } else if (strncmp(req_buf, "POST /api/spi_erase_64k", 23) == 0) {
@@ -2539,13 +3260,15 @@ if (target == BRIDGE_MODE_SWD && bridge_mode != BRIDGE_MODE_SWD) {
       char *pp = strstr(req_buf, "preserve_settings=");
       if (pp && pp < req_buf + header_end) preserve = (strtoul(pp + 18, nullptr, 10) != 0);
 
-      if ((blk_addr & 0xFFFFUL) != 0UL || blk_addr >= SPI_FLASH_TOTAL_SIZE) {
+      if (!spi_use_fast_loader) {
+        send_http_text(client_fd, 409, "Conflict", "text/plain", "ERR_LEGACY_LOADER_NO_64K");
+      } else if ((blk_addr & 0xFFFFUL) != 0UL || blk_addr >= SPI_FLASH_TOTAL_SIZE) {
         send_http_text(client_fd, 400, "Bad Request", "text/plain", "ERR_BAD_64K_ADDR");
       } else if (preserve && blk_addr == SPI_PRESERVED_BLOCK_ADDR) {
         send_http_text(client_fd, 403, "Forbidden", "text/plain", "ERR_PRESERVED_BLOCK");
       } else {
         remote_debugger_active = true;
-        if (!spi_loader_running && !spi_loader_boot()) {
+        if ((!spi_loader_running || !spi_loader_active_is_fast) && !spi_loader_boot()) {
           send_http_text(client_fd, 503, "Unavailable", "text/plain", "ERR_LOADER_BOOT");
         } else if (!spi_flash_erase_64k(blk_addr, preserve)) {
           send_http_text(client_fd, 500, "ERR", "text/plain", "ERR_SPI_ERASE_64K");

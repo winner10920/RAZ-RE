@@ -213,7 +213,35 @@ class TestSwdAndSpiLoader(unittest.TestCase):
         self.assertIn("components/n32_sram_loader_bin.h", yaml_txt)
         self.assertIn("SWD Clock Speed", yaml_txt)
 
-        # Dedicated GPIO APIs & fallback guard
+        # Verify both default-to-legacy flags and exact 156-byte legacy loader
+        self.assertRegex(bridge, r"swd_use_dedic_gpio\s*=\s*false\s*;")
+        self.assertRegex(bridge, r"spi_use_fast_loader\s*=\s*false\s*;")
+
+        leg_m = re.search(
+            r"static\s+const\s+uint16_t\s+SPI_SRAM_LOADER_LEGACY\[78\]\s*=\s*\{(.*?)\};",
+            bridge,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(leg_m, "Missing restored 156-byte SPI_SRAM_LOADER_LEGACY[78] array")
+        leg_body = re.sub(r"//.*", "", leg_m.group(1))
+        leg_words = [int(h, 16) for h in re.findall(r"0x([0-9A-Fa-f]{4})", leg_body)]
+        self.assertEqual(len(leg_words), 78)
+        # Verify key header/literal-pool words of the proven 156-byte Thumb-1 stub
+        self.assertEqual(leg_words[0], 0x4C23)
+        self.assertEqual(leg_words[-6:], [0x0400, 0x2000, 0x3000, 0x4000, 0xAAAA, 0x0000])
+
+        # Verify swd_pins_init() skips dedic_gpio allocation when !swd_use_dedic_gpio
+        m_init = re.search(r"inline void swd_pins_init\(\)\s*\{(.*?)\n\}\n", bridge, re.DOTALL)
+        self.assertIsNotNone(m_init)
+        self.assertIn("if (!swd_use_dedic_gpio)", m_init.group(1))
+        self.assertIn("swd_pins_init_legacy();", m_init.group(1))
+
+        # Verify YAML exposes both HA switches defaulting OFF
+        self.assertIn("SWD Dedicated GPIO Mode", yaml_txt)
+        self.assertIn("SPI Fast Ping-Pong Loader", yaml_txt)
+        self.assertIn("restore_mode: ALWAYS_OFF", yaml_txt)
+
+        # Dedicated GPIO APIs, fallback guard & SWD probe endpoints
         for tok in [
             "SOC_DEDICATED_GPIO_SUPPORTED",
             '#include "driver/dedic_gpio.h"',
@@ -227,10 +255,20 @@ class TestSwdAndSpiLoader(unittest.TestCase):
             "SWD_SPEED_4M",
             "SWD_SPEED_8M",
             "swd_try_stepup_speed",
+            "swd_set_backend",
+            "spi_set_fast_loader",
+            "swd_run_probe",
+            "spi_legacy_loader_boot",
+            "spi_v2_loader_boot",
             "spi_can_use_64k_erase",
             "spi_flash_erase_64k",
             "spi_flash_program_pingpong",
             "/api/swd_speed",
+            "/api/swd_backend",
+            "/api/spi_loader",
+            "/api/swd_config",
+            "/api/swd_probe",
+            "/api/swd_diag",
             "/api/spi_erase_64k",
         ]:
             self.assertIn(tok, bridge, f"n32_swd_bridge.h missing {tok}")

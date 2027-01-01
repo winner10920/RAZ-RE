@@ -179,7 +179,7 @@ select:
     icon: "mdi:speedometer"
     optimistic: false
     restore_value: false
-    initial_option: "4 MHz"
+    initial_option: "500 kHz"
     options:
       - "500 kHz"
       - "2 MHz"
@@ -299,11 +299,39 @@ switch:
     turn_on_action:
       - lambda: |-
           n32_swd::swd_set_speed_preset(n32_swd::SWD_SPEED_4M);
-          ESP_LOGI("swd", "SWD Fast Mode ENABLED (4 MHz Dedicated GPIO)");
+          ESP_LOGI("swd", "SWD Fast Mode ENABLED");
     turn_off_action:
       - lambda: |-
           n32_swd::swd_set_speed_preset(n32_swd::SWD_SPEED_500K);
           ESP_LOGI("swd", "SWD Slow Mode ENABLED (500 kHz safe)");
+
+  - platform: template
+    name: "SWD Dedicated GPIO Mode"
+    id: swd_dedic_gpio_mode
+    icon: "mdi:chip"
+    restore_mode: ALWAYS_OFF
+    lambda: |-
+      return n32_swd::swd_use_dedic_gpio;
+    turn_on_action:
+      - lambda: |-
+          n32_swd::swd_set_backend(true);
+    turn_off_action:
+      - lambda: |-
+          n32_swd::swd_set_backend(false);
+
+  - platform: template
+    name: "SPI Fast Ping-Pong Loader"
+    id: spi_fast_loader_mode
+    icon: "mdi:flash"
+    restore_mode: ALWAYS_OFF
+    lambda: |-
+      return n32_swd::spi_use_fast_loader;
+    turn_on_action:
+      - lambda: |-
+          n32_swd::spi_set_fast_loader(true);
+    turn_off_action:
+      - lambda: |-
+          n32_swd::spi_set_fast_loader(false);
 
 # Periodic SWD connectivity & DPIDR probe (skipped while OpenOCD or UART mode is active)
 interval:
@@ -334,6 +362,14 @@ interval:
           if (n32_swd::swd_speed_sync_needed) {
             n32_swd::swd_speed_sync_needed = false;
             id(swd_speed_select).publish_state(n32_swd::swd_speed_name());
+          }
+          if (n32_swd::swd_backend_sync_needed) {
+            n32_swd::swd_backend_sync_needed = false;
+            id(swd_dedic_gpio_mode).publish_state(n32_swd::swd_use_dedic_gpio);
+          }
+          if (n32_swd::spi_loader_sync_needed) {
+            n32_swd::spi_loader_sync_needed = false;
+            id(spi_fast_loader_mode).publish_state(n32_swd::spi_use_fast_loader);
           }
           n32_swd::bridge_poll_serial_rx();
           std::string rx_line;
