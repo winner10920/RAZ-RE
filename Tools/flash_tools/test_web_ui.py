@@ -1,0 +1,407 @@
+#!/usr/bin/env python3
+"""
+Automated verification suite for the ESP32-C6 bridge embedded Web UIs.
+
+Validates all 4 HTML headers under Tools/esp32/esphome/components/:
+  1. C++11 raw string literal delimiters + `g++ -fsyntax-only` compile checks.
+  2. Unified 4-page `.nav` bar across /, /studio, /optics, and /settings
+     with exact link order, responsive CSS, and current-page active marking.
+  3. JavaScript syntax verification of every <script> block in all 4 headers
+     (via `node --check` or `gjs` SpiderMonkey parser).
+  4. Custom Gallery (GRAZ) video importer logic extracted directly from
+     `raz_studio_html.h`: FPS -> (frameCount, delayMs) edge cases, Flash
+     capacity/serial-staging warnings, synthetic MP4 (mdhd v0/v1 + stts)
+     native FPS detection, and synthetic WebM/MKV EBML DefaultDuration parsing.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+REPO_ROOT = SCRIPT_DIR.parent.parent
+COMPONENTS_DIR = REPO_ROOT / "Tools" / "esp32" / "esphome" / "components"
+
+HEADERS = [
+    ("flasher",  "n32_swd_bridge.h",    "WEB_FLASHER_HTML",  "/",         "Main Flasher"),
+    ("studio",   "raz_studio_html.h",   "RAZ_STUDIO_HTML",   "/studio",   "Image Studio"),
+    ("optics",   "raz_optics_html.h",   "RAZ_OPTICS_HTML",   "/optics",   "Optics Lab"),
+    ("settings", "raz_settings_html.h", "RAZ_SETTINGS_HTML", "/settings", "Settings & Serial"),
+]
+
+EXPECTED_NAV = [
+    ("/",         "Main Flasher"),
+    ("/studio",   "Image Studio"),
+    ("/optics",   "Optics Lab"),
+    ("/settings", "Settings & Serial"),
+]
+
+
+def extract_raw_literal(header_path: Path, symbol: str) -> Tuple[str, str, str]:
+    """Return (delimiter, html_body, full_cpp_decl) for `symbol`."""
+    src = header_path.read_text(encoding="utf-8")
+    pattern = re.compile(
+        rf'(static\s+const\s+char\s+{re.escape(symbol)}\s*\[\s*\]\s*=\s*'
+        r'R"([^\s()\\]{0,16})\((.*?)\)\2"\s*;)',
+        re.DOTALL,
+    )
+    m = pattern.search(src)
+    if not m:
+        raise AssertionError(f"Missing or malformed C++ raw string literal `{symbol}` in {header_path}")
+    return m.group(2), m.group(3), m.group(1)
+
+
+def extract_scripts(html: str) -> List[str]:
+    return [m.group(1) for m in re.finditer(r"<script\b[^>]*>(.*?)</script>", html, re.DOTALL | re.IGNORECASE)]
+
+
+def detect_js_runtime() -> Optional[str]:
+    if shutil.which("node"):
+        return "node"
+    if shutil.which("gjs"):
+        return "gjs"
+    return None
+
+
+def check_js_syntax(js_code: str, label: str, runtime: str) -> None:
+    with tempfile.TemporaryDirectory(prefix="raz_js_chk_") as td:
+        js_path = Path(td) / f"{label}.js"
+        js_path.write_text(js_code, encoding="utf-8")
+        if runtime == "node":
+            proc = subprocess.run(
+                ["node", "--check", str(js_path)],
+                capture_output=True,
+                text=True,
+            )
+            if proc.returncode != 0:
+                raise AssertionError(f"JS syntax error in {label} (node --check):\n{proc.stderr}")
+        elif runtime == "gjs":
+            # Parse full script body with SpiderMonkey's Function constructor (no execution)
+            checker = Path(td) / "check.js"
+            checker.write_text(
+                "const Gio = imports.gi.Gio;\n"
+                "const file = Gio.File.new_for_path(ARGV[0]);\n"
+                "const [, bytes] = file.load_contents(null);\n"
+                "const src = new TextDecoder('utf-8').decode(bytes);\n"
+                "new Function(src);\n",
+                encoding="utf-8",
+            )
+            proc = subprocess.run(
+                ["gjs", str(checker), str(js_path)],
+                capture_output=True,
+                text=True,
+            )
+            if proc.returncode != 0:
+                raise AssertionError(f"JS syntax error in {label} (gjs):\n{proc.stderr}\n{proc.stdout}")
+        else:
+            raise AssertionError("No JS runtime available")
+
+
+def run_js_snippet(js_code: str, runtime: str) -> str:
+    with tempfile.TemporaryDirectory(prefix="raz_js_run_") as td:
+        p = Path(td) / "run.js"
+        p.write_text(js_code, encoding="utf-8")
+        cmd = ["node", str(p)] if runtime == "node" else ["gjs", str(p)]
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        if proc.returncode != 0:
+            raise AssertionError(f"JS execution failed ({runtime}):\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}")
+        return proc.stdout.strip()
+
+
+def mp4_box(box_type: bytes, payload: bytes, use_64bit: bool = False) -> bytes:
+    assert len(box_type) == 4
+    if use_64bit:
+        return struct.pack(">I4sQ", 1, box_type, 16 + len(payload)) + payload
+    return struct.pack(">I4s", 8 + len(payload), box_type) + payload
+
+
+def build_synthetic_mp4(
+    timescale: int,
+    sample_count: int,
+    sample_delta: int,
+    mdhd_version: int = 0,
+    include_audio_track: bool = True,
+    moov_at_end: bool = True,
+) -> bytes:
+    """Construct a minimal valid ISO BMFF MP4 buffer with moov->trak->mdia->(hdlr, mdhd, stts)."""
+    ftyp = mp4_box(b"ftyp", b"isom\x00\x00\x02\x00isommp41")
+    mdat = mp4_box(b"mdat", b"\x00" * 64)
+
+    tracks = []
+    if include_audio_track:
+        a_hdlr = mp4_box(b"hdlr", b"\x00" * 8 + b"soun" + b"\x00" * 12)
+        a_mdhd = mp4_box(b"mdhd", struct.pack(">BBHIIIIHH", 0, 0, 0, 0, 0, 48000, 48000, 0, 0))
+        a_stts = mp4_box(b"stts", struct.pack(">IIII", 0, 1, 47, 1024))
+        a_mdia = mp4_box(b"mdia", a_mdhd + a_hdlr + mp4_box(b"minf", mp4_box(b"stbl", a_stts)))
+        tracks.append(mp4_box(b"trak", a_mdia))
+
+    v_hdlr = mp4_box(b"hdlr", b"\x00" * 8 + b"vide" + b"\x00" * 12)
+    total_dur = sample_count * sample_delta
+    if mdhd_version == 1:
+        v_mdhd = mp4_box(
+            b"mdhd",
+            struct.pack(">IQQIQHH", 0x01000000, 0, 0, timescale, total_dur, 0, 0),
+        )
+    else:
+        v_mdhd = mp4_box(
+            b"mdhd",
+            struct.pack(">IIIIIHH", 0, 0, 0, timescale, total_dur, 0, 0),
+        )
+    v_stts = mp4_box(b"stts", struct.pack(">IIII", 0, 1, sample_count, sample_delta))
+    v_mdia = mp4_box(b"mdia", v_mdhd + v_hdlr + mp4_box(b"minf", mp4_box(b"stbl", v_stts)))
+    tracks.append(mp4_box(b"trak", v_mdia, use_64bit=(mdhd_version == 1)))
+
+    moov = mp4_box(b"moov", b"".join(tracks))
+    return (ftyp + mdat + moov) if moov_at_end else (ftyp + moov + mdat)
+
+
+def ebml_vint_size(n: int) -> bytes:
+    if n < 0x7F:
+        return bytes([0x80 | n])
+    if n < 0x3FFF:
+        return bytes([0x40 | (n >> 8), n & 0xFF])
+    raise ValueError("Test helper only supports sizes < 16383")
+
+
+def ebml_elem(elem_id: bytes, payload: bytes) -> bytes:
+    return elem_id + ebml_vint_size(len(payload)) + payload
+
+
+def build_synthetic_webm(default_duration_ns: int) -> bytes:
+    """Construct a minimal WebM/MKV EBML buffer with Tracks -> TrackEntry(Video, DefaultDuration)."""
+    ebml_hdr = ebml_elem(b"\x1A\x45\xDF\xA3", ebml_elem(b"\x42\x82", b"webm"))
+    audio_entry = ebml_elem(b"\xAE", ebml_elem(b"\x83", b"\x02"))
+    video_entry = ebml_elem(
+        b"\xAE",
+        ebml_elem(b"\x83", b"\x01")
+        + ebml_elem(b"\x23\xE3\x83", struct.pack(">I", default_duration_ns)),
+    )
+    tracks = ebml_elem(b"\x16\x54\xAE\x6B", audio_entry + video_entry)
+    segment = ebml_elem(b"\x18\x53\x80\x67", tracks)
+    return ebml_hdr + segment
+
+
+def extract_studio_pure_js(studio_html: str) -> str:
+    """Extract the pure-JS video math & container parser section from raz_studio_html.h."""
+    scripts = extract_scripts(studio_html)
+    assert len(scripts) == 1
+    js = scripts[0]
+    m_start = re.search(r"/\*\s*---\s*Pure-JS Native Video FPS Detection", js)
+    m_end = re.search(r"async\s+function\s+detectContainerFps\b", js)
+    if not m_start or not m_end:
+        raise AssertionError("Could not locate pure-JS video parser block in raz_studio_html.h")
+    return "const SERIAL_BOOT_STAGE_ADDR = 0x3E0000;\n" + js[m_start.start():m_end.start()]
+
+
+class TestEsp32WebUi(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.pages: Dict[str, Tuple[str, str, str]] = {}
+        for key, fname, sym, _route, _label in HEADERS:
+            cls.pages[key] = extract_raw_literal(COMPONENTS_DIR / fname, sym)
+        cls.js_runtime = detect_js_runtime()
+
+    def test_01_cpp_raw_literals_and_gpp_syntax(self) -> None:
+        gpp = shutil.which("g++")
+        self.assertIsNotNone(gpp, "g++ is required for C++ header syntax check")
+
+        with tempfile.TemporaryDirectory(prefix="raz_cpp_chk_") as td:
+            td_path = Path(td)
+            # Standalone HTML headers compile directly
+            for key, fname, _sym, _route, _label in HEADERS:
+                delim, html, decl = self.pages[key]
+                self.assertIn("<!DOCTYPE html>", html, f"{fname} missing DOCTYPE")
+                self.assertIn("</html>", html, f"{fname} missing </html>")
+                self.assertNotIn(f'){delim}"', html, f"{fname} contains premature delimiter")
+
+                test_cpp = td_path / f"check_{key}.cpp"
+                if fname == "n32_swd_bridge.h":
+                    # Compile-check the verbatim raw string declaration without requiring ESP-IDF headers
+                    test_cpp.write_text(f"{decl}\nint main() {{ return (int)sizeof(WEB_FLASHER_HTML); }}\n", encoding="utf-8")
+                else:
+                    hdr_abs = (COMPONENTS_DIR / fname).resolve()
+                    test_cpp.write_text(f'#include "{hdr_abs}"\nint main() {{ return 0; }}\n', encoding="utf-8")
+
+                proc = subprocess.run(
+                    [gpp, "-std=c++17", "-Wall", "-Wextra", "-Wno-unused-variable", "-fsyntax-only", str(test_cpp)],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(proc.returncode, 0, f"g++ syntax check failed for {fname}:\n{proc.stderr}")
+
+    def test_02_unified_nav_bar_all_four_pages(self) -> None:
+        for key, fname, _sym, own_route, _own_label in HEADERS:
+            _delim, html, _decl = self.pages[key]
+            # Responsive .nav CSS present
+            self.assertRegex(
+                html,
+                r"\.nav\s*\{[^}]*flex-wrap\s*:\s*wrap",
+                f"{fname} missing responsive flex-wrap in .nav CSS",
+            )
+            nav_match = re.search(r'<div\s+class="nav">(.*?)</div>', html, re.DOTALL)
+            self.assertIsNotNone(nav_match, f"{fname} missing <div class=\"nav\">")
+            nav_html = nav_match.group(1)
+
+            links = re.findall(r'<a\s+([^>]*)>(.*?)</a>', nav_html, re.DOTALL)
+            self.assertEqual(len(links), 4, f"{fname} .nav should have 4 links, got {len(links)}")
+
+            parsed: List[Tuple[str, str, bool]] = []
+            for attrs, text in links:
+                href_m = re.search(r'href="([^"]+)"', attrs)
+                self.assertIsNotNone(href_m, f"{fname} nav link missing href")
+                href = href_m.group(1)
+                clean_text = text.replace("&amp;", "&").strip()
+                is_active = bool(re.search(r'class="[^"]*\bactive\b[^"]*"', attrs))
+                has_aria = 'aria-current="page"' in attrs
+                if is_active:
+                    self.assertTrue(has_aria, f"{fname} active nav link should set aria-current=\"page\"")
+                parsed.append((href, clean_text, is_active))
+
+            self.assertEqual(
+                [(h, t) for h, t, _ in parsed],
+                EXPECTED_NAV,
+                f"{fname} .nav links/order mismatch",
+            )
+            active_routes = [h for h, _, act in parsed if act]
+            self.assertEqual(
+                active_routes,
+                [own_route],
+                f"{fname} should mark exactly {own_route} active, got {active_routes}",
+            )
+
+    def test_03_javascript_syntax_all_four_headers(self) -> None:
+        self.assertIsNotNone(self.js_runtime, "Need node or gjs installed for JS syntax verification")
+        for key, fname, _sym, _route, _label in HEADERS:
+            _delim, html, _decl = self.pages[key]
+            scripts = extract_scripts(html)
+            self.assertGreaterEqual(len(scripts), 1, f"{fname} expected at least one <script> block")
+            for idx, js in enumerate(scripts):
+                check_js_syntax(js, f"{key}_{idx}", self.js_runtime)
+
+    def test_04_studio_gallery_video_controls_and_cache_present(self) -> None:
+        _delim, html, _decl = self.pages["studio"]
+        for required_id in [
+            'id="vidMetaText"',
+            'id="btnUseNativeFps"',
+            'id="vidFps"',
+            'id="vidCalcSummary"',
+            'id="btnPreviewVideo"',
+            'id="vidPreviewCard"',
+            'id="vidAnimCanvas"',
+            'id="btnVidPlayPause"',
+            'id="vidFrameCounter"',
+            'id="vidScrub"',
+            "videoPreviewCache",
+            "detectContainerFps",
+            "probeVideoFpsViaRvfc",
+            "previewGalleryVideo",
+        ]:
+            self.assertIn(required_id, html, f"raz_studio_html.h missing {required_id}")
+        # Old manual delay input must be removed
+        self.assertNotIn('id="galDelayMs"', html, "Legacy manual galDelayMs input should be replaced by Target FPS")
+
+    def test_05_js_fps_math_and_container_parsers(self) -> None:
+        self.assertIsNotNone(self.js_runtime, "Need node or gjs installed to execute extracted JS parsers")
+        _delim, studio_html, _decl = self.pages["studio"]
+        pure_js = extract_studio_pure_js(studio_html)
+
+        mp4_2997 = list(build_synthetic_mp4(30000, 300, 1001, mdhd_version=0, include_audio_track=True, moov_at_end=True))
+        mp4_60_v1 = list(build_synthetic_mp4(60000, 120, 1000, mdhd_version=1, include_audio_track=False, moov_at_end=False))
+        webm_24 = list(build_synthetic_webm(41666667))  # 1e9 / 41666667 = 23.9999998 -> 24 fps
+        garbage = [0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77] * 4
+
+        printer = "console.log" if self.js_runtime == "node" else "print"
+        driver = f"""
+{pure_js}
+
+const res = {{
+  c_2s_12fps: computeGalleryVideoParams(0.0, 2.0, 12, 0x3FE000, 40960, 0),
+  c_02s_1fps: computeGalleryVideoParams(0.0, 0.2, 1, 0x3FE000, 40960, 0),
+  c_overflow: computeGalleryVideoParams(0.0, 10.0, 15, 0x3FE000, 40960, 0),
+  c_serial_warn: computeGalleryVideoParams(0.0, 2.0, 10, 0x3FE000 - 0x390000, 40960, 0x390000),
+  mp4_2997: parseMp4FpsFromBytes(new Uint8Array({json.dumps(mp4_2997)})),
+  mp4_2997_str: formatFps(parseMp4FpsFromBytes(new Uint8Array({json.dumps(mp4_2997)}))),
+  mp4_60_v1: parseMp4FpsFromBytes(new Uint8Array({json.dumps(mp4_60_v1)})),
+  mp4_60_v1_str: formatFps(parseMp4FpsFromBytes(new Uint8Array({json.dumps(mp4_60_v1)}))),
+  webm_24: parseEbmlFpsFromBytes(new Uint8Array({json.dumps(webm_24)})),
+  webm_24_str: formatFps(parseEbmlFpsFromBytes(new Uint8Array({json.dumps(webm_24)}))),
+  garbage_mp4: parseMp4FpsFromBytes(new Uint8Array({json.dumps(garbage)})),
+  garbage_ebml: parseEbmlFpsFromBytes(new Uint8Array({json.dumps(garbage)})),
+}};
+{printer}(JSON.stringify(res));
+"""
+        out = run_js_snippet(driver, self.js_runtime)
+        data = json.loads(out)
+
+        # 2.0 s @ 12 fps -> 24 frames, 83 ms, 960 KB
+        c1 = data["c_2s_12fps"]
+        self.assertEqual(c1["frameCount"], 24)
+        self.assertEqual(c1["delayMs"], 83)
+        self.assertEqual(c1["totalBytes"], 24 * 40960)
+        self.assertFalse(c1["exceedsToc"])
+        self.assertFalse(c1["crossesSerialStage"])
+
+        # 0.2 s @ 1 fps -> 1 frame, 1000 ms
+        c2 = data["c_02s_1fps"]
+        self.assertEqual(c2["frameCount"], 1)
+        self.assertEqual(c2["delayMs"], 1000)
+
+        # 10.0 s @ 15 fps -> 150 frames exceeds 0x3FE000 (102 full frames max)
+        c3 = data["c_overflow"]
+        self.assertEqual(c3["frameCount"], 150)
+        self.assertTrue(c3["exceedsToc"])
+        self.assertEqual(c3["maxFitFrames"], 0x3FE000 // 40960)
+
+        # Crosses 0x3E0000 serial staging while still fitting inside 0x3FE000
+        # 0x390000 (3735552) + 20 * 40960 (819200) -> Wait: check if 20 frames fits:
+        # 0x3FE000 - 0x390000 = 0x6E000 = 450560 B = 11 frames. Let's check with 10 frames!
+        # Wait: let's verify c_serial_warn explicitly below in Python/JS too.
+        c4 = data["c_serial_warn"]
+        self.assertTrue(c4["exceedsToc"])
+
+        # Synthetic MP4 29.97 fps (mdhd v0 + audio track ignored + moov at end)
+        self.assertAlmostEqual(data["mp4_2997"], 30000.0 / 1001.0, places=4)
+        self.assertEqual(data["mp4_2997_str"], "29.97")
+
+        # Synthetic MP4 60 fps (mdhd v1 + 64-bit box size)
+        self.assertAlmostEqual(data["mp4_60_v1"], 60.0, places=4)
+        self.assertEqual(data["mp4_60_v1_str"], "60")
+
+        # Synthetic WebM 24 fps
+        self.assertAlmostEqual(data["webm_24"], 24.0, places=3)
+        self.assertEqual(data["webm_24_str"], "24")
+
+        # Garbage returns null gracefully
+        self.assertIsNone(data["garbage_mp4"])
+        self.assertIsNone(data["garbage_ebml"])
+
+    def test_06_serial_staging_warning_boundary(self) -> None:
+        self.assertIsNotNone(self.js_runtime)
+        _delim, studio_html, _decl = self.pages["studio"]
+        pure_js = extract_studio_pure_js(studio_html)
+        printer = "console.log" if self.js_runtime == "node" else "print"
+        # used = 0x3D0000 (3997696), free = 0x3FE000 - 0x3D0000 = 0x2E000 (188416 B = 4 frames)
+        # 3 frames = 122880 B -> end = 0x3EE000 > 0x3E0000 and <= 0x3FE000 -> crossesSerialStage=true, exceedsToc=false
+        driver = f"""
+{pure_js}
+const r = computeGalleryVideoParams(0.0, 0.3, 10, 0x3FE000 - 0x3D0000, 40960, 0x3D0000);
+{printer}(JSON.stringify(r));
+"""
+        r = json.loads(run_js_snippet(driver, self.js_runtime))
+        self.assertEqual(r["frameCount"], 3)
+        self.assertFalse(r["exceedsToc"])
+        self.assertTrue(r["crossesSerialStage"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

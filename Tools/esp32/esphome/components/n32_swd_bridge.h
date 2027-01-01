@@ -1405,6 +1405,10 @@ static const char WEB_FLASHER_HTML[] = R"rawliteral(<!DOCTYPE html>
   .wrap { max-width:540px; margin:0 auto; }
   h1 { font-size:1.2rem; margin:0 0 10px; display:flex; align-items:center; justify-content:space-between; }
   .badge { font-size:0.78rem; padding:4px 10px; border-radius:99px; background:#334155; }
+  .nav { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+  .nav a { flex:1 1 110px; text-align:center; text-decoration:none; padding:7px 6px; border-radius:7px; background:#1e293b; border:1px solid #334155; color:#94a3b8; font-size:0.77rem; font-weight:700; }
+  .nav a:hover { border-color:var(--accent); color:var(--txt); }
+  .nav a.active { background:var(--accent); color:#0f172a; border-color:var(--accent); pointer-events:none; cursor:default; }
   .card { background:var(--card); border-radius:10px; padding:14px; margin-bottom:14px; border:1px solid #334155; }
   .card h2 { font-size:0.98rem; margin:0 0 10px; color:var(--accent); }
   .card.spi h2 { color:var(--purp); }
@@ -1434,6 +1438,13 @@ static const char WEB_FLASHER_HTML[] = R"rawliteral(<!DOCTYPE html>
 <body>
 <div class="wrap">
   <h1>N32G031 SWD Flasher <span id="stBadge" class="badge">Checking...</span></h1>
+
+  <div class="nav">
+    <a href="/" class="active" aria-current="page">Main Flasher</a>
+    <a href="/studio">Image Studio</a>
+    <a href="/optics">Optics Lab</a>
+    <a href="/settings">Settings &amp; Serial</a>
+  </div>
 
   <div class="card uart">
     <h2>Serial / UART RPC (Shared SWD Lines)</h2>

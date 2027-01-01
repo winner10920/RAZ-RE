@@ -14,6 +14,10 @@ static const char RAZ_STUDIO_HTML[] = R"studio_eof(
   h1 { font-size:1.12rem; margin:0 0 10px; display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; }
   .badges { display:flex; gap:6px; }
   .badge { font-size:0.73rem; padding:4px 9px; border-radius:99px; background:#334155; font-weight:700; }
+  .nav { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
+  .nav a { flex:1 1 110px; text-align:center; text-decoration:none; padding:7px 6px; border-radius:7px; background:#1e293b; border:1px solid #334155; color:var(--mut); font-size:0.77rem; font-weight:700; }
+  .nav a:hover { border-color:var(--accent); color:var(--txt); }
+  .nav a.active { background:var(--accent); color:#0f172a; border-color:var(--accent); pointer-events:none; cursor:default; }
   .card { background:var(--card); border:1px solid #334155; border-radius:10px; padding:12px; margin-bottom:12px; }
   .card h2 { font-size:0.94rem; margin:0 0 8px; color:var(--accent); display:flex; justify-content:space-between; align-items:center; }
   .card.work h2 { color:var(--teal); }
@@ -56,6 +60,16 @@ static const char RAZ_STUDIO_HTML[] = R"studio_eof(
   .item-meta { color:var(--mut); font-size:0.73rem; font-family:monospace; }
   .item button { flex:0 0 auto; min-width:auto; padding:5px 8px; font-size:0.75rem; }
   .hint { font-size:0.76rem; color:var(--mut); margin-bottom:8px; line-height:1.35; }
+  .vid-meta { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; background:#0f172a; border:1px solid #334155; border-radius:7px; padding:7px 9px; margin-bottom:8px; font-size:0.75rem; color:var(--txt); font-family:monospace; }
+  .vid-meta button { flex:0 0 auto; min-width:auto; padding:4px 8px; font-size:0.72rem; }
+  .vid-calc { font-size:0.75rem; font-family:monospace; background:#0f172a; border:1px solid #334155; border-radius:7px; padding:7px 9px; margin:4px 0 8px; color:var(--teal); line-height:1.35; }
+  .vid-calc.warn { border-color:var(--warn); color:var(--warn); }
+  .vid-calc.err { border-color:var(--err); color:var(--err); }
+  .vid-preview-card { background:#020617; border:1px solid #334155; border-radius:8px; padding:10px; margin:8px 0 6px; display:flex; flex-direction:column; align-items:center; gap:6px; }
+  .vid-preview-hdr { width:100%; display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; font-size:0.74rem; font-weight:700; color:var(--teal); }
+  .vid-ctrl-row { width:100%; display:flex; align-items:center; gap:8px; }
+  .vid-ctrl-row button { flex:0 0 auto; min-width:74px; padding:6px 10px; font-size:0.76rem; }
+  .vid-counter { flex:1; text-align:right; font-family:monospace; font-size:0.75rem; color:var(--txt); }
   pre { background:#020617; padding:9px; border-radius:6px; font-size:0.74rem; max-height:170px; overflow:auto; margin:0; color:var(--mut); white-space:pre-wrap; word-break:break-word; }
   .hidden { display:none !important; }
 </style>
@@ -69,6 +83,13 @@ static const char RAZ_STUDIO_HTML[] = R"studio_eof(
       <span id="espBadge" class="badge">Offline</span>
     </span>
   </h1>
+
+  <div class="nav">
+    <a href="/">Main Flasher</a>
+    <a href="/studio" class="active" aria-current="page">Image Studio</a>
+    <a href="/optics">Optics Lab</a>
+    <a href="/settings">Settings &amp; Serial</a>
+  </div>
 
   <!-- ESP32-C6 Bridge Connection -->
   <div class="card">
@@ -205,23 +226,40 @@ static const char RAZ_STUDIO_HTML[] = R"studio_eof(
 
     <!-- Video / Animation Controls -->
     <div id="videoControls" class="hidden" style="border-top:1px solid #334155;padding-top:8px;margin-top:4px;">
+      <div id="vidMetaRow" class="vid-meta">
+        <span id="vidMetaText">No video loaded</span>
+        <button id="btnUseNativeFps" class="sec hidden" onclick="applyNativeFps()">Match Native</button>
+      </div>
       <div class="row3">
         <div>
           <label>Start (sec)</label>
-          <input type="number" id="vidStart" value="0" step="0.1" min="0" onchange="seekPreview()">
+          <input type="number" id="vidStart" value="0" step="0.1" min="0" oninput="onVideoParamChange(true)">
         </div>
         <div>
           <label>End (sec)</label>
-          <input type="number" id="vidEnd" value="2.0" step="0.1" min="0.1">
+          <input type="number" id="vidEnd" value="2.0" step="0.1" min="0.1" oninput="onVideoParamChange(false)">
         </div>
-        <div>
+        <div id="stockVidFramesWrap">
           <label>Frames</label>
-          <input type="number" id="vidFrames" value="42" min="1" max="100">
+          <input type="number" id="vidFrames" value="42" min="1" max="100" disabled>
+        </div>
+        <div id="galVidFpsWrap" class="hidden">
+          <label>Target FPS</label>
+          <input type="number" id="vidFps" value="12" step="0.5" min="0.5" max="30" oninput="onVideoParamChange(false)">
         </div>
       </div>
-      <div id="galleryDelayRow" class="hidden">
-        <label>Frame Delay (ms) — 50ms = 20 FPS, 33ms = 30 FPS</label>
-        <input type="number" id="galDelayMs" value="50" min="15" max="1000">
+      <div id="vidCalcSummary" class="vid-calc hidden">Calc: —</div>
+      <div id="vidPreviewCard" class="vid-preview-card hidden">
+        <div class="vid-preview-hdr">
+          <span>RGB565 Live Preview</span>
+          <span id="vidPreviewState" class="badge">Ready</span>
+        </div>
+        <canvas id="vidAnimCanvas" width="128" height="160" style="width:160px;height:200px;"></canvas>
+        <div class="vid-ctrl-row">
+          <button id="btnVidPlayPause" class="sec" onclick="toggleVideoPreviewPlay()">Pause</button>
+          <span id="vidFrameCounter" class="vid-counter">Frame 0 / 0 (0 ms)</span>
+        </div>
+        <input type="range" id="vidScrub" min="0" max="0" step="1" value="0" oninput="onVidScrub(this.value)" style="margin:2px 0 0;">
       </div>
     </div>
 
@@ -232,9 +270,10 @@ static const char RAZ_STUDIO_HTML[] = R"studio_eof(
       <button class="sec" onclick="exportCurrentSlotBin()">Export Slot .bin</button>
     </div>
 
-    <!-- Gallery Add Button -->
+    <!-- Gallery Add & Preview Buttons -->
     <div id="galleryAddActions" class="btn-row hidden">
-      <button class="purp" id="btnAddGallery" onclick="addToGallery()">+ Add to Gallery Playlist</button>
+      <button class="teal hidden" id="btnPreviewVideo" onclick="previewGalleryVideo()" disabled>Preview Video</button>
+      <button class="purp" id="btnAddGallery" onclick="addToGallery()">+ Add to Gallery</button>
     </div>
   </div>
 
@@ -259,11 +298,12 @@ static const char RAZ_STUDIO_HTML[] = R"studio_eof(
 <video id="srcVideo" muted playsinline class="hidden"></video>
 
 <script>
-const FLASH_SIZE       = 4 * 1024 * 1024;
-const SECTOR_SIZE      = 4096;
-const GALLERY_TOC_ADDR     = 0x3FE000;
-const SETTINGS_SECTOR_ADDR = 0x3FF000;
-const GALLERY_MAGIC    = 0x5A415247; // "GRAZ"
+const FLASH_SIZE             = 4 * 1024 * 1024;
+const SECTOR_SIZE            = 4096;
+const SERIAL_BOOT_STAGE_ADDR = 0x3E0000;
+const GALLERY_TOC_ADDR       = 0x3FE000;
+const SETTINGS_SECTOR_ADDR   = 0x3FF000;
+const GALLERY_MAGIC          = 0x5A415247; // "GRAZ"
 
 function mkRange(idPre, namePre, startAddr, count, step, w, h, group, frames = 1) {
   const arr = [];
@@ -344,6 +384,15 @@ let slotFilter    = 'all';
 let mediaType     = null; // 'image' | 'video'
 let srcImg        = null;
 let mediaName     = 'asset';
+let mediaFileName = '';
+let mediaFileKey  = '';
+let currentMediaUrl = null;
+let videoNativeFps  = null;
+let videoDetectSeq  = 0;
+let videoPreviewCache = null; // { bytes, frameCount, delayMs, w, h, paramKey, mediaName }
+let vidPreviewTimer   = null;
+let vidPreviewPlaying = false;
+let vidPreviewIdx     = 0;
 let galleryItems  = [];
 
 let workingFlash  = null;     // Uint8Array(4 MB)
@@ -353,6 +402,8 @@ let editedSlotIds = new Set();
 
 const canvas = document.getElementById('previewCanvas');
 const ctx    = canvas.getContext('2d', { willReadFrequently: true });
+const vidAnimCanvas = document.getElementById('vidAnimCanvas');
+const vidAnimCtx    = vidAnimCanvas.getContext('2d');
 const srcVid = document.getElementById('srcVideo');
 
 /* --- Auto-bind Bridge URL (same-origin relative paths when hosted on /studio) --- */
@@ -478,10 +529,11 @@ function getTargetDims() {
     const s = getSelectedSlot();
     return { w: s.w, h: s.h, frames: s.frames };
   }
+  const calc = (mediaType === 'video') ? getGalleryVideoCalc() : null;
   return {
     w: 128,
     h: 160,
-    frames: mediaType === 'video' ? parseInt(document.getElementById('vidFrames').value || '24', 10) : 1
+    frames: calc ? calc.frameCount : 1
   };
 }
 
@@ -496,6 +548,7 @@ function sizePreviewCanvas(w, h) {
 }
 
 function setMode(m) {
+  stopVideoPreviewPlayback();
   appMode = m;
   document.getElementById('tabStock').className   = 'tab' + (m === 'stock' ? ' active' : '');
   document.getElementById('tabGallery').className = 'tab' + (m === 'gallery' ? ' active purp' : '');
@@ -503,7 +556,14 @@ function setMode(m) {
   document.getElementById('stockActions').classList.toggle('hidden', m !== 'stock');
   document.getElementById('galleryPanel').classList.toggle('hidden', m !== 'gallery');
   document.getElementById('galleryAddActions').classList.toggle('hidden', m !== 'gallery');
-  document.getElementById('galleryDelayRow').classList.toggle('hidden', m !== 'gallery');
+  document.getElementById('stockVidFramesWrap').classList.toggle('hidden', m !== 'stock');
+  document.getElementById('galVidFpsWrap').classList.toggle('hidden', m !== 'gallery');
+  if (m !== 'gallery') {
+    document.getElementById('vidPreviewCard').classList.add('hidden');
+  } else if (videoPreviewCache && mediaType === 'video') {
+    document.getElementById('vidPreviewCard').classList.remove('hidden');
+  }
+  updateVideoMetaAndCalcUI();
   onSlotChange(false);
 }
 
@@ -516,8 +576,6 @@ function onSlotChange(autoPreviewFromBin) {
   if (appMode === 'stock') {
     vf.value = d.frames;
     vf.disabled = true;
-  } else {
-    vf.disabled = false;
   }
 
   highlightSelectedThumb();
@@ -723,29 +781,547 @@ function saveWorkingBin() {
   log(`Saved 4 MB image to phone: ${fname}`);
 }
 
+/* --- Pure-JS Native Video FPS Detection & Gallery Video Math --- */
+
+function formatFps(fps) {
+  if (!Number.isFinite(fps) || fps <= 0) return 'Unknown';
+  const roundedInt = Math.round(fps);
+  if (Math.abs(fps - roundedInt) < 0.02) return String(roundedInt);
+  return fps.toFixed(2).replace(/0$/, '');
+}
+
+function computeGalleryVideoParams(startSec, endSec, targetFps, freeBytes, frameBytes = 128 * 160 * 2, usedBytes = 0) {
+  const s = Number.isFinite(startSec) ? Math.max(0, startSec) : 0;
+  const e = Number.isFinite(endSec) ? endSec : (s + 2.0);
+  const fps = Number.isFinite(targetFps) ? Math.min(30, Math.max(0.25, targetFps)) : 12;
+  const duration = Math.max(0.05, e - s);
+  const frameCount = Math.max(1, Math.round(duration * fps));
+  const delayMs = Math.max(10, Math.round(1000 / fps));
+  const safeFree = Math.max(0, freeBytes);
+  const maxFitFrames = Math.max(0, Math.floor(safeFree / frameBytes));
+  const totalBytes = frameCount * frameBytes;
+  const exceedsToc = totalBytes > safeFree;
+  const crossesSerialStage = !exceedsToc && ((usedBytes + totalBytes) > SERIAL_BOOT_STAGE_ADDR);
+  return {
+    startSec: s,
+    endSec: Math.max(s + 0.05, e),
+    duration,
+    targetFps: fps,
+    frameCount,
+    delayMs,
+    totalBytes,
+    freeBytes: safeFree,
+    maxFitFrames,
+    exceedsToc,
+    crossesSerialStage
+  };
+}
+
+function readBoxHeader(u8, pos, end) {
+  if (pos + 8 > end) return null;
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  let size = dv.getUint32(pos, false);
+  const type = String.fromCharCode(u8[pos + 4], u8[pos + 5], u8[pos + 6], u8[pos + 7]);
+  let hdrLen = 8;
+  if (size === 1) {
+    if (pos + 16 > end) return null;
+    const hi = dv.getUint32(pos + 8, false);
+    const lo = dv.getUint32(pos + 12, false);
+    size = hi * 4294967296 + lo;
+    hdrLen = 16;
+  } else if (size === 0) {
+    size = end - pos;
+  }
+  if (size < hdrLen || pos + size > end) return null;
+  return { type, start: pos, dataStart: pos + hdrLen, end: pos + size, size };
+}
+
+function parseMp4FpsFromBytes(u8) {
+  if (!u8 || u8.length < 16) return null;
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+
+  function parseMdia(start, end) {
+    let isVideo = false;
+    let timescale = 0;
+    let mdhdDur = 0;
+    let sttsSamples = 0;
+    let sttsDelta = 0;
+
+    function scanStbl(s, e) {
+      let p = s;
+      while (p + 8 <= e) {
+        const b = readBoxHeader(u8, p, e);
+        if (!b) break;
+        if (b.type === 'stts' && b.dataStart + 8 <= b.end) {
+          const count = dv.getUint32(b.dataStart + 4, false);
+          let off = b.dataStart + 8;
+          for (let i = 0; i < count && off + 8 <= b.end; i++, off += 8) {
+            const sc = dv.getUint32(off, false);
+            const sd = dv.getUint32(off + 4, false);
+            sttsSamples += sc;
+            sttsDelta += sc * sd;
+          }
+        }
+        p = b.end;
+      }
+    }
+
+    function scanMinf(s, e) {
+      let p = s;
+      while (p + 8 <= e) {
+        const b = readBoxHeader(u8, p, e);
+        if (!b) break;
+        if (b.type === 'stbl') scanStbl(b.dataStart, b.end);
+        p = b.end;
+      }
+    }
+
+    let p = start;
+    while (p + 8 <= end) {
+      const b = readBoxHeader(u8, p, end);
+      if (!b) break;
+      if (b.type === 'hdlr' && b.dataStart + 12 <= b.end) {
+        const htype = String.fromCharCode(
+          u8[b.dataStart + 8], u8[b.dataStart + 9], u8[b.dataStart + 10], u8[b.dataStart + 11]
+        );
+        if (htype === 'vide') isVideo = true;
+      } else if (b.type === 'mdhd' && b.dataStart + 20 <= b.end) {
+        const ver = u8[b.dataStart];
+        if (ver === 1 && b.dataStart + 32 <= b.end) {
+          timescale = dv.getUint32(b.dataStart + 20, false);
+          const hi = dv.getUint32(b.dataStart + 24, false);
+          const lo = dv.getUint32(b.dataStart + 28, false);
+          mdhdDur = hi * 4294967296 + lo;
+        } else if (ver === 0) {
+          timescale = dv.getUint32(b.dataStart + 12, false);
+          mdhdDur = dv.getUint32(b.dataStart + 16, false);
+        }
+      } else if (b.type === 'minf') {
+        scanMinf(b.dataStart, b.end);
+      }
+      p = b.end;
+    }
+
+    if (!isVideo || timescale <= 0 || sttsSamples <= 0) return null;
+    const denom = (sttsDelta > 0) ? sttsDelta : mdhdDur;
+    if (denom <= 0) return null;
+    const fps = (timescale * sttsSamples) / denom;
+    return (fps >= 0.5 && fps <= 240) ? fps : null;
+  }
+
+  function scanContainer(start, end) {
+    let p = start;
+    while (p + 8 <= end) {
+      const b = readBoxHeader(u8, p, end);
+      if (!b) break;
+      if (b.type === 'moov' || b.type === 'trak') {
+        const res = scanContainer(b.dataStart, b.end);
+        if (res !== null) return res;
+      } else if (b.type === 'mdia') {
+        const res = parseMdia(b.dataStart, b.end);
+        if (res !== null) return res;
+      }
+      p = b.end;
+    }
+    return null;
+  }
+
+  return scanContainer(0, u8.length);
+}
+
+function readEbmlVint(u8, pos, end, maskLeadingBit) {
+  if (pos >= end) return null;
+  const first = u8[pos];
+  if (first === 0) return null;
+  let len = 1;
+  let mask = 0x80;
+  while (len <= 8 && (first & mask) === 0) {
+    mask >>= 1;
+    len++;
+  }
+  if (len > 8 || pos + len > end) return null;
+  let val = maskLeadingBit ? (first & (mask - 1)) : first;
+  for (let i = 1; i < len; i++) val = val * 256 + u8[pos + i];
+  return { val, len };
+}
+
+function parseEbmlFpsFromBytes(u8) {
+  if (!u8 || u8.length < 16) return null;
+  if (!(u8[0] === 0x1A && u8[1] === 0x45 && u8[2] === 0xDF && u8[3] === 0xA3)) return null;
+
+  function readUintBE(start, len) {
+    let v = 0;
+    for (let i = 0; i < len; i++) v = v * 256 + u8[start + i];
+    return v;
+  }
+
+  function parseTrackEntry(start, end) {
+    let trackType = 0;
+    let defaultDurNs = 0;
+    let p = start;
+    while (p < end) {
+      const id = readEbmlVint(u8, p, end, false);
+      if (!id) break;
+      const sz = readEbmlVint(u8, p + id.len, end, true);
+      if (!sz) break;
+      const dStart = p + id.len + sz.len;
+      const dEnd = Math.min(end, dStart + sz.val);
+      if (id.val === 0x83 && dEnd > dStart) trackType = readUintBE(dStart, dEnd - dStart);
+      else if (id.val === 0x23E383 && dEnd > dStart) defaultDurNs = readUintBE(dStart, dEnd - dStart);
+      p = dEnd;
+    }
+    if (trackType === 1 && defaultDurNs > 0) {
+      const fps = 1e9 / defaultDurNs;
+      if (fps >= 0.5 && fps <= 240) return fps;
+    }
+    return null;
+  }
+
+  function scanEbml(start, end, depth) {
+    if (depth > 4) return null;
+    let p = start;
+    while (p < end) {
+      const id = readEbmlVint(u8, p, end, false);
+      if (!id) break;
+      const sz = readEbmlVint(u8, p + id.len, end, true);
+      if (!sz) break;
+      const dStart = p + id.len + sz.len;
+      const unknownSz = (sz.val === (Math.pow(2, 7 * sz.len) - 1));
+      const dEnd = unknownSz ? end : Math.min(end, dStart + sz.val);
+      if (id.val === 0x18538067 || id.val === 0x1654AE6B) { // Segment / Tracks
+        const res = scanEbml(dStart, dEnd, depth + 1);
+        if (res !== null) return res;
+      } else if (id.val === 0xAE) { // TrackEntry
+        const res = parseTrackEntry(dStart, dEnd);
+        if (res !== null) return res;
+      }
+      if (dEnd <= p) break;
+      p = dEnd;
+    }
+    return null;
+  }
+
+  return scanEbml(0, u8.length, 0);
+}
+
+async function detectContainerFps(file) {
+  try {
+    const headLen = Math.min(file.size, 262144);
+    const head = new Uint8Array(await file.slice(0, headLen).arrayBuffer());
+    if (head.length >= 4 && head[0] === 0x1A && head[1] === 0x45 && head[2] === 0xDF && head[3] === 0xA3) {
+      return parseEbmlFpsFromBytes(head);
+    }
+
+    // Walk top-level ISO BMFF boxes (MP4/MOV/M4V) to read only the moov box
+    let pos = 0;
+    for (let step = 0; step < 64 && pos + 8 <= file.size; step++) {
+      const hdr = new Uint8Array(await file.slice(pos, Math.min(file.size, pos + 16)).arrayBuffer());
+      if (hdr.length < 8) break;
+      const dv = new DataView(hdr.buffer, hdr.byteOffset, hdr.byteLength);
+      let size = dv.getUint32(0, false);
+      const type = String.fromCharCode(hdr[4], hdr[5], hdr[6], hdr[7]);
+      let hdrLen = 8;
+      if (size === 1 && hdr.length >= 16) {
+        size = dv.getUint32(8, false) * 4294967296 + dv.getUint32(12, false);
+        hdrLen = 16;
+      } else if (size === 0) {
+        size = file.size - pos;
+      }
+      if (size < hdrLen) break;
+      if (type === 'moov') {
+        if (size <= 16 * 1024 * 1024) {
+          const moovBytes = new Uint8Array(await file.slice(pos, pos + size).arrayBuffer());
+          return parseMp4FpsFromBytes(moovBytes);
+        }
+        break;
+      }
+      pos += size;
+    }
+  } catch (_) {}
+  return null;
+}
+
+async function probeVideoFpsViaRvfc(videoEl, timeoutMs = 500) {
+  if (!videoEl || typeof videoEl.requestVideoFrameCallback !== 'function') return null;
+  const savedTime = videoEl.currentTime || 0;
+  const savedMuted = videoEl.muted;
+  return new Promise(resolve => {
+    let done = false;
+    let handle = null;
+    const times = [];
+    const finish = (fps) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (handle !== null && typeof videoEl.cancelVideoFrameCallback === 'function') {
+        try { videoEl.cancelVideoFrameCallback(handle); } catch (_) {}
+      }
+      try { videoEl.pause(); } catch (_) {}
+      videoEl.muted = savedMuted;
+      try { videoEl.currentTime = savedTime; } catch (_) {}
+      resolve(fps);
+    };
+    const timer = setTimeout(() => {
+      if (times.length >= 3) {
+        const dts = [];
+        for (let i = 1; i < times.length; i++) {
+          const dt = times[i] - times[i - 1];
+          if (dt > 0.002 && dt < 2.0) dts.push(dt);
+        }
+        if (dts.length > 0) {
+          dts.sort((a, b) => a - b);
+          const med = dts[Math.floor(dts.length / 2)];
+          const fps = 1 / med;
+          if (fps >= 0.5 && fps <= 240) { finish(fps); return; }
+        }
+      }
+      finish(null);
+    }, timeoutMs);
+
+    const onFrame = (_now, meta) => {
+      if (done) return;
+      if (meta && Number.isFinite(meta.mediaTime)) {
+        if (times.length === 0 || meta.mediaTime > times[times.length - 1] + 0.001) {
+          times.push(meta.mediaTime);
+        }
+      }
+      if (times.length >= 6) {
+        const dts = [];
+        for (let i = 1; i < times.length; i++) {
+          const dt = times[i] - times[i - 1];
+          if (dt > 0.002 && dt < 2.0) dts.push(dt);
+        }
+        dts.sort((a, b) => a - b);
+        const fps = dts.length ? (1 / dts[Math.floor(dts.length / 2)]) : null;
+        finish((fps && fps >= 0.5 && fps <= 240) ? fps : null);
+        return;
+      }
+      handle = videoEl.requestVideoFrameCallback(onFrame);
+    };
+
+    try {
+      videoEl.muted = true;
+      handle = videoEl.requestVideoFrameCallback(onFrame);
+      const p = videoEl.play();
+      if (p && typeof p.catch === 'function') p.catch(() => finish(null));
+    } catch (_) {
+      finish(null);
+    }
+  });
+}
+
+function getGalleryUsedBytes() {
+  return galleryItems.reduce((s, it) => s + it.bytes.length, 0);
+}
+
+function getGalleryVideoCalc() {
+  const startSec  = parseFloat(document.getElementById('vidStart').value);
+  const endSec    = parseFloat(document.getElementById('vidEnd').value);
+  const targetFps = parseFloat(document.getElementById('vidFps').value);
+  const usedBytes = getGalleryUsedBytes();
+  const freeBytes = Math.max(0, GALLERY_TOC_ADDR - usedBytes);
+  const frameBytes = 128 * 160 * 2;
+  return computeGalleryVideoParams(startSec, endSec, targetFps, freeBytes, frameBytes, usedBytes);
+}
+
+function getGalleryVideoParamKey() {
+  const c = getGalleryVideoCalc();
+  return [
+    mediaFileKey,
+    c.startSec.toFixed(3),
+    c.endSec.toFixed(3),
+    c.targetFps.toFixed(3),
+    c.frameCount,
+    c.delayMs,
+    document.getElementById('fitMode').value,
+    document.getElementById('rotDeg').value,
+    document.getElementById('zoom').value,
+    document.getElementById('panX').value,
+    document.getElementById('panY').value,
+    document.getElementById('bri').value,
+    document.getElementById('con').value,
+    128, 160
+  ].join('|');
+}
+
+function updateVideoMetaAndCalcUI() {
+  const isVid = (mediaType === 'video');
+  const isGalVid = (appMode === 'gallery' && isVid);
+
+  const previewBtn = document.getElementById('btnPreviewVideo');
+  previewBtn.classList.toggle('hidden', !isGalVid);
+  previewBtn.disabled = !isGalVid;
+
+  const metaTxt = document.getElementById('vidMetaText');
+  const matchBtn = document.getElementById('btnUseNativeFps');
+  if (isVid && srcVid.readyState >= 1) {
+    const durStr = Number.isFinite(srcVid.duration) ? `${srcVid.duration.toFixed(1)}s` : '?s';
+    const nativeStr = (videoNativeFps === 'detecting')
+      ? 'Detecting...'
+      : (Number.isFinite(videoNativeFps) ? `${formatFps(videoNativeFps)} fps` : 'Unknown');
+    metaTxt.textContent = `Loaded: ${mediaFileName} • ${durStr} • ${srcVid.videoWidth}×${srcVid.videoHeight} • Native: ${nativeStr}`;
+    const showMatch = isGalVid && Number.isFinite(videoNativeFps);
+    matchBtn.classList.toggle('hidden', !showMatch);
+    if (showMatch) {
+      const clamped = Math.min(30, Math.max(0.5, Math.round(videoNativeFps * 2) / 2));
+      matchBtn.textContent = `Use ${formatFps(clamped)} fps`;
+    }
+  } else {
+    metaTxt.textContent = 'No video loaded';
+    matchBtn.classList.add('hidden');
+  }
+
+  const calcEl = document.getElementById('vidCalcSummary');
+  if (!isGalVid) {
+    calcEl.classList.add('hidden');
+    return;
+  }
+
+  const c = getGalleryVideoCalc();
+  const usedKb = Math.round(c.totalBytes / 1024);
+  const freeKb = Math.round(c.freeBytes / 1024);
+  let msg = `Calc: ${c.frameCount} frame${c.frameCount === 1 ? '' : 's'} • ${c.delayMs} ms/frame (${formatFps(c.targetFps)} fps) • ${usedKb} KB (${freeKb} KB free)`;
+  calcEl.className = 'vid-calc';
+  if (c.exceedsToc) {
+    calcEl.classList.add('err');
+    msg += ` — EXCEEDS 0x3FE000 TOC! Max ${c.maxFitFrames} frames fit`;
+  } else if (c.crossesSerialStage) {
+    calcEl.classList.add('warn');
+    msg += ' — Note: crosses 0x3E0000 serial-flash staging area';
+  }
+  calcEl.textContent = msg;
+  calcEl.classList.remove('hidden');
+  document.getElementById('previewInfo').textContent = `128×160 • ${c.frameCount} frame(s) @ ${c.delayMs}ms • BE RGB565`;
+}
+
+function applyNativeFps() {
+  if (!Number.isFinite(videoNativeFps)) return;
+  const clamped = Math.min(30, Math.max(0.5, Math.round(videoNativeFps * 2) / 2));
+  document.getElementById('vidFps').value = String(clamped);
+  onVideoParamChange(false);
+}
+
+function stopVideoPreviewPlayback() {
+  if (vidPreviewTimer !== null) {
+    clearInterval(vidPreviewTimer);
+    vidPreviewTimer = null;
+  }
+  vidPreviewPlaying = false;
+  const btn = document.getElementById('btnVidPlayPause');
+  if (btn) btn.textContent = 'Play';
+}
+
+function invalidateVideoPreview(clearAll) {
+  stopVideoPreviewPlayback();
+  if (clearAll) {
+    videoPreviewCache = null;
+    vidPreviewIdx = 0;
+    document.getElementById('vidPreviewCard').classList.add('hidden');
+    document.getElementById('vidScrub').max = '0';
+    document.getElementById('vidScrub').value = '0';
+    document.getElementById('vidFrameCounter').textContent = 'Frame 0 / 0 (0 ms)';
+  } else if (videoPreviewCache) {
+    const st = document.getElementById('vidPreviewState');
+    st.textContent = 'Stale — params changed';
+    st.style.background = '#92400e';
+  }
+}
+
+function showVideoPreviewFrame(idx) {
+  if (!videoPreviewCache || videoPreviewCache.frameCount <= 0) return;
+  const n = videoPreviewCache.frameCount;
+  vidPreviewIdx = ((idx % n) + n) % n;
+  const stride = videoPreviewCache.w * videoPreviewCache.h * 2;
+  drawRgb565ToCtx(vidAnimCtx, videoPreviewCache.bytes, vidPreviewIdx * stride, videoPreviewCache.w, videoPreviewCache.h);
+  document.getElementById('vidFrameCounter').textContent =
+    `Frame ${vidPreviewIdx + 1} / ${n} (${videoPreviewCache.delayMs} ms)`;
+  document.getElementById('vidScrub').value = String(vidPreviewIdx);
+}
+
+function startVideoPreviewPlayback() {
+  stopVideoPreviewPlayback();
+  if (!videoPreviewCache || videoPreviewCache.frameCount <= 0) return;
+  showVideoPreviewFrame(vidPreviewIdx);
+  if (videoPreviewCache.frameCount <= 1) return;
+  vidPreviewPlaying = true;
+  document.getElementById('btnVidPlayPause').textContent = 'Pause';
+  vidPreviewTimer = setInterval(() => {
+    if (!videoPreviewCache || appMode !== 'gallery') {
+      stopVideoPreviewPlayback();
+      return;
+    }
+    showVideoPreviewFrame(vidPreviewIdx + 1);
+  }, Math.max(10, videoPreviewCache.delayMs));
+}
+
+function toggleVideoPreviewPlay() {
+  if (!videoPreviewCache) return;
+  if (vidPreviewPlaying) stopVideoPreviewPlayback();
+  else startVideoPreviewPlayback();
+}
+
+function onVidScrub(val) {
+  if (!videoPreviewCache) return;
+  const idx = parseInt(val, 10) || 0;
+  showVideoPreviewFrame(idx);
+}
+
+function onVideoParamChange(shouldSeek) {
+  if (videoPreviewCache && videoPreviewCache.paramKey !== getGalleryVideoParamKey()) {
+    invalidateVideoPreview(false);
+  }
+  updateVideoMetaAndCalcUI();
+  if (shouldSeek) seekPreview();
+}
+
 /* --- Media Loading & RGB565 Encoding --- */
 
 function loadMedia(file) {
   if (!file) return;
-  mediaName = file.name.replace(/\.[^.]+$/, '');
-  const url = URL.createObjectURL(file);
+  invalidateVideoPreview(true);
+  if (currentMediaUrl) {
+    try { URL.revokeObjectURL(currentMediaUrl); } catch (_) {}
+    currentMediaUrl = null;
+  }
+
+  mediaName     = file.name.replace(/\.[^.]+$/, '');
+  mediaFileName = file.name;
+  mediaFileKey  = `${file.name}:${file.size}:${file.lastModified}`;
+  const url     = URL.createObjectURL(file);
+  currentMediaUrl = url;
 
   if (file.type.startsWith('video/')) {
     mediaType = 'video';
     srcImg = null;
+    videoNativeFps = 'detecting';
+    const seq = ++videoDetectSeq;
     srcVid.src = url;
-    srcVid.onloadedmetadata = () => {
+    srcVid.onloadedmetadata = async () => {
+      if (seq !== videoDetectSeq) return;
       document.getElementById('videoControls').classList.remove('hidden');
+      const dur = Number.isFinite(srcVid.duration) ? srcVid.duration : 2.0;
       document.getElementById('vidStart').value = '0';
-      document.getElementById('vidEnd').value   = Math.min(srcVid.duration || 2.0, 3.0).toFixed(1);
-      if (appMode === 'gallery') document.getElementById('vidFrames').value = '24';
+      document.getElementById('vidEnd').value   = Math.min(dur, 2.5).toFixed(1);
+      updateVideoMetaAndCalcUI();
       onSlotChange(false);
       seekPreview();
-      log(`Loaded video "${file.name}" (${srcVid.videoWidth}×${srcVid.videoHeight}, ${srcVid.duration.toFixed(2)}s)`);
+
+      let fps = await detectContainerFps(file);
+      if (seq !== videoDetectSeq) return;
+      if (fps === null) {
+        fps = await probeVideoFpsViaRvfc(srcVid, 500);
+        if (seq !== videoDetectSeq) return;
+      }
+      videoNativeFps = fps;
+      updateVideoMetaAndCalcUI();
+      seekPreview();
+      log(`Loaded video "${file.name}" (${srcVid.videoWidth}×${srcVid.videoHeight}, ${dur.toFixed(2)}s, Native: ${fps ? formatFps(fps) + ' fps' : 'Unknown'})`);
     };
   } else {
     mediaType = 'image';
+    videoNativeFps = null;
     document.getElementById('videoControls').classList.add('hidden');
+    updateVideoMetaAndCalcUI();
     const img = new Image();
     img.onload = () => {
       srcImg = img;
@@ -824,6 +1400,9 @@ function canvasToRgb565BE() {
 }
 
 function renderPreview() {
+  if (videoPreviewCache && appMode === 'gallery' && mediaType === 'video' && videoPreviewCache.paramKey !== getGalleryVideoParamKey()) {
+    invalidateVideoPreview(false);
+  }
   if (mediaType === 'image' && srcImg) {
     drawSourceToCanvas(srcImg, srcImg.naturalWidth, srcImg.naturalHeight);
     canvasToRgb565BE();
@@ -840,7 +1419,7 @@ function seekVideoAsync(timeSec) {
   });
 }
 
-async function encodeCurrentAsset(targetFrames) {
+async function encodeCurrentAsset(targetFrames, progMax = 35) {
   const frameBytes = canvas.width * canvas.height * 2;
   const out = new Uint8Array(frameBytes * targetFrames);
 
@@ -859,7 +1438,7 @@ async function encodeCurrentAsset(targetFrames) {
       await seekVideoAsync(t0 + frac * (t1 - t0));
       drawSourceToCanvas(srcVid, srcVid.videoWidth, srcVid.videoHeight);
       out.set(canvasToRgb565BE(), f * frameBytes);
-      setProgress(Math.round(((f + 1) / targetFrames) * 35));
+      setProgress(Math.round(((f + 1) / targetFrames) * progMax));
     }
     return out;
   }
@@ -1201,38 +1780,136 @@ async function exportCurrentSlotBin() {
   }
 }
 
-/* --- Custom Gallery TOC Builder --- */
+/* --- Custom Gallery TOC Builder & Video Preview --- */
+
+async function previewGalleryVideo() {
+  if (appMode !== 'gallery' || mediaType !== 'video' || srcVid.readyState < 2) {
+    log('Load a video in Custom Gallery mode first.');
+    return;
+  }
+  const calc = getGalleryVideoCalc();
+  if (calc.exceedsToc) {
+    log(`Preview blocked: ${calc.frameCount} frames (${Math.round(calc.totalBytes / 1024)} KB) exceeds free flash (${Math.round(calc.freeBytes / 1024)} KB; max ${calc.maxFitFrames} frames). Reduce duration or Target FPS.`);
+    return;
+  }
+
+  const btnPrev = document.getElementById('btnPreviewVideo');
+  const btnAdd  = document.getElementById('btnAddGallery');
+  btnPrev.disabled = btnAdd.disabled = true;
+  stopVideoPreviewPlayback();
+  setProgress(2);
+
+  try {
+    sizePreviewCanvas(128, 160);
+    const paramKey = getGalleryVideoParamKey();
+    log(`Processing ${calc.frameCount} RGB565 preview frame(s) (${calc.delayMs} ms/frame, ${formatFps(calc.targetFps)} fps)...`);
+    const bytes = await encodeCurrentAsset(calc.frameCount, 100);
+
+    videoPreviewCache = {
+      bytes,
+      frameCount: calc.frameCount,
+      delayMs: calc.delayMs,
+      w: 128,
+      h: 160,
+      paramKey,
+      mediaName
+    };
+    vidPreviewIdx = 0;
+
+    vidAnimCanvas.width = 128;
+    vidAnimCanvas.height = 160;
+    const scrub = document.getElementById('vidScrub');
+    scrub.max = String(Math.max(0, calc.frameCount - 1));
+    scrub.value = '0';
+
+    const st = document.getElementById('vidPreviewState');
+    st.textContent = 'Cached — instant add';
+    st.style.background = '#166534';
+    document.getElementById('vidPreviewCard').classList.remove('hidden');
+
+    startVideoPreviewPlayback();
+    setProgress(100);
+    log(`Preview ready: ${calc.frameCount}f @ ${calc.delayMs}ms (${Math.round(bytes.length / 1024)} KB). Click "+ Add to Gallery" for instant insert.`);
+  } catch (e) {
+    log(`Preview Error: ${e.message || e}`);
+  } finally {
+    btnPrev.disabled = !(appMode === 'gallery' && mediaType === 'video');
+    btnAdd.disabled = false;
+  }
+}
 
 async function addToGallery() {
   const btn = document.getElementById('btnAddGallery');
+  const btnPrev = document.getElementById('btnPreviewVideo');
   btn.disabled = true;
+  if (btnPrev) btnPrev.disabled = true;
   setProgress(5);
   try {
-    const frames  = (mediaType === 'video') ? Math.max(1, parseInt(document.getElementById('vidFrames').value || '24', 10)) : 1;
-    const delayMs = (frames > 1) ? Math.max(15, parseInt(document.getElementById('galDelayMs').value || '50', 10)) : 0;
-    const bytes   = await encodeCurrentAsset(frames);
+    sizePreviewCanvas(128, 160);
+    let frames = 1;
+    let delayMs = 0;
+    let bytes = null;
+    let usedCache = false;
 
-    const used = galleryItems.reduce((s, it) => s + it.bytes.length, 0);
-    if (used + bytes.length > GALLERY_TOC_ADDR) {
-      throw new Error('Exceeds 4 MB SPI Flash capacity! Reduce frames or remove an item.');
+    if (mediaType === 'video') {
+      const calc = getGalleryVideoCalc();
+      if (calc.exceedsToc) {
+        throw new Error(`Exceeds 0x3FE000 TOC capacity (${calc.frameCount}f = ${Math.round(calc.totalBytes / 1024)} KB > ${Math.round(calc.freeBytes / 1024)} KB free; max ${calc.maxFitFrames}f).`);
+      }
+      const paramKey = getGalleryVideoParamKey();
+      if (videoPreviewCache && videoPreviewCache.paramKey === paramKey) {
+        bytes = videoPreviewCache.bytes;
+        frames = videoPreviewCache.frameCount;
+        delayMs = videoPreviewCache.delayMs;
+        usedCache = true;
+      } else {
+        frames = calc.frameCount;
+        delayMs = frames > 1 ? calc.delayMs : 0;
+        bytes = await encodeCurrentAsset(frames, 100);
+        videoPreviewCache = {
+          bytes,
+          frameCount: frames,
+          delayMs: calc.delayMs,
+          w: 128,
+          h: 160,
+          paramKey,
+          mediaName
+        };
+      }
+    } else {
+      bytes = await encodeCurrentAsset(1, 100);
+      const used = getGalleryUsedBytes();
+      if (used + bytes.length > GALLERY_TOC_ADDR) {
+        throw new Error('Exceeds 4 MB SPI Flash capacity! Reduce frames or remove an item.');
+      }
     }
 
     galleryItems.push({
-      name: mediaName, w: canvas.width, h: canvas.height, frames, delayMs,
-      stride: canvas.width * canvas.height * 2, bytes
+      name: mediaName, w: 128, h: 160, frames, delayMs: frames > 1 ? delayMs : 0,
+      stride: 128 * 160 * 2, bytes
     });
     renderGalleryList();
+    updateVideoMetaAndCalcUI();
     setProgress(100);
-    log(`Added "${mediaName}" (${frames}f, ${(bytes.length / 1024).toFixed(0)} KB) to Gallery.`);
+    log(`Added "${mediaName}" (${frames}f${frames > 1 ? ' @ ' + delayMs + 'ms' : ''}, ${(bytes.length / 1024).toFixed(0)} KB) to Gallery${usedCache ? ' (cached — instant)' : ''}.`);
   } catch (e) {
     log(`Add Error: ${e.message}`);
   } finally {
     btn.disabled = false;
+    if (btnPrev) btnPrev.disabled = !(appMode === 'gallery' && mediaType === 'video');
   }
 }
 
-function removeGalleryItem(idx) { galleryItems.splice(idx, 1); renderGalleryList(); }
-function clearGallery() { galleryItems = []; renderGalleryList(); }
+function removeGalleryItem(idx) { galleryItems.splice(idx, 1); renderGalleryList(); updateVideoMetaAndCalcUI(); }
+function clearGallery() { galleryItems = []; renderGalleryList(); updateVideoMetaAndCalcUI(); }
+
+window.addEventListener('beforeunload', () => {
+  stopVideoPreviewPlayback();
+  if (currentMediaUrl) {
+    try { URL.revokeObjectURL(currentMediaUrl); } catch (_) {}
+    currentMediaUrl = null;
+  }
+});
 
 function renderGalleryList() {
   const list = document.getElementById('galList');

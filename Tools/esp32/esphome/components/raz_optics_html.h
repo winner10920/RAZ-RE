@@ -13,6 +13,10 @@ static const char RAZ_OPTICS_HTML[] = R"optics_eof(
   .wrap { max-width:580px; margin:0 auto; }
   h1 { font-size:1.1rem; margin:0 0 10px; display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; }
   .badge { font-size:0.73rem; padding:4px 9px; border-radius:99px; background:#334155; font-weight:700; }
+  .nav { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
+  .nav a { flex:1 1 110px; text-align:center; text-decoration:none; padding:7px 6px; border-radius:7px; background:#1e293b; border:1px solid #334155; color:var(--mut); font-size:0.77rem; font-weight:700; }
+  .nav a:hover { border-color:var(--accent); color:var(--txt); }
+  .nav a.active { background:var(--accent); color:#0f172a; border-color:var(--accent); pointer-events:none; cursor:default; }
   .card { background:var(--card); border:1px solid #334155; border-radius:10px; padding:12px; margin-bottom:12px; }
   .card h2 { font-size:0.94rem; margin:0 0 8px; color:var(--accent); display:flex; justify-content:space-between; align-items:center; }
   .card.gal h2 { color:var(--purp); }
@@ -58,6 +62,13 @@ static const char RAZ_OPTICS_HTML[] = R"optics_eof(
     RAZ SLM Optics Lab
     <span id="espBadge" class="badge">Ready</span>
   </h1>
+
+  <div class="nav">
+    <a href="/">Main Flasher</a>
+    <a href="/studio">Image Studio</a>
+    <a href="/optics" class="active" aria-current="page">Optics Lab</a>
+    <a href="/settings">Settings &amp; Serial</a>
+  </div>
 
   <!-- ESP32-C6 Connection -->
   <div class="card">

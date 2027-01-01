@@ -181,7 +181,7 @@ The included [n32-swd-bridge.yaml](esphome/n32-swd-bridge.yaml) also defines:
   <sub><em>All Web UI previews are actively sourced and rendered directly from the embedded C++ HTML headers (<code>n32_swd_bridge.h</code>, <code>raz_studio_html.h</code>, <code>raz_optics_html.h</code>, <code>raz_settings_html.h</code>) via <a href="preview_web_ui.py"><code>preview_web_ui.py</code></a>.</em></sub>
 </p>
 
-> **Browser Tip:** Always browse directly to **`http://<esp-ip>:8080`** (same-origin HTTP) on desktop or Android Chrome to avoid CORS and Private Network Access (PNA) restrictions.
+> **Browser Tip:** Always browse directly to **`http://<esp-ip>:8080`** (same-origin HTTP) on desktop or Android Chrome to avoid CORS and Private Network Access (PNA) restrictions. Every page (`/`, `/studio`, `/optics`, `/settings`) shares a unified responsive top navigation bar (**Main Flasher**, **Image Studio**, **Optics Lab**, **Settings & Serial**) with the active page highlighted so you can jump between any two tools in one tap.
 
 ### 1. Main Flasher & Dumper — `http://<esp-ip>:8080/`
 
@@ -200,7 +200,11 @@ The included [n32-swd-bridge.yaml](esphome/n32-swd-bridge.yaml) also defines:
 ### 2. RAZ Image & Animation Studio — `http://<esp-ip>:8080/studio`
 
 * **Source:** `RAZ_STUDIO_HTML` in [esphome/components/raz_studio_html.h](esphome/components/raz_studio_html.h)
-* Inspect stock SPI Flash layouts (`XD0011V5`, `XD0011V9`, `V9 No-Hdr`, `Old No-Hdr`, or custom `manifest.json`) with live visual thumbnails, export slots to PNG, patch individual slots in place via read-modify-write, or assemble custom **`GRAZ` Gallery TOC** playlists (`0x3FE000`) while preserving the `0x3FF000` `SET1` settings sector.
+* **Stock Asset Patcher:** Inspect stock SPI Flash layouts (`XD0011V5`, `XD0011V9`, `V9 No-Hdr`, `Old No-Hdr`, or custom `manifest.json`) with live visual thumbnails, export slots to PNG, and patch individual slots in place via read-modify-write.
+* **Custom Gallery (`GRAZ`) Mode (`0x3FE000`):** Assemble multi-slot image/video playlists while preserving the `0x3FF000` `SET1` settings sector:
+  * **Native Video FPS Detection:** Automatically inspects MP4/MOV (`moov → trak → mdia → mdhd/stts` for `vide`) and WebM/MKV (`DefaultDuration`) container metadata in pure JS (with a muted `<= 500 ms` `requestVideoFrameCallback` fallback and graceful `Unknown` handling) and offers a one-tap `Use <fps> fps` match button.
+  * **FPS-Driven Calculation:** Set **Start (s)**, **End (s)**, and **Target FPS** (`0.5–30 fps`, default `12 fps`) to automatically compute exact `frameCount`, `delayMs`, and live Flash usage (flagging `0x3E0000` serial-staging overlap and `0x3FE000` `GRAZ` TOC overflow).
+  * **Pre-Insert RGB565 Live Preview & Cache:** Click **`Preview Video`** to run the full RGB565 quantization pipeline and play back the actual `128×160` RGB565 frames at the exact `delayMs` with Play/Pause, live frame counter, and frame scrubber. Processed frames are cached so clicking **`+ Add to Gallery`** without changing parameters inserts immediately with zero re-decoding (changing any parameter automatically invalidates the cache and stops playback).
 
 <details>
 <summary>Full-page preview — RAZ Image &amp; Animation Studio (<code>/studio</code>)</summary>
@@ -253,6 +257,9 @@ python3 Tools/esp32/preview_web_ui.py --serve --port 8080
 
 # Run the automated extraction, API, canvas, and live source-edit verification suite
 python3 Tools/esp32/test_web_preview.py
+
+# Run the standalone C++/JS syntax, unified nav bar, and GRAZ video math/container-parser suite
+python3 Tools/flash_tools/test_web_ui.py
 ```
 
 Requires Python 3 with `pillow`, `numpy`, `PyGObject` (`gir1.2-webkit2-4.1`), and `broadwayd` (for headless PNG capture; `--serve` requires only Python 3 + `pillow`).

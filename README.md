@@ -96,9 +96,9 @@ See [Firmware/README.md](Firmware/README.md#development-environment-setup-fresh-
 
 A companion **ESPHome** firmware for a **Seeed Studio XIAO ESP32-C6** (wired via two `100 Ω` series resistors to USB-C `CC1`/`CC2`) that acts as an all-in-one wireless debugger, SPI Flash programmer, UART bridge, and Home Assistant node:
 
-* **Web Interfaces (Port `8080`):**
+* **Web Interfaces (Port `8080`, unified 4-page top nav bar across `/`, `/studio`, `/optics`, `/settings`):**
   * **`/`** — Internal 64 KB MCU flash/dump, 8 KB SRAM dump, and zero-mod **156-byte SRAM SPI loader** for 4 MB external NOR flash backup/flashing.
-  * **`/studio`** — Visual asset browser, PNG exporter, direct-slot RMW patcher, and custom `GRAZ` Gallery playlist builder.
+  * **`/studio`** — Visual asset browser, PNG exporter, direct-slot RMW patcher, and custom `GRAZ` Gallery playlist builder with native MP4/WebM FPS detection, FPS-driven frame/delay calculation, and cached RGB565 live video preview.
   * **`/optics`** — SLM Optics & Hologram Lab (Gerchberg-Saxton CGH + diffraction gratings with live far-field simulation and ~1.5 s direct flash).
   * **`/settings`** — Bridge mode switcher (`SWD` / `Normal Serial` / `1-Wire CC1` / `1-Wire CC2`), `0x3FF000` `SET1` editor, one-click RTC sync, and local serial console.
 * **Debug & Automation Interfaces:** OpenOCD `remote_bitbang` on TCP **`3335`**, high-speed binary SWD RPC on TCP **`3336`** (`myFlasherC6.py`), REST JSON APIs, and Home Assistant `Bridge Mode` / `send_serial` / `esphome.raz_serial_rx` integration.

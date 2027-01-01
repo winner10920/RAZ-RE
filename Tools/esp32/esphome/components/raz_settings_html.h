@@ -14,8 +14,10 @@ static const char RAZ_SETTINGS_HTML[] = R"settings_eof(
   h1 { font-size:1.12rem; margin:0 0 10px; display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; }
   .badges { display:flex; gap:6px; align-items:center; }
   .badge { font-size:0.73rem; padding:4px 9px; border-radius:99px; background:#334155; font-weight:700; }
-  .nav { display:flex; gap:8px; margin-bottom:10px; }
-  .nav a { flex:1; text-align:center; text-decoration:none; padding:7px; border-radius:7px; background:#1e293b; border:1px solid #334155; color:var(--mut); font-size:0.78rem; font-weight:700; }
+  .nav { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
+  .nav a { flex:1 1 110px; text-align:center; text-decoration:none; padding:7px 6px; border-radius:7px; background:#1e293b; border:1px solid #334155; color:var(--mut); font-size:0.77rem; font-weight:700; }
+  .nav a:hover { border-color:var(--accent); color:var(--txt); }
+  .nav a.active { background:var(--accent); color:#0f172a; border-color:var(--accent); pointer-events:none; cursor:default; }
   .card { background:var(--card); border:1px solid #334155; border-radius:10px; padding:12px; margin-bottom:12px; }
   .card h2 { font-size:0.94rem; margin:0 0 8px; color:var(--accent); display:flex; justify-content:space-between; align-items:center; }
   .card.ser h2 { color:var(--purp); }
@@ -53,9 +55,10 @@ static const char RAZ_SETTINGS_HTML[] = R"settings_eof(
   </h1>
 
   <div class="nav">
-    <a href="/">&larr; Main Flasher</a>
+    <a href="/">Main Flasher</a>
     <a href="/studio">Image Studio</a>
     <a href="/optics">Optics Lab</a>
+    <a href="/settings" class="active" aria-current="page">Settings &amp; Serial</a>
   </div>
 
   <!-- 1. Bridge Mode & One-Click Remote Serial Launch -->
