@@ -10,8 +10,12 @@ Any edit to firmware C code—font glyphs (`font5x8`), RGB565 colors, coordinate
 
 ## Requirements
 
-* `gcc` (C11 host compiler)
-* Python 3 with `pillow` and `numpy` (`pip install pillow numpy`)
+* `gcc` + `libc6-dev` (C11 host compiler: `sudo apt-get install -y gcc libc6-dev`)
+* Python 3 with `Pillow` and `numpy` via the shared repository `venv`:
+  ```bash
+  python3 -m venv .venv && source .venv/bin/activate
+  pip install -r Tools/requirements.txt
+  ```
 
 ---
 

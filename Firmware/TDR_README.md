@@ -140,6 +140,8 @@ Reuses the existing 1,024-byte global `buffer[]` (`trace[128]` = 256 B, `baselin
 Run the host TDR math, noisy-waveform fault detection, ETS safety audit, and pixel-accurate screen-layout test suites:
 
 ```bash
+# Requires host gcc + shared Python venv (see Firmware/README.md)
+source .venv/bin/activate
 python3 Tools/flash_tools/test_tdr_math.py
 python3 Tools/screen_sim/test_simulator.py
 ```

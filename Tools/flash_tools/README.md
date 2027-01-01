@@ -1,6 +1,35 @@
 # Flash Tools
 
-Host-side scripts for flashing, auditing, and patching N32G031K8 firmware and external 4 MB SPI Flash binaries.
+Host-side scripts for flashing, auditing, testing, and patching N32G031K8 firmware and external 4 MB SPI Flash binaries.
+
+## Development Environment & Prerequisites (Ubuntu / Debian)
+
+```bash
+# Host C compiler (required for test_*_math.py & screen_sim) + Python venv
+sudo apt-get install -y gcc libc6-dev python3 python3-venv python3-pip
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r Tools/requirements.txt
+
+# Linux serial permissions for /dev/ttyACM0 and /dev/ttyUSB0 (log out & back in)
+sudo usermod -aG dialout "$USER"
+```
+
+* **`verify_sram_copier.py`** & **`myFlasherC6.py`** & **`patch_flash_image.py`**: Pure Python 3 standard library only—`verify_sram_copier.py` parses `ReFlasher.axf` and decodes Thumb instructions directly without requiring `arm-none-eabi-objdump`, `llvm-objdump`, or `fromelf`.
+* **`serial_flash.py`**: Requires `pyserial` (included in `Tools/requirements.txt`) and `dialout` group membership on Linux.
+* **`test_fft_math.py`, `test_scope_math.py`, `test_tdr_math.py`**: Require host `gcc` + `numpy` (included in `Tools/requirements.txt`).
+* **Legacy `myFlasher.py` only**: Requires `pylink-square`, `pyswd`, `pyusb`, and `Pillow` (see `Tools/flash_tools/requirements.txt`).
+
+### Running All Host Unit Tests & Screen Simulator Checks
+
+```bash
+source .venv/bin/activate
+python3 Tools/flash_tools/test_fft_math.py
+python3 Tools/flash_tools/test_scope_math.py
+python3 Tools/flash_tools/test_tdr_math.py
+python3 Tools/screen_sim/test_simulator.py
+python3 Tools/screen_sim/simulate_screens.py --modes dashboard scope fft tdr --out-dir /tmp/raz_sim
+```
 
 ## Active Tools
 

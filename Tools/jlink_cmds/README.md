@@ -2,6 +2,23 @@
 
 Helper scripts and command templates for dumping, unlocking, and flashing Nations Tech **N32G031K8** boards with a Segger J-Link over SWD.
 
+## Development Environment & Prerequisites (Ubuntu / Debian)
+
+1. **SEGGER J-Link Software and Documentation Pack (Linux `x86_64` `.deb`):**
+   Download and install the official `.deb` from SEGGER (`JLink_Linux_x86_64.deb`), which provides `JLinkExe`, `JLinkGDBServer`, `JLinkGDBServerCL`, and installs the `/etc/udev/rules.d/99-jlink.rules` USB permissions automatically:
+   ```bash
+   sudo dpkg -i JLink_Linux_*_x86_64.deb
+   sudo apt-get install -f
+   sudo udevadm control --reload-rules && sudo udevadm trigger
+   ```
+   *(Unplug and replug the J-Link after installing udev rules. Also ensure your user is in the `plugdev` / `dialout` groups if prompted for USB permissions.)*
+2. **GDB Client & USB Reset Utilities:**
+   ```bash
+   sudo apt-get install -y gdb-multiarch usbutils
+   ```
+   * Use `gdb-multiarch` to attach to `JLinkGDBServerCL` on `localhost:3333` (avoids the missing `libncurses5` error from legacy `arm-none-eabi-gdb` on Ubuntu 24.04+).
+   * `usbutils` provides `usbreset` if a J-Link probe locks up (see `reset_jlink.sh` / `reset_jlink_sudo.sh` at the repository root).
+
 ## Files
 
 | File | Description |

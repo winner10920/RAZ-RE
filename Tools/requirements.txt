@@ -1,0 +1,20 @@
+# Core host Python dependencies for active RAZ-RE tools, math tests, and TFT screen simulator:
+#   - Tools/flash_tools/serial_flash.py          (pyserial)
+#   - Tools/flash_tools/test_*_math.py           (numpy; also requires host gcc)
+#   - Tools/screen_sim/simulate_screens.py       (numpy, Pillow; also requires host gcc)
+#   - Tools/gemini_image_tool/flash_asset_tool.py & make_hologram.py (numpy, Pillow)
+#   - Tools/image_tools/image_to_rgb565.py       (Pillow)
+#   - Tools/esp32/preview_web_ui.py --serve      (Pillow)
+#
+# Usage:
+#   python3 -m venv .venv
+#   source .venv/bin/activate
+#   pip install -r Tools/requirements.txt
+#
+# Optional subsystem dependencies (install only if needed):
+#   - Tools/FFT/binaryFFT.py & image_extraction/analyze_known_images.py: matplotlib
+#   - Tools/esp32/ (flashing XIAO ESP32-C6): esphome
+#   - Tools/flash_tools/myFlasher.py (legacy USB J-Link): pylink-square, pyswd, pyusb
+pyserial>=3.5
+numpy>=1.24
+Pillow>=10.0

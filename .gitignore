@@ -6,7 +6,8 @@ Firmware/keil-mdk/MDK-ARM/.cmd.jlink
 Firmware/keil-mdk/MDK-ARM/uv2csolution.log
 *.uvguix.*
 
-# Python bytecode & scratch logs
+# Python bytecode, virtualenvs & scratch logs
+.venv/
 __pycache__/
 *.py[cod]
 Tools/image_extraction/*.log

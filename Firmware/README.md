@@ -324,10 +324,113 @@ The companion ESPHome firmware ([Tools/esp32/README.md](../Tools/esp32/README.md
 
 ---
 
+## Development Environment Setup (Fresh Ubuntu / Debian)
+
+Verified from scratch inside a clean **`x86_64` Ubuntu 24.04 LTS** container (also compatible with **Ubuntu 22.04+ / Debian 12+ `x86_64`**).
+
+> **Host Architecture Requirement:** Arm Compiler 6 (`armclang`) and the `vcpkg` Arm artifacts registry provide **`x86_64` (`amd64`) Linux** binaries only. Native `arm64`/`aarch64` Linux hosts (e.g., Raspberry Pi) are not supported by `armclang`.
+
+### 1. System Prerequisites (`apt`)
+
+```bash
+sudo apt-get update
+sudo apt-get install -y \
+  git curl ca-certificates unzip xz-utils tar \
+  cmake gcc libc6-dev \
+  python3 python3-venv python3-pip
+```
+
+* **`cmake`**: Required by `cbuild` (`cbuild2cmake`) and not pinned inside `vcpkg-configuration.json`.
+* **`gcc` + `libc6-dev`**: Required to compile and run the host C verification suites (`test_fft_math.py`, `test_scope_math.py`, `test_tdr_math.py`, and `Tools/screen_sim/simulate_screens.py`).
+* **Serial / USB Permissions (for flashing over `/dev/ttyACM*` or `/dev/ttyUSB*`):**
+  ```bash
+  sudo usermod -aG dialout "$USER"
+  # Log out and back in (or run `newgrp dialout`) for the group change to take effect
+  ```
+
+### 2. Install CMSIS-Toolbox, Arm Compiler 6 & Ninja (`vcpkg`)
+
+The repository root contains [vcpkg-configuration.json](../vcpkg-configuration.json) pinning exact tool versions (`cmsis-toolbox@2.12.0`, `armclang@6.24.0`, `armdbg@6.6.1`, `mdk-toolbox@1.1.0`, `arm-none-eabi-gcc@14.3.1`, `ninja@1.13.2`).
+
+**Option A — Standalone CLI (headless / terminal workflow):**
+
+```bash
+# 1. Bootstrap vcpkg into ~/.vcpkg (run from an interactive bash shell)
+. <(curl -sSL https://aka.ms/vcpkg-init.sh)
+
+# 2. Load vcpkg-shell (re-run in new terminals if calling cbuild/armlm directly)
+. ~/.vcpkg/vcpkg-init
+
+# 3. From the RAZ-RE repository root, download & activate all tools in vcpkg-configuration.json
+cd /path/to/RAZ-RE
+vcpkg-shell activate
+```
+
+*(Option B — VS Code GUI: install the **Arm Keil Studio Pack** / **Arm Environment Manager** extension; opening the repo automatically reads `vcpkg-configuration.json` and installs the toolchain under `~/.vcpkg/artifacts/`.)*
+
+### 3. Activate Free Arm Compiler 6 License (Keil MDK Community)
+
+Arm Compiler 6 (`armclang`) uses Arm User-Based Licensing (UBL). Non-commercial users can activate the free **Keil MDK Community Edition (`KEMDK-COM0`)** in a single command (no personal license key needed; cached locally under `~/.armlm/`):
+
+```bash
+armlm activate -product KEMDK-COM0 -server https://mdk-preview.keil.arm.com
+armlm inspect
+```
+
+* Confirm `armlm inspect` lists `Keil MDK Community (non-commercial free of charge)` (`KEMDK-COM0`).
+* The local UBL cache automatically renews on a 7-day rolling window while online; if you work offline past expiry, refresh with `armlm reactivate -product KEMDK-COM0`.
+* Never commit `~/.armlm/` or commercial activation codes to git.
+
+### 4. CMSIS Device Pack (`NSING::N32G031_DFP@1.0.5`)
+
+`NSING::N32G031_DFP@1.0.5` is indexed in the public Open-CMSIS-Pack catalog (`https://www.keil.com/pack/index.pidx`). On the first build, `cbuild --packs` inside `Firmware/build.sh` automatically initializes `~/.cache/arm/packs/`, downloads `NSING.N32G031_DFP.1.0.5.pack`, and extracts it.
+
+To pre-install or inspect packs manually:
+
+```bash
+cpackget init https://www.keil.com/pack/index.pidx
+cpackget add NSING::N32G031_DFP@1.0.5
+```
+
+### 5. Python Virtual Environment (Host Tools, Math Tests & Screen Simulator)
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r Tools/requirements.txt
+```
+
+*(Note: `Tools/flash_tools/verify_sram_copier.py` uses only the Python 3 standard library and parses `ReFlasher.axf` directly—no `objdump`, `fromelf`, or extra packages are required for the build-time SRAM copier audit.)*
+
+### 6. Build & Verify
+
+```bash
+# Build ReFlasher.axf, ReFlasher.bin, and ReFlasher.hex + run verify_sram_copier.py
+bash Firmware/build.sh
+
+# Run host math tests & source-driven 128x160 TFT screen simulator checks (with .venv active)
+python3 Tools/flash_tools/test_fft_math.py
+python3 Tools/flash_tools/test_scope_math.py
+python3 Tools/flash_tools/test_tdr_math.py
+python3 Tools/screen_sim/test_simulator.py
+```
+
+`Firmware/build.sh` respects an already-activated `vcpkg-shell` environment on `PATH`, or auto-detects installed toolchains under `~/.vcpkg/artifacts/*` (VS Code) and `~/.vcpkg/downloads/artifacts/*` (standalone `vcpkg-init.sh`), so it works even in fresh shells without re-running `vcpkg-shell activate`.
+
+### Troubleshooting
+
+* **`armclang: error: Failed to check out a license`**: Run `armlm inspect`. If empty or expired, activate/refresh with `armlm activate -product KEMDK-COM0 -server https://mdk-preview.keil.arm.com` (or `armlm reactivate -product KEMDK-COM0`). Note that even `armclang --version` performs a license check.
+* **`armlink` fails with `Killed` / `FAILED: [code=137]` in Docker or containers**: Modern Docker/systemd defaults set `ulimit -n` (`RLIMIT_NOFILE`) above `10^9`, causing `armlink` 6.x to exhaust RAM and trigger the OOM killer. `Firmware/build.sh` automatically caps `ulimit -n` to `65536`; if invoking `cbuild`/`armlink` directly, run `ulimit -n 65536` first (or pass `--ulimit nofile=65536:65536` to `docker run`).
+* **`vcpkg-init.sh: ZSH_EVAL_CONTEXT: unbound variable`**: If sourcing `vcpkg-init.sh` or `~/.vcpkg/vcpkg-init` inside a script with `set -u`, temporarily wrap it with `set +u ... set -u`.
+* **`Permission denied: '/dev/ttyACM0'`**: Add your user to `dialout` (`sudo usermod -aG dialout "$USER"`), log out and back in, and ensure no serial monitor or `ModemManager` is holding the port.
+* **`arm-none-eabi-gdb` missing `libncurses5` on Ubuntu 24.04+**: Install `sudo apt-get install gdb-multiarch` instead of using the bundled `arm-none-eabi-gdb` binary.
+
+---
+
 ## Building & Flashing
 
 * **Toolchain:** CMSIS-Toolbox (`cbuild` / Arm Keil Studio for VS Code) with Arm Compiler 6 (`armclang`), `NSING::N32G031_DFP@1.0.5`, and MicroLIB ([ReFlasher.cproject.yml](keil-mdk/MDK-ARM/ReFlasher.cproject.yml)).
-* **Build Script:** Run `./Firmware/build.sh` from anywhere in the repo (resolves paths via `BASH_SOURCE`, supports overriding `VCPKG_ROOT` via environment variable). Outputs `elf`, `bin`, and `hex` to `Firmware/keil-mdk/MDK-ARM/out/ReFlasher/RAZ/` and automatically audits `sram_spi_to_flash_copier` (`336 B / 512 B max`) via `Tools/flash_tools/verify_sram_copier.py`.
+* **Build Script:** Run `bash Firmware/build.sh` (or `./Firmware/build.sh`) from anywhere in the repo. Resolves paths via `BASH_SOURCE`, uses tools already on `PATH` or auto-detects `$HOME/.vcpkg/{artifacts,downloads/artifacts}/*`, and supports an explicit `VCPKG_ROOT` override. Outputs `elf`, `bin`, and `hex` to `Firmware/keil-mdk/MDK-ARM/out/ReFlasher/RAZ/` and automatically audits `sram_spi_to_flash_copier` (`336 B / 512 B max`) via `Tools/flash_tools/verify_sram_copier.py`.
 * **Verified Memory Footprint:** **`54.93 KB / 64 KB`** Flash (`56,252 B`: `Code=51846, RO=4318, RW=88`, `9.07 KB` free) and **`5.39 KB / 8 KB`** SRAM (`5,520 B`: `RW=88, ZI=5432`, incl. 3 KB stack; max stack depth **`1,208 B`**).
 * **Flashing MCU Firmware (`0x08000000`):**
   * **Over USB-TTL Serial:** Trigger `SERIAL FLASH MODE` (10× clicks on Settings or `!BOOT`) and run `Tools/flash_tools/serial_flash.py`.

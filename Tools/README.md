@@ -18,10 +18,37 @@ Host-side utilities, wireless programmer firmware, binary parsers, and image/ass
 | [`image_extraction/`](image_extraction/README.md) | **Legacy / Experimental** | Earlier blind heuristic image-extraction scripts (superseded by `gemini_image_tool/flash_asset_tool.py`) |
 | `gdb/` | **Legacy** | Older `dump_script.gdb` / `load_script.gdb` scripts for the original ReFlasher SRAM mailbox workflow |
 
-## Common Python Dependencies
+## Development Environment & Shared Dependencies (Ubuntu / Debian)
+
+### 1. Shared Python Virtual Environment (Active Host Tools)
+
+Create a single `.venv` at the repository root to satisfy all active host scripts (`serial_flash.py`, `test_fft_math.py`, `test_scope_math.py`, `test_tdr_math.py`, `screen_sim/simulate_screens.py`, `gemini_image_tool/flash_asset_tool.py`, `make_hologram.py`, `image_tools/image_to_rgb565.py`, and `esp32/preview_web_ui.py --serve`):
 
 ```bash
-pip install pyserial pillow numpy matplotlib
-# Optional (only for legacy USB J-Link myFlasher.py):
-pip install pylink-square swd
+sudo apt-get install -y python3 python3-venv python3-pip gcc libc6-dev
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r Tools/requirements.txt
 ```
+
+### 2. Linux Serial / USB Device Permissions
+
+To access USB-TTL adapters (`/dev/ttyACM*`, `/dev/ttyUSB*`) or a USB-connected XIAO ESP32-C6 without `sudo`:
+
+```bash
+sudo usermod -aG dialout "$USER"
+# Log out and back in (or run `newgrp dialout`)
+```
+
+### 3. Subsystem-Specific / Optional Dependencies
+
+| Tool / Folder | Extra OS Packages (`apt`) | Extra Python Packages (`pip`) |
+| :--- | :--- | :--- |
+| `flash_tools/verify_sram_copier.py`, `myFlasherC6.py`, `patch_flash_image.py` | None | None (Python 3 stdlib only) |
+| `flash_tools/test_*_math.py`, `screen_sim/` | `gcc libc6-dev` | Covered by `Tools/requirements.txt` (`numpy`, `Pillow`) |
+| `esp32/` (ESPHome + OpenOCD) | `openocd`, `gdb-multiarch` *(optional)* | `esphome` (recommended in a separate `.venv-esphome`) |
+| `esp32/preview_web_ui.py` *(headless PNG capture)* | `python3-gi gir1.2-webkit2-4.1 libgtk-3-bin` | Covered by `Tools/requirements.txt` |
+| `FFT/binaryFFT.py`, `image_extraction/analyze_known_images.py` | None | `matplotlib` |
+| `hex/search_hex.sh` | `xxd` | None |
+| `jlink_cmds/` & `reset_jlink.sh` | SEGGER J-Link `.deb`, `gdb-multiarch`, `usbutils` | None |
+| `flash_tools/myFlasher.py` *(legacy USB J-Link)* | SEGGER J-Link `.deb` | `pylink-square pyswd pyusb` |

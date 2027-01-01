@@ -2,6 +2,16 @@
 
 Firmware-guided asset analysis, extraction, re-injection, and SLM hologram generation tools for **`XD0011`** (`128×160` big-endian RGB565, 4 MB SPI NOR Flash).
 
+## Development Environment & Prerequisites
+
+Both `flash_asset_tool.py` and `make_hologram.py` require Python 3 with **`Pillow`** and **`numpy`**, provided by the shared repository virtual environment:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r Tools/requirements.txt
+```
+
 ## Scripts
 
 ### `flash_asset_tool.py`

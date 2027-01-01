@@ -56,18 +56,37 @@ The custom bare-metal C firmware (`Firmware/keil-mdk/`) turns an **`XD0011`** PC
 * **SPI-Staged Serial Self-Updater:** Reflash the internal 64 KB MCU Flash over any 3.3 V USB-TTL adapter (`57600 8N1`, 512 B CRC16 frames, full SPI CRC32 + vector verification, and a build-audited 336 B SRAM copier) without needing an SWD probe.
 * **Zero-Backfeed `STOP` Sleep & Battery Protection:** Cuts `PB4` (LCD+Flash rail) and `PA12` (battery divider), drives SPI/LCD lines LOW before sleeping, auto-detects attached SWD debuggers, and enforces Tier 1 (`≤ 5%` low-battery saver) and Tier 2 (`< 3.10 V` critical cutoff) protection.
 
-### Quick Build & Flash
+### Quick Start: Fresh Ubuntu/Debian Build Environment
+
+Verified from scratch on **`x86_64` Ubuntu 22.04/24.04 & Debian 12+**:
 
 ```bash
-# Build firmware with CMSIS-Toolbox (AC6) + automatically audit SRAM copier
-./Firmware/build.sh
+# 1. System packages (cmake + host gcc for math/simulator tests + Python venv)
+sudo apt-get update && sudo apt-get install -y \
+  git curl ca-certificates unzip xz-utils tar cmake gcc libc6-dev \
+  python3 python3-venv python3-pip
 
-# Flash over 3.3 V USB-TTL Serial (enter Serial Flash Mode via Settings 10x click or !BOOT)
+# 2. Install CMSIS-Toolbox, Arm Compiler 6, and Ninja from vcpkg-configuration.json
+. <(curl -sSL https://aka.ms/vcpkg-init.sh)
+. ~/.vcpkg/vcpkg-init
+vcpkg-shell activate
+
+# 3. Activate free non-commercial Keil MDK Community license (one-time)
+armlm activate -product KEMDK-COM0 -server https://mdk-preview.keil.arm.com
+
+# 4. Build firmware (auto-downloads NSING::N32G031_DFP@1.0.5 & audits SRAM copier)
+bash Firmware/build.sh
+
+# 5. Create host Python venv for flashing, math tests, and screen simulation
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r Tools/requirements.txt
+
+# 6. Flash over 3.3 V USB-TTL Serial (enter Serial Flash Mode via Settings 10x click or !BOOT)
 python3 Tools/flash_tools/serial_flash.py /dev/ttyACM0 \
   Firmware/keil-mdk/MDK-ARM/out/ReFlasher/RAZ/ReFlasher.bin --baud 57600
 ```
 
-See [Firmware/README.md](Firmware/README.md) for full controls, RPC syntax, and build details.
+See [Firmware/README.md](Firmware/README.md#development-environment-setup-fresh-ubuntu--debian) for full setup details and troubleshooting, [Tools/README.md](Tools/README.md) for host tool dependencies, and [Tools/esp32/README.md](Tools/esp32/README.md) for ESPHome / OpenOCD setup.
 
 ---
 

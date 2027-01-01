@@ -56,6 +56,50 @@ Stock `XD0011` boards have **5.1 kΩ pulldown resistors** on both `CC1` (`PA13`)
 
 ---
 
+## Development Environment / Prerequisites (Ubuntu / Debian)
+
+### 1. ESPHome CLI (Isolated Python `venv`)
+
+Install ESPHome in a dedicated virtual environment so its dependency tree stays isolated from `Tools/requirements.txt`:
+
+```bash
+sudo apt-get update && sudo apt-get install -y python3 python3-venv python3-pip git
+python3 -m venv .venv-esphome
+source .venv-esphome/bin/activate
+pip install esphome
+
+# Allow non-root USB flashing of the XIAO ESP32-C6 (/dev/ttyACM0)
+sudo usermod -aG dialout "$USER"
+# Log out and back in (or run `newgrp dialout`)
+```
+
+### 2. Local `secrets.yaml`
+
+Copy the template and fill in your local Wi-Fi, API encryption key, and OTA password (`secrets.yaml` is gitignored):
+
+```bash
+cp Tools/esp32/esphome/secrets.yaml.example Tools/esp32/esphome/secrets.yaml
+```
+
+### 3. OpenOCD & GDB (Optional — for Wireless SWD Debugging on Port `3335`)
+
+```bash
+sudo apt-get install -y openocd gdb-multiarch
+openocd -f Tools/esp32/n32g031_wifi.cfg
+```
+
+*(On Ubuntu 24.04+, `gdb-multiarch` is recommended over legacy `arm-none-eabi-gdb` binaries that require `libncurses5`.)*
+
+### 4. Local Web UI Preview & Headless Screenshot Capture (`preview_web_ui.py`)
+
+* **`--serve` mode (live local preview):** Requires only `Tools/requirements.txt` (`Pillow`).
+* **Headless PNG capture & `test_web_preview.py`:** Additionally install WebKit2GTK + `broadwayd` and create your `.venv` with `--system-site-packages` (or use system `python3`):
+  ```bash
+  sudo apt-get install -y python3-gi gir1.2-webkit2-4.1 libgtk-3-bin
+  ```
+
+---
+
 ## Initial Setup (ESPHome)
 
 ### 1. Required File Layout

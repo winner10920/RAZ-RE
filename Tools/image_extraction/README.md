@@ -4,6 +4,17 @@ Earlier heuristic scripts developed to blind-scan raw 4 MB SPI Flash dumps for R
 
 > **Recommended Replacement:** Use [Tools/gemini_image_tool/flash_asset_tool.py](../gemini_image_tool/README.md) (`scan-fw` or `scan-blind`) or the ESP32-C6 Web Studio (`/studio`) for accurate extraction and patching.
 
+## Development Environment & Prerequisites
+
+These scripts require Python 3 with **`Pillow`** and **`numpy`** (plus **`matplotlib`** for `analyze_known_images.py`):
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r Tools/requirements.txt
+pip install matplotlib   # only needed for analyze_known_images.py
+```
+
 ## Contents
 
 * `extract_images.py` / `extract_images_fast.py` — Heuristic RGB565 image/animation extractors.

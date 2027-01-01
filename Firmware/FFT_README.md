@@ -197,6 +197,8 @@ All parameters are configurable via macros in [fft_analyzer.h](keil-mdk/inc/fft_
 A host test suite ([test_fft_math.py](../Tools/flash_tools/test_fft_math.py)) compiles the **exact firmware `fft_analyzer.c`** natively with `gcc` and verifies pure sine SFDR (`>= 45 dB` off-bin / `>= 71 dB` exact-bin), 50% square-wave odd harmonics & even-harmonic suppression, 25% pulse even harmonics, full-scale `0..4095` overflow immunity against double-precision `numpy.fft.rfft`, all 8 `TIM1`/ADC span timings, runtime `2x` pin cycling (`EXTI3`/`PA4`/`PA12`), and noise reduction; `test_simulator.py` verifies exact `128×160` RGB565 rendering and non-overlapping UI bounds:
 
 ```bash
+# Requires host gcc + shared Python venv (see Firmware/README.md)
+source .venv/bin/activate
 python3 Tools/flash_tools/test_fft_math.py
 python3 Tools/screen_sim/test_simulator.py
 ```

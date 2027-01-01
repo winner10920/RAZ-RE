@@ -63,6 +63,8 @@ Reuses the existing 1,024-byte global `buffer[]` (`samples[256]` = 512 B, `prev_
 Run the host oscilloscope trigger/Vpp/frequency math tests and pixel-accurate screen-layout assertions:
 
 ```bash
+# Requires host gcc + shared Python venv (see Firmware/README.md)
+source .venv/bin/activate
 python3 Tools/flash_tools/test_scope_math.py
 python3 Tools/screen_sim/test_simulator.py
 ```
